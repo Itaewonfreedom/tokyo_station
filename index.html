@@ -1660,6 +1660,19 @@ const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, bumpMap: deckBump
 deckMat.onBeforeCompile = shader => { patchStation(shader); shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
   { float px = vMapUv.x * ${DECK_W.toFixed(1)}, w = dot(diffuseColor.rgb, vec3(.33)); roughnessFactor = mix(.8, .30 + .10 * smoothstep(.5, .2, w) + .12 * sin(vMapUv.y * 3.1) * sin(vMapUv.y * 1.3 + px), smoothstep(1.33, 1.37, px)); }`); };
 deckMat.customProgramCacheKey = () => 'deck';
+/* the old platforms' edge, from the track inwards: a red line, a band of dark
+   anti-slip strips, then the tactile row; queue marks in teal, red and blue on the tiles */
+const deckMatJR = deckMat.clone();
+deckMatJR.onBeforeCompile = shader => { deckMat.onBeforeCompile(shader); shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
+float dkB(float x, float a, float b, float f) { return clamp(min((x - a) / f + .5, (b - x) / f + .5), 0., 1.); }`).replace('#include <map_fragment>', `#include <map_fragment>
+  { float px = vMapUv.x * ${DECK_W.toFixed(1)}, z = vMapUv.y * ${DECK_V.toFixed(1)}, fx = max(fwidth(px), 1e-4), fz = max(fwidth(z), 1e-4), wear = .80 + .35 * sin(z * 1.7) * sin(z * .43 + 1.) * .5;
+    float rib = mix(dkB(fract(z / .05), .3, .82, fz / .05), .52, smoothstep(.02, .06, fz)), gap = dkB(fract(z / .60), .0, .03, fz / .60);
+    vec3 band = mix(vec3(.055, .058, .055), vec3(.215, .22, .205) * wear, rib) * (1. - .6 * gap);
+    diffuseColor.rgb = mix(diffuseColor.rgb, band, dkB(px, .175, .90, fx)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .105, .080) * (.82 + .2 * wear), dkB(px, .035, .165, fx));
+    float n = floor(z / 4.94), q = (fract(z / 4.94) - .5) * 4.94, h = fract(sin(n * 12.7) * 437.5); vec3 k = h < .45 ? vec3(.03, .36, .26) : h < .8 ? vec3(.60, .06, .07) : vec3(.03, .15, .46);
+    float m = max(dkB(abs(q), .74, .79, fz) * dkB(px, 1.42, 2.30, fx), dkB(abs(q), .30, .79, fz) * dkB(px, 1.42, 1.47, fx)); diffuseColor.rgb = mix(diffuseColor.rgb, k * wear, m * .8);
+    float pl = dkB(px, 1.55, 1.83, fx) * dkB(q, -.42, .42, fz) * step(.35, h); float tn = floor(q * 13.), tx = (dkB(px, 1.60, 1.69, fx) * step(.3, fract(q * 13.)) * step(.25, fract(sin(tn * 7.1 + n) * 91.7)) + dkB(px, 1.73, 1.79, fx) * step(.35, fract(q * 19.))) * dkB(abs(q), 0., .33, fz) * (1. - smoothstep(.02, .05, fz)) + .25 * smoothstep(.02, .05, fz); diffuseColor.rgb = mix(diffuseColor.rgb, mix(k * .9, vec3(.7), tx * .75) * wear, pl * .85); }`); };
+deckMatJR.customProgramCacheKey = () => 'deckJR';
 // side wall: coping, the dark recess people can roll into, stained panels
 const deckWallMat = new THREE.MeshStandardMaterial({ roughness: 0.95, map: canvasTex(256, 256, (g, w, h) => {
   g.fillStyle = '#9b978d'; g.fillRect(0, 0, w, h);                                             // x: 0 top edge … 1 foot; y: along (4 m)
@@ -1684,7 +1697,7 @@ function buildDeck(P, taper) {
   // closed ends
   for (const [z, s] of [[P.z0, -1], [P.z1, 1]]) { const { c, h } = X(z), n = wall.p.length / 3; wall.p.push(c - h, Y, z, c + h, Y, z, c + h, Y - PLAT_Y, z, c - h, Y - PLAT_Y, z); wall.u.push(0.02, 0, 0.02, h / 2, 0.98, h / 2, 0.98, 0); wall.i.push(...(s > 0 ? [n, n + 3, n + 1, n + 1, n + 3, n + 2] : [n, n + 1, n + 3, n + 1, n + 2, n + 3])); }
   const mk = (o, m) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(o.u, 2)); g.setIndex(o.i); const f = g.toNonIndexed(); f.computeVertexNormals(); const M = new THREE.Mesh(f, m); M.castShadow = M.receiveShadow = true; scene.add(M); return M; };
-  return [mk(top, deckMat), mk(wall, deckWallMat)];
+  return [mk(top, P.c < 4 ? deckMatJR : deckMat), mk(wall, deckWallMat)];
 }
 // sweeps a cross-section profile along a curved centreline x(z);
 // scaleFn(z) tapers the profile width so platform ends come to points
@@ -1939,6 +1952,8 @@ const PLAT_INFO = [
   };
   const postMat = new THREE.MeshStandardMaterial({ color: 0x3a3f45, roughness: 0.6, metalness: 0.4 });
   const signBits = [];
+  // where a departure board hangs: by the stair head, clear of the columns (every 14 m)
+  const boardZ = (p, st) => { let z = st.entZ - st.dz * 3; const o = ((z - p.z0 - 7) % 14 + 21) % 14 - 7; return Math.abs(o) < 1.3 ? z + (o < 0 ? -1.3 - o : 1.3 - o) : z; };
   PLATFORMS.forEach((p, i) => {
     const info = PLAT_INFO[i];
     const mat = new THREE.MeshBasicMaterial({ map: signTex(info) });
@@ -1946,7 +1961,8 @@ const PLAT_INFO = [
     const boardGeo = BufferGeometryUtils.mergeGeometries([new THREE.PlaneGeometry(3.0, 0.8).translate(0, 0, 0.01),
       new THREE.PlaneGeometry(3.0, 0.8).translate(0, 0, 0.01).rotateY(Math.PI)]);
     for (const dz of [-55, 55]) {
-      const z = p.off + dz, x = platX(p, z), Y = platY(p);
+      let z = p.off + dz; for (const st of STAIRS[i]) { const b = boardZ(p, st); if (Math.abs(b - z) < 11) z = b + (z < b ? -11 : 11); }
+      const x = platX(p, z), Y = platY(p);
       const board = new THREE.Mesh(boardGeo, mat);
       board.position.set(x, Y + PLAT_Y + 2.6, z);  // face down the platform
       scene.add(board);
@@ -1970,45 +1986,39 @@ const PLAT_INFO = [
     [['16', 'のぞみ', '10:39', '博多'], ['17', 'こだま', '10:42', '名古屋']],
     [['18', 'のぞみ', '10:45', '広島'], ['19', 'のぞみ', '10:51', '新大阪']],
   ];
-  // all boards in one atlas texture (one row-pair per platform) → a single draw call for the faces
-  const AT = document.createElement('canvas'); AT.width = 768; AT.height = 192 * PLATFORMS.length;
-  const depRow = (g, oy, rows, color) => {
-    g.fillStyle = '#060708'; g.fillRect(0, oy, 1024, 256);
-    g.textBaseline = 'middle';
-    const jp = '"Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans CJK JP", sans-serif';
-    rows.forEach(([no, type, time, dest], r) => {
-      const y = oy + 64 + r * 128;
-      g.fillStyle = '#f2f2f2'; g.beginPath(); g.arc(56, y, 40, 0, 7); g.fill();
-      g.fillStyle = '#111'; g.font = `bold ${no.length > 1 ? 40 : 52}px sans-serif`; g.textAlign = 'center'; g.fillText(no, 56, y + 2);
-      g.textAlign = 'left';
-      g.fillStyle = color; g.font = `bold 58px ${jp}`; g.fillText(type, 112, y, 296);
-      g.fillStyle = '#ffb000'; g.font = 'bold 62px Arial, sans-serif'; g.fillText(time, 420, y);
-      g.fillStyle = '#ff9a1a'; g.font = `bold 58px ${jp}`; g.fillText(dest, 632, y, 380);
-      g.fillStyle = '#2a2d30'; g.fillRect(0, oy + r * 128 + 126, 1024, 3);
-    });
-  };
-  { const g = AT.getContext('2d'); g.scale(0.75, 0.75); PLATFORMS.forEach((p, i) => depRow(g, i * 256, DEP[i] || DEP[0], PLAT_INFO[i].color));
-    g.fillStyle = 'rgba(0,0,0,.45)';                                  // LED dot pitch
-    for (let x = 0; x < 1024; x += 4) g.fillRect(x, 0, 1, AT.height);
-    for (let y = 0; y < AT.height; y += 4) g.fillRect(0, y, 1024, 1); }
+  // one board per track, as on the real platforms: a taupe case, a printed line with number, line and directions, two rows of LEDs.
+  // All in one atlas (a row per platform, a column per track) → a single draw call for the faces
+  const CW = 512, CH = 152, AT = document.createElement('canvas'); AT.width = CW * 2; AT.height = CH * PLATFORMS.length;
+  const NEXT = { 高尾: '豊田', 青梅: '高尾', 大宮: '南浦和', '上野・池袋': '池袋・新宿', '品川・渋谷': '大崎', 大船: '磯子', 宇都宮: '小金井', 高崎: '籠原', 熱海: '平塚', 小田原: '国府津', '新青森・秋田': '盛岡・秋田', 仙台: '盛岡', '山形・新庄': '山形', '金沢・敦賀': '長野', 新大阪: '博多', 岡山: '新大阪', 博多: '広島', 名古屋: '三島', 広島: '新大阪' };
+  const jp = '"Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans CJK JP", sans-serif';
+  { const g = AT.getContext('2d'); g.textBaseline = 'middle';
+    PLATFORMS.forEach((p, i) => (DEP[i] || DEP[0]).forEach(([no, type, time, dest], k) => {
+      const ox = k * CW, oy = i * CH, info = PLAT_INFO[i], right = k === 1, shink = i >= 5, m = +time.slice(3), t2 = m + (shink ? 12 : i < 3 ? 4 : 9), time2 = `${10 + (t2 / 60 | 0)}:${String(t2 % 60).padStart(2, '0')}`;
+      g.fillStyle = '#635c53'; g.fillRect(ox, oy, CW, CH); g.fillStyle = '#4d4740'; g.fillRect(ox + 10, oy + 8, CW - 20, CH - 16);
+      g.fillStyle = '#f3f1ea'; g.font = 'bold 40px Arial, sans-serif'; g.textAlign = right ? 'right' : 'left'; g.fillText(no, right ? ox + CW - 22 : ox + 22, oy + 34);
+      const hx = right ? ox + 22 : ox + 84; g.fillStyle = info.color; g.fillRect(hx + 206, oy + 15, 10, 38);
+      g.textAlign = 'left'; g.fillStyle = '#f3f1ea'; g.font = `bold 21px ${jp}`; g.fillText(info.name, hx, oy + 26, 200); g.fillText(dest + '方面', hx + 224, oy + 26, 176); g.font = '11.5px Arial, sans-serif'; g.fillText(info.en, hx, oy + 46, 200); g.fillText('for ' + (shink ? 'Shinkansen stations' : 'local stations'), hx + 224, oy + 46, 176);
+      [[type, time, dest], [i === 3 || i === 4 ? '快速' : type, time2, NEXT[dest] || dest]].forEach(([ty, ti, de], r) => { const y = oy + 60 + r * 42; g.fillStyle = '#0c0b0a'; g.fillRect(ox + 18, y, CW - 36, 37); g.font = `bold 27px ${jp}`; g.fillStyle = r && !shink ? '#ff4a26' : '#ff7a22'; g.fillText(ty, ox + 28, y + 20, 150); g.fillStyle = '#ffb02e'; g.font = 'bold 28px Arial, sans-serif'; g.fillText(ti, ox + 190, y + 20); g.font = `bold 27px ${jp}`; g.fillStyle = '#ff9420'; g.fillText(de, ox + 282, y + 20, 132); g.fillStyle = '#7fc44a'; g.font = `bold 24px ${jp}`; g.fillText((shink ? 16 - (i % 3) * 2 : i < 3 ? 10 + (i > 0 && k === (i === 1 ? 1 : 0) ? 1 : 0) : 15) + '両', ox + 424, y + 20, 64);
+        g.fillStyle = 'rgba(8,7,6,.42)'; for (let x = 0; x < CW - 36; x += 3) g.fillRect(ox + 18 + x, y, 1, 37); for (let q = 0; q < 37; q += 3) g.fillRect(ox + 18, y + q, CW - 36, 1); });
+    })); }
   const atlas = new THREE.CanvasTexture(AT); atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = 8;
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x2b2f34, roughness: 0.5, metalness: 0.5 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x5f584f, roughness: 0.55, metalness: 0.35 }), BW = 2.36, BH = 0.70;
   const depBits = [], faces = [];
   PLATFORMS.forEach((p, i) => {
     const v0 = 1 - (i + 1) / PLATFORMS.length, v1 = 1 - i / PLATFORMS.length;
-    for (const st of STAIRS[i]) {
-      const z = st.entZ - st.dz * 3, x = platX(p, z), Y = platY(p), y = Y + PLAT_Y + 2.95;
-      const fr = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.86, 0.2), frameMat); fr.position.set(x, y, z); scene.add(fr); depBits.push(fr);
-      for (const sx of [-1.4, 1.4]) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.6, 0.05), postMat); r.position.set(x + sx, y + 1.2, z); scene.add(r); depBits.push(r); }
+    for (const st of STAIRS[i]) for (const side of [-1, 1]) {
+      const z = boardZ(p, st), x = platX(p, z) + side * 1.32, y = platY(p) + PLAT_Y + 2.98, col = side < 0 ? 0 : 1, up = p.roofless ? 1.5 : platY(p) + PLAT_Y + 6.35 - y - BH / 2;
+      const fr = new THREE.Mesh(new THREE.BoxGeometry(BW + 0.06, BH + 0.06, 0.26), frameMat); fr.position.set(x, y, z); scene.add(fr); depBits.push(fr);
+      for (const sx of [-0.85, 0.85]) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.07, up, 0.07), postMat); r.position.set(x + sx, y + BH / 2 + up / 2, z); scene.add(r); depBits.push(r); }
       for (const back of [0, 1]) {                                      // a face at each end, both reading the right way round
-        const f = new THREE.PlaneGeometry(3.3, 0.78), uv = f.attributes.uv;
-        for (let k = 0; k < uv.count; k++) uv.setY(k, uv.getY(k) ? v1 : v0);
-        f.translate(0, 0, 0.101); if (back) f.rotateY(Math.PI);
+        const f = new THREE.PlaneGeometry(BW, BH), uv = f.attributes.uv;
+        for (let k = 0; k < uv.count; k++) uv.setXY(k, (col + 0.004 + uv.getX(k) * 0.992) / 2, uv.getY(k) ? v1 - 0.0008 : v0 + 0.0008);
+        f.translate(0, 0, 0.145); if (back) f.rotateY(Math.PI);
         faces.push(f.translate(x, y, z));
       }
     }
   });
-  if (faces.length) scene.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(faces), new THREE.MeshBasicMaterial({ map: atlas, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -12 })));
+  if (faces.length) scene.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(faces), new THREE.MeshBasicMaterial({ map: atlas })));
   mergeStatic(depBits, scene);
 }
 
