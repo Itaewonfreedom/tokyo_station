@@ -345,7 +345,7 @@ const CANOPY_FIT = [
 // islands (z extents from the photo): which canopy curve, and whether it's up top
 const PLATFORMS = [
   { c: 0, z0: satZ(680), z1: satZ(1240), up: true },   // 1・2 Chuo (upper deck)
-  { c: 0, z0: -100,      z1: 76,         roofless: true },  // 3・4 under the Chuo deck
+  { c: 1, dx: -13.2, z0: -100, z1: 76 },               // 3・4: beside the Chuo deck, whose roof hides this one on the photo (the gap there is two islands wide)
   { c: 1, z0: satZ(730), z1: satZ(1250) },             // 5・6
   { c: 2, z0: satZ(590), z1: satZ(1330) },             // 7・8
   { c: 3, z0: satZ(590), z1: satZ(1320), solar: true },// 9・10
@@ -375,7 +375,7 @@ function canopyX(c, z) {
   else px = ev(y);
   return satX(px);
 }
-const platX = (p, z) => canopyX(p.c, z);
+const platX = (p, z) => canopyX(p.c, z) + (p.dx || 0);
 // platforms narrow to a point over their last 45m; the tracks close in with them
 const platTaper = (p, z) => 1 - 0.7 * smooth(Math.min(1, Math.max(0, (Math.abs(z - p.off) - (p.len / 2 - 45)) / 45)));
 const trackOff = (p, z) => 2.6 * platTaper(p, z) + 1.75;
@@ -473,6 +473,8 @@ const _edgeTab = (() => {
     }
     L[i] = lo - 3.2; R[i] = hi + 3.2;
   }
+  // south of the Chuo buffers the parapet comes in gently to the Keihin-Tohoku track
+  { const at = z => Math.round((z + Z_END) / 2), i0 = at(LINES.CH1.buf + 6), x0 = L[i0], n = 75; for (let k = 1; k < n; k++) L[i0 + k] = Math.min(L[i0 + k], lerp(x0, L[i0 + k], smooth(k / n))); }
   // soften the steps where terminal tracks end
   for (const A of [L, R]) for (let pass = 0; pass < 6; pass++)
     for (let i = 1; i < n - 1; i++) A[i] = (A[i - 1] + 2 * A[i] + A[i + 1]) / 4;
@@ -819,10 +821,10 @@ uniform vec4 uPlat[${PLATFORMS.length}];
 uniform vec4 uPlatB[${PLATFORMS.length}];
 uniform sampler2D uShade, uStreet;
 const vec4 SHADE_BOX = vec4(${SHADE.x0.toFixed(1)}, ${SHADE.z0.toFixed(1)}, ${SHADE.w.toFixed(1)}, ${SHADE.d.toFixed(1)});
+const float CHUO_Y = ${(DECK + UP_H - 1).toFixed(2)};           // from here up it is the Chuo island
 const float LAMP_Y = ${(DECK + PLAT_Y + 3.3).toFixed(2)}, UP = ${UP_H.toFixed(2)}, EAVE_Y = ${(DECK + PLAT_Y + 5.75).toFixed(2)};
 vec3 lampLine(int i, vec3 p, vec3 n) {
   if (i > ${PLATFORMS.length - 1}) return vec3(0.);
-  if (i == 1 && p.y > LAMP_Y + 3.) i = 0;                      // the Chuo island stands right above 3・4
   vec4 B = uPlatB[i], P = uPlat[i];
   float zin = 1. - smoothstep(B.y - 8., B.y + 3., abs(p.z - B.x));
   if (zin <= 0. || p.y > B.z + 4.2 || p.y < B.z - 8.) return vec3(0.);
@@ -869,12 +871,13 @@ vec4 stationLight(vec3 pv, vec3 nv) {
     sky = h < EAVE_Y + 1.4 ? mix(S.r, 1., smoothstep(EAVE_Y + 0.2, EAVE_Y + 1.4, h)) : mix(S.a, 1., smoothstep(EAVE_Y + UP + 0.2, EAVE_Y + UP + 1.4, h));
     sky = max(sky, 0.62 * clamp(-n.y, 0., 1.) * (1. - uDark));         // daylight off the ballast and the platform reaches the underside of a roof
     float k = mix(0.46 * (1. - sky), 1., uNight);              // the tubes burn by day too, they just don't matter much
+    c += vec3(.66, .61, .54) * (max(-n.y, 0.) * (.45 + .55 * S.r) * (1. - uDark));        // sunlit ballast and paving throw light up under roofs and decks
     if (k > 0.004) {
       ivec4 I = ivec4(texelFetch(uShade, ivec2(uv * vec2(${SHADE.nx}., ${SHADE.nz}.)), 0) * 255. + 0.5);
-      vec3 a = lampLine(I.g, p, n) + (I.b != I.g ? lampLine(I.b, p, n) : vec3(0.));
+      vec3 a = p.y > CHUO_Y ? lampLine(0, p, n) : lampLine(I.g, p, n) + (I.b != I.g ? lampLine(I.b, p, n) : vec3(0.));
       // the many lamps of the whole shed add up to a soft fill at track level
       a += (1. - smoothstep(130., 180., abs(p.z))) * (1. - .55 * smoothstep(LAMP_Y - .4, LAMP_Y + .8, p.y)) * step(p.y, LAMP_Y + 4.) * 0.07 * (0.55 + 0.45 * max(n.y, 0.));
-      c = vec3(1.0, 0.91, 0.78) * a * 5.4 * k;
+      c += vec3(1.0, 0.91, 0.78) * a * 5.4 * k;
     }
   }
   if (uNight > 0.01 && p.y < 9. && (p.x < -76. || p.x > 150. || p.y < 7.2)) {
@@ -897,7 +900,7 @@ vec3 canopyMirror(vec3 rad, vec3 ceil, float under, vec3 pv, vec3 nv, float roug
   ivec4 I = ivec4(texelFetch(uShade, ivec2(uv * vec2(${SHADE.nx}., ${SHADE.nz}.)), 0) * 255. + .5);
   float best = 1e3, hit = 0., at = 0.;
   for (int k = 0; k < 2; k++) {
-    int i = k == 0 ? I.g : I.b; if (i > ${PLATFORMS.length - 1}) continue; if (i == 1 && p.y > LAMP_Y + 3.) i = 0;
+    int i = p.y > CHUO_Y ? 0 : k == 0 ? I.g : I.b; if (i > ${PLATFORMS.length - 1}) continue;
     vec4 B = uPlatB[i], P = uPlat[i]; float t = (B.z + .2 - p.y) / d.y; if (t <= 0.) continue;
     float z = p.z + d.z * t, u = (z - B.x) / 100., dx = p.x + d.x * t - (P.x + u * (P.y + u * (P.z + u * P.w)));
     if (abs(dx) < abs(best)) { best = dx; at = t; hit = 1. - smoothstep(B.y - 10., B.y - 6., abs(z - B.x)); }
@@ -945,6 +948,8 @@ moon.position.set(-420, 600, -640);
 skyGroup.add(moon);
 
 scene.fog = new THREE.Fog(0xcfe4f7, 150, 800);
+// clear air over most of the way, then it closes in: the town a few hundred metres off keeps its contrast
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('smoothstep( fogNear, fogFar, vFogDepth )', 'pow( clamp( ( vFogDepth - fogNear ) / ( fogFar - fogNear ), 0., 1. ), 2.1 )');
 
 /* ================================================================
    Static batching — the scenery is hundreds of little meshes that never
@@ -1409,7 +1414,7 @@ const slabTex = canvasTex(256, 512, (g, w, h) => {
 });
 slabTex.repeat.set(1, 1);
 
-const TIE_PITCH = 0.9, TIE_NEAR = 330;     // 3D sleepers within |z| < TIE_NEAR
+const TIE_PITCH = 0.62, TIE_NEAR = 330;     // 3D sleepers within |z| < TIE_NEAR
 const ballastMat = new THREE.MeshStandardMaterial({
   map: ballastMaps.map, normalMap: ballastMaps.normal, normalScale: new THREE.Vector2(0.9, 0.9),
   roughnessMap: ballastMaps.rough, roughness: 1, metalness: 0,
@@ -1439,7 +1444,7 @@ float bnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f
   bc = mix(bc, uMean, smoothstep(14., 70., vd) * 0.85);
   // macro variation: breaks the 1.6m tile, reads as a calm grey far away
   float mv = bnoise(vWP.xz * 0.09) * 0.6 + bnoise(vWP.xz * 0.41 + 7.3) * 0.4;
-  bc *= 0.84 + 0.3 * mv;
+  bc *= 0.68 + 0.27 * mv;
   float a = abs(vTrack.x), onTrack = vTrack.z;
   // sleepers: contact shading around them; painted-in beyond the 3D ones
   float ph = (fract((vTrack.y - ${(TIE_PITCH / 2).toFixed(2)}) / ${TIE_PITCH.toFixed(2)} + 0.5) - 0.5) * ${TIE_PITCH.toFixed(2)};
@@ -1450,7 +1455,7 @@ float bnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f
   float aa = fwidth(vTrack.y);
   float tieK = 1. - smoothstep(0.12 - aa, 0.12 + aa, d);
   tieK = mix(tieK, 0.24 / ${TIE_PITCH.toFixed(2)}, smoothstep(0.08, 0.35, aa));
-  if (abs(vWP.z) > uTieNear) bc = mix(bc, vec3(0.44, 0.43, 0.41) * (0.9 + 0.2 * mv), tieK * inTie);
+  if (abs(vWP.z) > uTieNear) bc = mix(bc, vec3(0.36, 0.335, 0.31) * (0.85 + 0.25 * mv), tieK * inTie);
   // brake dust / rust under the rails, a slightly oily four-foot
   float rail = (1. - smoothstep(0.06, 0.3, abs(a - 0.62))) * onTrack;
   bc = mix(bc, bc * vec3(0.66, 0.6, 0.55), rail * 0.6);
@@ -1466,7 +1471,7 @@ const slabMat = new THREE.MeshStandardMaterial({ map: slabTex, roughness: 0.92, 
 const deckConcreteMat = new THREE.MeshStandardMaterial({ map: concreteTex, color: 0xb9b6ae, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
 const railHeadMat = new THREE.MeshStandardMaterial({ color: 0xc2c6ca, roughness: 0.28, metalness: 0.9 });
 const railWebMat = new THREE.MeshStandardMaterial({ color: 0x5e5048, roughness: 0.85, metalness: 0.25 });
-const tieMat = new THREE.MeshStandardMaterial({ color: 0x7d7b76, roughness: 0.92, metalness: 0 });   // weathered PC sleeper
+const tieMat = new THREE.MeshStandardMaterial({ color: 0x7b736b, roughness: 0.92, metalness: 0 });   // weathered PC sleeper
 const padMat = new THREE.MeshStandardMaterial({ color: 0x3a3b3d, roughness: 0.7, metalness: 0.2 });
 const tieGeo = (() => { const g = new THREE.BoxGeometry(2.0, 0.2, 0.24); g.translate(0, 0.26, 0); return g; })();   // top at 0.36
 const padGeo = (() => { const g = new THREE.BoxGeometry(0.3, 0.06, 0.18); g.translate(0, 0.33, 0); return g; })();  // slab → rail foot
@@ -1693,12 +1698,15 @@ float dkB(float x, float a, float b, float f) { return clamp(min((x - a) / f + .
     float pl = dkB(px, 1.55, 1.83, fx) * dkB(q, -.42, .42, fz) * step(.35, h); float tn = floor(q * 13.), tx = (dkB(px, 1.60, 1.69, fx) * step(.3, fract(q * 13.)) * step(.25, fract(sin(tn * 7.1 + n) * 91.7)) + dkB(px, 1.73, 1.79, fx) * step(.35, fract(q * 19.))) * dkB(abs(q), 0., .33, fz) * (1. - smoothstep(.02, .05, fz)) + .25 * smoothstep(.02, .05, fz); diffuseColor.rgb = mix(diffuseColor.rgb, mix(k * .9, vec3(.7), tx * .75) * wear, pl * .85); }`); };
 deckMatJR.customProgramCacheKey = () => 'deckJR';
 // side wall: coping, the dark recess people can roll into, stained panels
-const deckWallMat = new THREE.MeshStandardMaterial({ roughness: 0.95, map: canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#9b978d'; g.fillRect(0, 0, w, h);                                             // x: 0 top edge … 1 foot; y: along (4 m)
-  g.fillStyle = '#b5b1a7'; g.fillRect(0, 0, w * 0.22, h);
-  const q = g.createLinearGradient(w * 0.22, 0, w, 0); q.addColorStop(0, 'rgba(22,21,20,.78)'); q.addColorStop(0.18, 'rgba(30,28,26,.42)'); q.addColorStop(1, 'rgba(46,40,34,.55)'); g.fillStyle = q; g.fillRect(w * 0.22, 0, w, h);
-  g.fillStyle = 'rgba(40,38,34,.6)'; for (let y = 0; y < h; y += 128) g.fillRect(0, y, w, 2); g.fillRect(w * 0.215, 0, 3, h);
-  for (let i = 0; i < 60; i++) { const y = Math.random() * h; g.fillStyle = `rgba(${Math.random() > 0.5 ? '96,62,36' : '30,28,26'},${Math.random() * 0.16})`; g.fillRect(w * 0.05, y, w * (0.2 + Math.random() * 0.8), 1 + Math.random() * 5); }
+const deckWallMat = new THREE.MeshStandardMaterial({ roughness: 0.95, map: canvasTex(256, 512, (g, w, h) => {
+  const rnd = seeded(515); g.fillStyle = '#8d897f'; g.fillRect(0, 0, w, h);                      // x: 0 top edge … 1 foot; y: along (4 m, one precast panel)
+  for (let i = 0; i < 5200; i++) { const v = 108 + rnd() * 62 | 0; g.fillStyle = `rgba(${v},${v - 3},${v - 9},.30)`; g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2); }
+  for (let i = 0; i < 16; i++) { const x = w * (.2 + rnd() * .8), y = rnd() * h, r = 24 + rnd() * 70, z = g.createRadialGradient(x, y, 0, x, y, r); z.addColorStop(0, `rgba(${rnd() > .5 ? '58,48,38' : '176,172,160'},${.10 + rnd() * .12})`); z.addColorStop(1, 'rgba(90,84,76,0)'); g.fillStyle = z; g.fillRect(x - r, y - r, r * 2, r * 2); }
+  g.fillStyle = '#a5a197'; g.fillRect(0, 0, w * 0.2, h); g.fillStyle = 'rgba(50,46,40,.20)'; for (let i = 0; i < 40; i++) g.fillRect(rnd() * w * .1, rnd() * h, w * (.04 + rnd() * .12), 1 + rnd() * 3);
+  const q = g.createLinearGradient(w * 0.2, 0, w, 0); q.addColorStop(0, 'rgba(16,15,14,.80)'); q.addColorStop(0.16, 'rgba(24,22,20,.50)'); q.addColorStop(0.55, 'rgba(34,30,26,.30)'); q.addColorStop(1, 'rgba(58,42,30,.52)'); g.fillStyle = q; g.fillRect(w * 0.2, 0, w, h);      // the shade under the lip, brake dust at the foot
+  g.fillStyle = 'rgba(20,18,16,.7)'; g.fillRect(0, 0, w, 4); g.fillStyle = 'rgba(190,186,176,.20)'; g.fillRect(w * .22, 4, w, 3); g.fillStyle = 'rgba(24,22,20,.45)'; g.fillRect(w * .62, 0, 2, h);          // panel joint, the pour line
+  for (const y of [.25, .75]) for (const x of [.42, .84]) { g.fillStyle = 'rgba(20,18,16,.55)'; g.beginPath(); g.arc(x * w, y * h, 3, 0, 7); g.fill(); }                 // tie holes
+  for (let i = 0; i < 7; i++) { const y = rnd() * h, d = 6 + rnd() * 16, z = g.createLinearGradient(0, y, 0, y + d); z.addColorStop(0, 'rgba(40,32,26,0)'); z.addColorStop(.5, `rgba(${rnd() > .5 ? '74,48,30' : '34,30,28'},${.10 + rnd() * .14})`); z.addColorStop(1, 'rgba(40,32,26,0)'); g.fillStyle = z; g.fillRect(w * .2, y, w * (.3 + rnd() * .5), d); }        // a few runs of water
 }) });
 function buildDeck(P, taper) {
   const Y = platY(P) + PLAT_Y, rows = Math.ceil(P.len / 3), top = { p: [], u: [], i: [] }, wall = { p: [], u: [], i: [] };
@@ -1775,7 +1783,7 @@ const STAIRS = PLATFORMS.map(p => {
   // Tohoku, white Tokaido Shinkansen
   // canopy colours as seen from above: green over the Chuo deck and
   // 5・6, grey 7・8, the solar roof of 9・10, green Tohoku, white Tokaido
-  const roofColors = [0x8fbcae, 0, 0xa6c8bd, 0xc6c9c9, 0xffffff, 0x94c2b4, 0x94c2b4, 0xeef0ee, 0xeef0ee, 0xeef0ee];
+  const roofColors = [0x72837e, 0x898d8b, 0x5e9394, 0x7f908e, 0xffffff, 0x5d8d99, 0x689fa3, 0xbbbcbb, 0xbbbcbb, 0xbbbcbb];          // measured against the white roofs on an aerial photograph
   const fasciaMat = new THREE.MeshStandardMaterial({ color: 0xd9dde0, roughness: 0.7, side: THREE.DoubleSide });
   const platBits = [];
   // wide, shallow GABLE roofs high above the platform: like the photo
@@ -1848,7 +1856,7 @@ const STAIRS = PLATFORMS.map(p => {
     // ends are sharper than the platforms, like the photo)
     const taper = z => platTaper(P, z);
     // roofs: as wide as HW, but always leaving ≥1m slits to the neighbours
-    const nb = PLATFORMS.filter(q => q !== P && !q.roofless && q.c !== P.c);
+    const nb = PLATFORMS.filter(q => q !== P && !q.up === !P.up);
     const room = z => { let m = 1e9; for (const q of nb) if (z > q.z0 - 10 && z < q.z1 + 10) m = Math.min(m, Math.abs(platX(q, z) - platX(P, z))); return m; };
     const roofTaper0 = z => 1 - 0.55 * smooth(Math.min(1, Math.max(0, (Math.abs(z - off) - (len / 2 - 22)) / 24)));
     const roofTaper = z => Math.min(roofTaper0(z), (room(z) / 2 - 0.4) / HW);
@@ -1907,7 +1915,7 @@ const STAIRS = PLATFORMS.map(p => {
   {
     const cxC = z => (lineXAt('CH1', z) + lineXAt('CH2', z)) / 2, yC = z => lineY('CH1', z);
     const zA = -620, zB = LINES.CH1.buf + 10;
-    const slabMat = new THREE.MeshStandardMaterial({ color: 0xa9a69e, map: concreteTex, roughness: 0.95, side: THREE.DoubleSide });
+    const slabMat = new THREE.MeshStandardMaterial({ color: 0xf2eee4, map: concreteTex, roughness: 0.95, side: THREE.DoubleSide });
     canopies.push({ up: false, z0: zA + 60, z1: zB, cx: cxC, hw: () => 6.6, k: 1.12 });
     platBits.push(
       sweepProfile(cxC, zA, zB, [[-6.6, -0.95], [-6.6, 0.05], [6.6, 0.05], [6.6, -0.95], [-6.6, -0.95]], slabMat, 0.25, null, yC),
@@ -1918,12 +1926,13 @@ const STAIRS = PLATFORMS.map(p => {
     for (let z = zA + 20; z < zB - 4; z += 16) {
       const h = yC(z) - 0.95 - DECK;
       if (h < 2.6) continue;
-      const x = cxC(z);
-      if (ground.some(l => Math.abs(lineXAt(l, z) - x) < 2.3)) continue;   // never on a track
+      const x0 = cxC(z), P1 = PLATFORMS[1], clear = x => ground.every(l => Math.abs(lineXAt(l, z) - x) > 2.35) && !(z > P1.z0 - 3 && z < P1.z1 + 3 && Math.abs(x - platX(P1, z)) < 3.2);
+      const o = [0, -1.6, 1.6, -3.2, 3.2, -4.4, 4.4].find(q => clear(x0 + q)); if (o === undefined) continue;   // never on a track or a platform
+      const x = x0 + o;
       // a slim round-cornered column that flares into a tapered cross beam
       POSTS.push([x, z, 0.46, DECK, DECK + h]);
       const g1 = new THREE.CylinderGeometry(0.42, 0.46, h - 1.0, 14).translate(x, DECK + (h - 1.0) / 2, z);
-      const sh = new THREE.Shape([[-4.7, 0], [-4.7, -0.42], [-1.1, -0.95], [-0.52, -1.7], [0.52, -1.7], [1.1, -0.95], [4.7, -0.42], [4.7, 0]].map(([a, b]) => new THREE.Vector2(a, b)));
+      const sh = new THREE.Shape([[-4.7 - o, 0], [-4.7 - o, -0.42], [Math.max(-1.1, -4.7 - o), -0.95], [-0.52, -1.7], [0.52, -1.7], [Math.min(1.1, 4.7 - o), -0.95], [4.7 - o, -0.42], [4.7 - o, 0]].map(([a, b]) => new THREE.Vector2(a, b)));
       const g2 = new THREE.ExtrudeGeometry(sh, { depth: 0.84, bevelEnabled: false }).translate(x, DECK + h, z - 0.42);
       piers.push(g1.toNonIndexed(), g2);
     }
@@ -2462,7 +2471,7 @@ const WIRE_CONTACT = DECK + 6.0; // contact wire (what the pantograph touches)
     const xR = right + 1.6;
     // where the Chuo upper deck runs, the portal starts east of it
     if (lineY('CH1', z) > DECK + 1 && z < LINES.CH1.buf + 12)
-      xL = Math.max(xL, (lineXAt('CH1', z) + lineXAt('CH2', z)) / 2 + 7.6);
+      xL = Math.max(xL, Math.min((lineXAt('CH1', z) + lineXAt('CH2', z)) / 2 + 7.6, lineXAt('KA', z) - 2.5));       // … or under it, where the Keihin-Tohoku track comes close
     const list = [];
     GANTRY_LEGS.push([xL, z], [xR, z]);
     latticeLeg(list, xL, z, DECK, WIRE_TOP + 1.4, 0.45);
@@ -7456,7 +7465,7 @@ const sound = (() => {
    Day / Night
 ================================================================ */
 const dayTop = new THREE.Color(0x4f86cc), dayBot = new THREE.Color(0xcfe4f7);
-const nightTop = new THREE.Color(0x0b1020), nightBot = new THREE.Color(0x4b444e);
+const nightTop = new THREE.Color(0x0a1229), nightBot = new THREE.Color(0x343a56);
 const dayFog = new THREE.Color(0xcfe4f7), nightFog = new THREE.Color(0x24232d);
 
 // late afternoon: warm only where the sun actually falls; the sky fill,
@@ -7493,7 +7502,7 @@ function updateDayNight(dt) {
   if (scene.environment !== env) scene.environment = env;
   stationU.uNight.value = L;
   stationU.uDark.value = b;
-  starMat.opacity = b * 0.9;
+  starMat.opacity = b * 0.3;                       // over Tokyo only a few show
   moon.material.opacity = b;
   renderer.toneMappingExposure = 1.0 - b * 0.02;
   roofLightMat.emissiveIntensity = 0.55 * (1 - L) + L * 1.1;
@@ -9228,7 +9237,7 @@ function present(dt) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => { if (renderer.getContext().isContextLost()) again(); }, 2000); });
 }
 animate();
-if (/[?&]debug\b/.test(location.search)) window.__sim = { station, sortNear, animate, present, signals, buffers, lineXAt, lineY,
+if (/[?&]debug\b/.test(location.search)) window.__sim = { station, sortNear, legs: GANTRY_LEGS, posts: POSTS, animate, present, signals, buffers, lineXAt, lineY,
   renderer, scene, camera, controls, trains, THREE, corridorEdges, placeCars, setTravel, cutU, lineBlocked, LINES, lineSpan, lineXAt, trunkOf, crowd, get traffic() { return traffic; }, PLATFORMS, platX, platTaper, platformOf,
   get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; },
   simulate(sec) {        // run the dispatcher headless (tests)
