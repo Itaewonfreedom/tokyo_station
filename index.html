@@ -2914,7 +2914,7 @@ function facadeMaterial(windows, bay = STATION_BAY, banded = false) {
   // mouldings throw a small shadow on the brick below, and catch light on top
   col *= 1. - 0.38 * vert * (1. - st) * smoothstep(4.30, 4.68, ly) * (1. - band);
   col *= 1. - 0.16 * band * smoothstep(4.95, 5.08, ly);
-  float fcGlass = 0., fcLit = 0.;
+  float fcGlass = 0., fcLit = 0.; vec3 fcTint = vec3(1.);
 #ifdef FACADE_WIN
   // one window per bay and storey: arched on the ground floor
   float hw = fl < 0.5 ? 0.72 : 0.6;
@@ -2944,11 +2944,15 @@ function facadeMaterial(windows, bay = STATION_BAY, banded = false) {
   fcGlass = glass;
   float face = on.x < -.7 ? 0. : on.x > .7 ? 1. : on.z > .7 ? 2. : on.z < -.7 ? 3. : 4.;          // which wall, as a whole number (a floor of the raw normal flips from pixel to pixel)
   vec2 wid = pane + vec2(0., face * 13.);
-  fcLit = glass * mix(.56, step(0.28, fcH(wid)) * (0.55 + 0.45 * fcH(wid + 3.1)), one) * (0.85 + 0.15 * smoothstep(y1, y0, ly));
+  // after dark: a third of the rooms are dark, a third have the curtains drawn over a lamp, the rest are bright; every lamp its own colour
+  { float h = fcH(wid), q = fcH(wid + 3.1), up = (ly - y0) / (y1 - y0), lampX = (fcH(wid + 7.7) - .5) * hw * 1.1, shade = fl < .5 ? .16 : .34;
+    float dark = step(h, shade), hung = step(shade, h) * step(h, .66), pool = exp(-3.2 * ((du - lampX) * (du - lampX) + (up - .34) * (up - .34) * 2.4));
+    float lv = mix(mix((.60 + .55 * q) * (.72 + .42 * smoothstep(.45, 1., up)), (.20 + .20 * q) * (.55 + 1.35 * pool) * (.86 + 1.1 * fold), hung), .035 + .05 * q * smoothstep(.5, 1., up), dark);
+    fcLit = glass * mix(.44, lv, one); fcTint = mix(vec3(1.), mix(vec3(1.06, .93, .72), vec3(.98, 1.05, 1.28), step(.62, fcH(wid + 5.3)) * (1. - hung)), one); }
 #endif
   diffuseColor.rgb = col;`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix(0.86, 0.1, fcGlass);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= fcLit; totalEmissiveRadiance += col * fcUp(vOP, on, P) * uNight * uNight * 1.15;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= fcLit * fcTint; totalEmissiveRadiance += col * fcUp(vOP, on, P) * uNight * uNight * 1.15 * (1. - .68 * fcGlass);');
   };
   return m;
 }
@@ -3385,6 +3389,7 @@ cityMat.customProgramCacheKey = () => 'city';
    the corridor each): the whole city is a dozen draw calls */
 const cityChunks = new Map();
 let citySeed = 0;
+const HOUSES = [];                                // [x0, x1, z0, z1, foot, head] of every block of the city: no camera stands against one or looks through one
 // a soft dark skirt on the ground along every wall: buildings stand on the pavement instead of hovering over it
 const shadeChunks = new Map();
 function groundShade(P, key) {
@@ -3397,6 +3402,7 @@ function cityWalls(pts, y0, h, fam, { far = false, seed = (citySeed = (citySeed 
   let S = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; S += a[0] * b[1] - b[0] * a[1]; }
   const P = S > 0 ? pts.slice().reverse() : pts, zc = P.reduce((s, p) => s + p[1], 0) / P.length, key = (far ? 'f' : 'n') + Math.floor(zc / 250);
   if (!cityChunks.has(key)) cityChunks.set(key, { far, p: [], n: [], m: [], b: [] });
+  { const X = P.map(p => p[0]), Z = P.map(p => p[1]); if (fam !== FAM.plant && h > 5) HOUSES.push([Math.min(...X), Math.max(...X), Math.min(...Z), Math.max(...Z), y0, y0 + h]); }
   if (y0 < 0.3 && fam !== FAM.plant) groundShade(P, key);
   const C = cityChunks.get(key), y1 = y0 + h, put = (x, y, z, nx, ny, nz, u, n) => { C.p.push(x, y, z); C.n.push(nx, ny, nz); C.m.push(u, n); C.b.push(fam, seed, y1, base); };
   let u0 = 0;
@@ -8282,6 +8288,22 @@ const cine = (() => {
     if (P.y > 19 && T.y < 21) { const u = (P.y - 21.5) / (P.y - T.y), x = P.x + dx * u, z = P.z + dz * u; if (u > 0) for (const L of [RIVER, KKL]) for (let i = 0; i < L.length - 1; i++) { const [ax, az] = L[i], [bx, bz] = L[i + 1], vx = bx - ax, vz = bz - az, k = clamp(((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz), 0, 1); if (Math.hypot(x - ax - vx * k, z - az - vz * k) < 13) return true; } }      // the expressways over the yard
     return false;
   }
+  // does a house stand in the way of the subject, or close by across a third of the picture?
+  function walled(P, T, fov) {
+    const dx = T.x - P.x, dy = T.y - P.y, dz = T.z - P.z, L = Math.hypot(dx, dy, dz) || 1, hf = 2 * Math.atan(Math.tan(fov * RAD / 2) * Math.max(1, camera.aspect));
+    for (const k of [0, -0.3, 0.3]) { const c = Math.cos(k * hf), s = Math.sin(k * hf), vx = (dx * c + dz * s) / L, vy = dy / L, vz = (dz * c - dx * s) / L, far = k ? Math.min(L - 3, 30) : L - 3;
+      for (const [x0, x1, z0, z1, y0, y1] of HOUSES) { if (Math.abs((x0 + x1) / 2 - P.x) - (x1 - x0) / 2 > far || Math.abs((z0 + z1) / 2 - P.z) - (z1 - z0) / 2 > far) continue;
+        const ax = (x0 - 1 - P.x) / (vx || 1e-6), bx = (x1 + 1 - P.x) / (vx || 1e-6), ay = (y0 - P.y) / (vy || 1e-6), by = (y1 + 1 - P.y) / (vy || 1e-6), az = (z0 - 1 - P.z) / (vz || 1e-6), bz = (z1 + 1 - P.z) / (vz || 1e-6);
+        const a = Math.max(Math.min(ax, bx), Math.min(ay, by), Math.min(az, bz), 0), b = Math.min(Math.max(ax, bx), Math.max(ay, by), Math.max(az, bz), far); if (a < b) return true; } }
+    return false;
+  }
+  // from above: is the subject under a platform roof?
+  const roofed = (P, T) => P.y > T.y + 3 && PLATFORMS.some(q => { if (q.roofless) return false; const u = (P.y - platY(q) - PLAT_Y - 5.6) / (P.y - T.y); if (u <= 0 || u >= 1) return false; const z = P.z + (T.z - P.z) * u; return z > q.z0 && z < q.z1 && Math.abs(P.x + (T.x - P.x) * u - platX(q, z)) < 7.4; });
+  // a column right in front of the lens
+  function pillar(P, T, fov) {
+    const dx = T.x - P.x, dz = T.z - P.z, L = Math.hypot(dx, dz) || 1, hf = 2 * Math.atan(Math.tan(fov * RAD / 2) * Math.max(1, camera.aspect));
+    return POSTS.some(([x, z, rad, y0, y1]) => { const a = ((x - P.x) * dx + (z - P.z) * dz) / L; if (a < 0.2 || a > 14 || P.y < y0 - 1 || P.y > y1 + 1) return false; const w = 2 * rad / a / hf; return w > 0.2 && Math.abs(Math.atan2(((x - P.x) * dz - (z - P.z) * dx) / L, a)) / hf < 0.42 + w / 2; });
+  }
   // room to run alongside for the whole take: a lane well clear of the car side, no track, platform, roof or mast in it
   function lane(t, back, dur, h, near, far) {
     const sg = runSign(t), first = sgn(), s0 = leadS(t) - sg * back, s1 = ahead(t, dur + 0.5) - sg * back;
@@ -8341,8 +8363,9 @@ const cine = (() => {
     },
     // rising off the ground
     crane(t) {
-      const sg = runSign(t), side = sgn(), a = R(8, 22), lat = R(4.5, 9), h0 = R(1.0, 2.0), h1 = R(6.5, 14), out = R(2, 8), dur = R(7, 10), f = R(42, 54), back = R(0, 14), down = Math.random() < 0.3; frameAt(t, ahead(t, 1), F); const f0 = { ...F };
-      const base = floorAt(f0.x + off(f0, side)[0] * lat, f0.z + off(f0, side)[1] * lat, f0.y);
+      const sg = runSign(t), side = sgn(), a = R(8, 22), lat = R(4.5, 9), h0 = R(1.0, 2.0), dur = R(7, 10), f = R(42, 54), back = R(0, 14), down = Math.random() < 0.3; frameAt(t, ahead(t, 1), F); const f0 = { ...F };
+      const base = floorAt(f0.x + off(f0, side)[0] * lat, f0.z + off(f0, side)[1] * lat, f0.y); let h1 = R(6.5, 14), out = R(2, 8);
+      { const [px, pz] = off(f0, side), l = lat + out; if (roofed({ x: f0.x + f0.fx * a + px * l, y: base + h1, z: f0.z + f0.fz * a + pz * l }, { x: f0.x, y: f0.y + 2, z: f0.z })) { h1 = R(3.4, 4.3); out = R(0, 1.5); } }        // under the platform roofs he stops below them
       return { dur, stiff: 3, hand: 0, pos: (k, s, P) => { let u = clamp(k / dur, 0, 1); u = u * u * (3 - 2 * u); if (down) u = 1 - u; const [px, pz] = off(f0, side), l = lat + out * u; P.set(f0.x + f0.fx * a + px * l, base + h0 + (h1 - h0) * u, f0.z + f0.fz * a + pz * l); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 2, G.z); }, fov: () => f };
     },
     // a helicopter on a long lens
@@ -8383,7 +8406,7 @@ const cine = (() => {
     },
     // places with a view over the yard
     vantage(t) {
-      const spots = [[-84, 33.4, 140], [-79, 32.8, 128], [platX(PLATFORMS[4], PLATFORMS[4].z0) + 1, 14, PLATFORMS[4].z0 - 12], [platX(PLATFORMS[3], PLATFORMS[3].z1), 13.4, PLATFORMS[3].z1 + 16], [26, 30, 190], [-34, 27, -190], [40, 24, -150], [6, 38, 260], [-6, 46, -290], [58, 44, 40]];
+      const spots = [[-84, 33.4, 140], [-79, 32.8, 128], [platX(PLATFORMS[4], PLATFORMS[4].z0) + 1, 14, PLATFORMS[4].z0 - 12], [platX(PLATFORMS[3], PLATFORMS[3].z1), 13.4, PLATFORMS[3].z1 + 16], [26, 30, 190], [-30, 27, -182], [40, 24, -150], [6, 38, 260], [-6, 46, -290], [58, 44, 40]];
       frameAt(t, t.group.visible ? leadS(t) : 0, F); const good = spots.filter(q => Math.hypot(q[0] - F.x, q[2] - F.z) > 2.2 * (q[1] - F.y - 2)); if (!good.length) return null;
       const v = good[(Math.random() * good.length) | 0], mv = [R(-0.5, 0.5), R(-0.05, 0.12), R(-0.5, 0.5)], sg = runSign(t), back = R(0, t.len * 0.4), z = R(5, 13);
       return { dur: R(6, 10), stiff: 2.4, hand: 0.1, any: true, pos: (k, s, P) => P.set(v[0] + mv[0] * k, v[1] + mv[1] * k, v[2] + mv[2] * k), aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: (k, dist) => clamp(2 * Math.atan(z / dist) / RAD, 7, 40) };
@@ -8401,8 +8424,8 @@ const cine = (() => {
         { p: [-137, 0.9, -16], q: [-133, 0.9, -16], a: [-90, 5.6, 6], b: [-84, 6.4, -2], f: [28, 28] }, { p: [-204.4, 1.6, 150], q: [-204.4, 1.6, 143], a: [-214, 9, 0], b: [-213, 6, 0], f: [40, 36] },
         { p: [-84, 34, 134], q: [-81, 34.5, 130], a: [-66, 16, 20], b: [-62, 14, -30], f: [34, 30] }, { p: [-30, 78, 210], q: [-14, 80, 205], a: [0, 12, 0], b: [6, 12, -20], f: [34, 32] }, { p: [-138, 62, 60], q: [-138, 60, 40], a: [-60, 12, -10], b: [-58, 12, -30], f: [30, 28] },
         { p: [-139, 72, 106], q: [-127, 69, 114], a: [-60, 14, 0], b: [-52, 12, -14], f: [38, 36] }, { p: [40, 96, -210], q: [28, 92, -196], a: [6, 10, -20], b: [2, 10, 10], f: [40, 38] }, { p: [-128, 58, -150], q: [-134, 56, -128], a: [-68, 18, -62], b: [-68, 16, -20], f: [40, 38] },
-        { p: [163.2, 2.2, 114.5], q: [163.6, 2.2, 107], a: [112, 26, 30], b: [112, 24, 20], f: [44, 40] },
-      ].filter(c => ![0, 0.5, 1].some(u => veiled({ x: lerp(c.p[0], c.q[0], u), y: lerp(c.p[1], c.q[1], u), z: lerp(c.p[2], c.q[2], u) }, { x: lerp(c.a[0], c.b[0], u), y: lerp(c.a[1], c.b[1], u), z: lerp(c.a[2], c.b[2], u) }, lerp(c.f[0], c.f[1], u), 0.7)));
+        { p: [163.2, 2.2, 114.5], q: [163.6, 2.2, 107], a: [112, 37, 30], b: [112, 35, 20], f: [44, 40] },
+      ].filter(c => ![0, 0.5, 1].some(u => veiled({ x: lerp(c.p[0], c.q[0], u), y: lerp(c.p[1], c.q[1], u), z: lerp(c.p[2], c.q[2], u) }, { x: lerp(c.a[0], c.b[0], u), y: lerp(c.a[1], c.b[1], u), z: lerp(c.a[2], c.b[2], u) }, lerp(c.f[0], c.f[1], u), 0.7) || HOUSES.some(([x0, x1, z0, z1, y0, y1]) => { const X = lerp(c.p[0], c.q[0], u), Z = lerp(c.p[2], c.q[2], u); return X > x0 - 2 && X < x1 + 2 && Z > z0 - 2 && Z < z1 + 2 && lerp(c.p[1], c.q[1], u) < y1 + 2; })));
       if (!L.length) return null; const c = L[(Math.random() * L.length) | 0], dur = R(6, 9); cine.cityLeft = L.length;
       return { dur, stiff: 2.2, hand: 0.15, any: true, away: true, pos: (k, s, P) => { const u = k / dur; P.set(lerp(c.p[0], c.q[0], u), lerp(c.p[1], c.q[1], u), lerp(c.p[2], c.q[2], u)); }, aim: (k, s, T) => { const u = k / dur, e = u * u * (3 - 2 * u); T.set(lerp(c.a[0], c.b[0], e), lerp(c.a[1], c.b[1], e), lerp(c.a[2], c.b[2], e)); }, fov: k => lerp(c.f[0], c.f[1], k / dur) };
     },
@@ -8428,6 +8451,7 @@ const cine = (() => {
         const k = u * c.dur, s = t && t.group.visible ? ahead(t, k + 0.6) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p);
         if (!c.any && !free(_p) || inBrick(_p)) { bad = true; break; }
         if (c.away) { ok++; continue; }
+        { const fv = c.fov(k, _t.distanceTo(_p)); if (!c.ride && (walled(_p, _t, c.kind === 'bird' ? 0 : fv) || c.kind !== 'bird' && roofed(_p, _t)) || (!c.ride || u > 0.8) && pillar(_p, _t, fv)) { bad = true; break; } }
         if (!c.ride && noseBlocked(t, [_p.x, _p.y, _p.z], _t.x, _t.y, _t.z)) { if (u < 0.1) { bad = true; break; } continue; }
         if (!lineBlocked(_t, _p) && !(!c.ride && c.kind !== 'roadside' && (veiled(_p, _t, c.fov(k, _t.distanceTo(_p)), c.onDeck ? 0.45 : 1) || masted(_p, _t) || (frameAt(t, s, G), masted(_p, G))))) ok++; else if (u < 0.1 || c.where === 'stand') { bad = true; }
         yield; if (bad) break;
@@ -8451,7 +8475,7 @@ const cine = (() => {
     S.yaw += R(-0.02, 0.02) * S.fov * RAD; S.pitch += R(-0.015, 0.015) * S.fov * RAD; S.lean = c.hand ? R(-0.4, 0.4) : 0; S.cx = R(-0.07, 0.07); S.cyo = R(-0.02, 0.06); S.lx = 0; S.fresh = true;
   }
   return {
-    get on() { return prefs.cine !== false; }, S, dealt, sit,
+    get on() { return prefs.cine !== false; }, S, dealt, sit, tests: { walled, roofed, pillar },
     get take() { return S.take; },
     // a slow drift for the plain shots of the yard
     breathe(now, k) { if (!k) return; const a = 0.32 * RAD * k * calm * clamp(camera.fov / 40, 0.4, 1.2); camera.rotateY(a * (n1(now * 0.4, 3) + n1(now * 1.4, 5) * 0.35)); camera.rotateX(a * (n1(now * 0.36, 7) + n1(now * 1.6, 9) * 0.35)); camera.rotateZ(a * n1(now * 0.28, 11)); },
