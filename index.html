@@ -2763,9 +2763,10 @@ vec3 personDress(vec3 col) {
   else if (vPt > 1.5 && vPt < 2.5) { col *= 1. - .55 * smoothstep(.62, .78, p.y); col *= 1. - .35 * smoothstep(.05, .02, abs(p.x)); } else if (vPt < .5 && p.y < 1.50 && p.y > 1.4) col *= 1. - .40 * smoothstep(1.50, 1.47, p.y);
   if (vPt < .5 && p.y > 1.47) {                                          // face
     if (p.z > .03) {
-      vec2 q = vec2(abs(p.x), p.y); col *= 1. - .16 * smoothstep(.045, .075, q.x); col = mix(col, col * vec3(1.06, .86, .82), pBox(q, vec2(.040, 1.562), vec2(.022, .018)) * .22); col *= 1. - .20 * pBox(q, vec2(.022, 1.607), vec2(.014, .012)) * .7;
+      vec2 q = vec2(abs(p.x), p.y); col *= 1. - .16 * smoothstep(.045, .075, q.x); col = mix(col, col * vec3(1.06, .86, .82), pBox(q, vec2(.040, 1.562), vec2(.022, .018)) * .22); col *= 1. - .07 * pBox(q, vec2(.022, 1.605), vec2(.014, .012));
       col = mix(col, vec3(.62, .58, .55), pBox(q, vec2(.031, 1.600), vec2(.0135, .0058)) * .8); col = mix(col, vec3(.02, .015, .012), pBox(q, vec2(.031, 1.601), vec2(.0056, .0060))); col = mix(col, vec3(.03, .02, .015), pBox(q, vec2(.032, 1.6075), vec2(.0155, .0022)) * .85);
-      col = mix(col, vec3(.05, .035, .03), pBox(q, vec2(.033, 1.624), vec2(.016, .0030)) * .6); col = mix(col, vec3(.45, .17, .15), pBox(vec2(p.x, p.y), vec2(0., 1.527), vec2(.021, .0045)) * .75); col *= 1. - .22 * pBox(vec2(p.x, p.y), vec2(0., 1.548), vec2(.016, .004));
+      { float bx = (q.x - .034) / .017, by = q.y - 1.6235 - .0035 * (1. - bx * bx) + .0030 * bx; col = mix(col, vec3(.05, .035, .03), (1. - smoothstep(.0018, .0034 + px, abs(by))) * (1. - smoothstep(.85, 1.1, abs(bx))) * .55); }      // brows: a level arch, a little higher toward the nose
+      col = mix(col, vec3(.45, .17, .15), pBox(vec2(p.x, p.y), vec2(0., 1.527), vec2(.021, .0045)) * .75); col *= 1. - .22 * pBox(vec2(p.x, p.y), vec2(0., 1.548), vec2(.016, .004));
     }
     if (h2 < .3) { float m = smoothstep(1.496, 1.500, p.y) * (1. - smoothstep(1.572, 1.576, p.y - .010 * (1. - abs(p.x) * 14.))) * step(-.005, p.z); col = mix(col, vec3(.78, .79, .80) * (.93 + .07 * sin(p.y * 520.)), m); }      // mask
     // the hair as it falls over the forehead and in front of the ears
@@ -2780,10 +2781,12 @@ vec3 personDress(vec3 col) {
       if (arm && p.y < .872) col = vec3(.72);
     } else if (!arm) {
       if (h < .5) col *= 1. - .5 * f * (1. - smoothstep(.002, .005 + px, abs(p.x)));                              // zip
-      else if (h > .82 && f > 0.) col = mix(col, vec3(.72, .71, .67), (1. - smoothstep(.055, .06, length(vec2(p.x, (p.y - 1.25) * 1.2)))) * .7);     // a print
+      else if (h > .90) col = mix(col, lum > .3 ? vec3(.10, .12, .18) : vec3(.62, .61, .57), step(.5, fract(p.y * 17.)) * step(1.08, p.y) * step(p.y, 1.36) * .8);     // stripes
+      else if (h > .74 && f > 0.) col = mix(col, vec3(.70, .69, .65), (1. - smoothstep(.012, .014 + px, length(vec2(p.x - .062, (p.y - 1.27) * 1.4)))) * .8);     // a small badge
       col *= 1. - .28 * (1. - smoothstep(.735, .742 + px, p.y)); if (h > .3 && h < .5) col = mix(col, vec3(.68), (1. - smoothstep(.0, .035, abs(p.x) - (p.y - 1.40))) * f * step(1.40, p.y));
     } else if (p.y < .885 && h > .4) col *= .8;
     col *= .93 + .07 * sin(p.y * 46. + p.x * 31. + h * 9.) * sin(p.y * 17. - p.x * 23. + p.z * 19.);              // folds
+    { float dr = abs(p.x) * 9. + p.y * 21. + h * 6., k = arm ? smoothstep(.16, .02, abs(p.y - 1.10)) : smoothstep(1.02, .84, p.y) * .7 + smoothstep(.10, .0, abs(p.y - 1.33)) * .5; col *= 1. - .16 * k * pow(.5 + .5 * sin(dr + sin(p.x * 40.) * .8), 3.); }
   } else if (vPt > 1.5 && vPt < 2.5) { col *= .94 + .06 * sin(p.y * 38. + p.z * 30.) * sin(p.y * 13.); col *= 1. - .18 * (1. - smoothstep(0., .006 + px, abs(abs(p.x) - .088))) * step(0., p.z); }
   else if (vPt > 2.5 && vPt < 3.5 || vPt > 4.5 && vPt < 5.5) col *= .75 + .5 * abs(sin(atan(p.x, p.z + .01) * 24. + p.y * 30.));                   // strands
   else if (vPt > 3.5 && vPt < 4.5) col = mix(col, vec3(.55), (1. - step(.022, p.y)) * step(.2, col.r)); else if (vPt > 6.5 && vPt < 8.5) col *= 1. - .35 * (1. - smoothstep(.002, .005 + px, abs(fract(p.y * 7.) - .5) * .14));
