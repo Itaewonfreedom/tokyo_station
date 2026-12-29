@@ -1953,10 +1953,15 @@ const STAIRS = PLATFORMS.map(p => {
   }
   // the white box that sits on the Chuo island's roof mid-station
   {
-    const p = PLATFORMS[0], g = new THREE.BoxGeometry(2 * HW - 0.6, 1.7, 22);
-    g.translate(platX(p, -4), platY(p) + RIDGE + 0.8, -4);
-    const box = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xb9bfbc, roughness: 0.6 }));
-    box.castShadow = true; scene.add(box); platBits.push(box);
+    // (the machine room over the escalators: seamed metal roof, louvres, a rail, fans)
+    const p = PLATFORMS[0], X = platX(p, -4), Y0 = platY(p) + RIDGE - 0.05, W = 2 * HW - 0.6, H = 1.7, L = 22, wall = [], dark = [], B = (l, x, y, z, w, h, d) => l.push(new THREE.BoxGeometry(w, h, d).translate(X + x, Y0 + y, z - 4));
+    B(wall, 0, H / 2, 0, W, H, L); B(wall, 0, H + 0.05, 0, W + 0.3, 0.1, L + 0.3);
+    B(wall, 0, -0.55, 0, W - 0.1, 1.3, L - 0.1);                                    // its skirt, down to the falling roof
+    for (let z = -L / 2 + 0.4; z < L / 2; z += 0.9) B(wall, 0, H + 0.13, z, W + 0.1, 0.06, 0.05);
+    for (const s of [-1, 1]) { for (let k = -2; k <= 2; k++) { B(dark, s * W / 2, 0.95, k * 4.2, 0.05, 0.9, 3.1); for (let j = 0; j < 6; j++) B(wall, s * (W / 2 + 0.03), 0.58 + j * 0.15, k * 4.2, 0.07, 0.045, 3.1); }
+      for (let z = -L / 2 + 0.2; z <= L / 2; z += 2.16) B(dark, s * (W / 2 - 0.1), H + 0.55, z, 0.045, 1, 0.045); for (const y of [0.6, 1.05]) B(dark, s * (W / 2 - 0.1), H + y, 0, 0.04, 0.04, L - 0.3); }
+    for (const [x, z] of [[-1.6, -6], [-1.6, -3.6], [1.8, 2], [1.8, 4.4], [1.8, 6.8]]) { B(wall, x, H + 0.75, z, 1.5, 1.15, 1.7); B(dark, x + 0.77, H + 0.8, z, 0.03, 0.8, 1.3); dark.push(new THREE.CylinderGeometry(0.52, 0.52, 0.05, 14).translate(X + x, Y0 + H + 1.35, z - 4)); }
+    for (const [l, c, m] of [[wall, 0x9ba19e, 0.25], [dark, 0x3b4043, 0.3]]) { const q = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(l), new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: m })); q.castShadow = q.receiveShadow = true; scene.add(q); platBits.push(q); }
   }
   /* the Chuo Line's upper deck: a concrete slab carrying the 1・2 island
      and its two tracks over 3・4, on hammerhead piers that stand on the
@@ -2116,7 +2121,9 @@ const leafTex = canvasTex(256, 256, (g, w, h) => {
 leafTex.wrapS = leafTex.wrapT = THREE.ClampToEdgeWrapping;
 const leafMat = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true });
 leafMat.onBeforeCompile = sh => { patchStation(sh);          // both faces of a card share the crown's own normal
-  sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= 1. - .40 * uDark;'); };
+  sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <map_fragment>', `#include <map_fragment>
+	if (vMapUv.x > .06 || vMapUv.y < .94) { vec3 cn = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); diffuseColor.a *= smoothstep(.14, .30, abs(dot(cn, normalize(vViewPosition)))); }      // a card seen edge-on is a streak, not leaves
+	diffuseColor.rgb *= 1. - .40 * uDark;`); };
 leafMat.customProgramCacheKey = () => 'leaf';
 function treeGeo({ rx, ry, cy, n, size, flat = 0, seed = 7, trunk = 0.16 }) {
   let s = seed; const r = () => (s = s * 16807 % 2147483647) / 2147483647, P = [], N = [], U = [], C = [], I = [], v = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler();
@@ -2136,12 +2143,12 @@ function treeGeo({ rx, ry, cy, n, size, flat = 0, seed = 7, trunk = 0.16 }) {
   return BufferGeometryUtils.mergeGeometries([g, t]);
 }
 function plantTrees(kind, list, parent, hue, rnd = Math.random) {       // list: [x, y, z, scale]
-  const geo = treeGeo(kind), m = new THREE.Matrix4(), S = new THREE.Vector3(), c = new THREE.Color(), blocks = new Map();
+  const geo = treeGeo({ ...kind, n: Math.round(kind.n * 2.4), size: kind.size * 0.64 }), low = treeGeo(kind), m = new THREE.Matrix4(), S = new THREE.Vector3(), c = new THREE.Color(), blocks = new Map();
   for (const q of list) { const k = list.length > 60 ? Math.floor(q[0] / 240) + ',' + Math.floor(q[2] / 240) : ''; (blocks.get(k) || blocks.set(k, []).get(k)).push(q); }
   for (const L of blocks.values()) {
     const im = new THREE.InstancedMesh(geo, leafMat, L.length);
     L.forEach(([x, y, z, k], i) => { m.makeRotationY(rnd() * 6.283).scale(S.set(k * (0.88 + rnd() * 0.24), k * (0.88 + rnd() * 0.26), k * (0.88 + rnd() * 0.24))).setPosition(x, y, z); im.setMatrixAt(i, m); im.setColorAt(i, c.setHSL(hue + (rnd() - 0.5) * 0.045, 0.22 + rnd() * 0.12, 0.40 + rnd() * 0.12)); });
-    im.computeBoundingSphere(); im.castShadow = im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; parent.add(im);
+    im.computeBoundingSphere(); im.castShadow = im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; parent.add(im); lodList.push([im, geo, low]);
   }
 }
 // a clipped hedge: a dark core under sprays of leaves lying on its faces
@@ -3389,6 +3396,8 @@ cityMat.customProgramCacheKey = () => 'city';
    the corridor each): the whole city is a dozen draw calls */
 const cityChunks = new Map();
 let citySeed = 0;
+// is (x, z) inside the outline, which its box only covers roughly?
+const inOutline = (P, x, z) => { if (!P) return true; let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, az] = P[i], [bx, bz] = P[j]; if (az > z !== bz > z && x < (bx - ax) * (z - az) / (bz - az) + ax) c = !c; } return c; };
 const HOUSES = [];                                // [x0, x1, z0, z1, foot, head] of every block of the city: no camera stands against one or looks through one
 // a soft dark skirt on the ground along every wall: buildings stand on the pavement instead of hovering over it
 const shadeChunks = new Map();
@@ -3402,7 +3411,7 @@ function cityWalls(pts, y0, h, fam, { far = false, seed = (citySeed = (citySeed 
   let S = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; S += a[0] * b[1] - b[0] * a[1]; }
   const P = S > 0 ? pts.slice().reverse() : pts, zc = P.reduce((s, p) => s + p[1], 0) / P.length, key = (far ? 'f' : 'n') + Math.floor(zc / 250);
   if (!cityChunks.has(key)) cityChunks.set(key, { far, p: [], n: [], m: [], b: [] });
-  { const X = P.map(p => p[0]), Z = P.map(p => p[1]); if (fam !== FAM.plant && h > 5) HOUSES.push([Math.min(...X), Math.max(...X), Math.min(...Z), Math.max(...Z), y0, y0 + h]); }
+  { const X = P.map(p => p[0]), Z = P.map(p => p[1]); if (fam !== FAM.plant && h > 5) HOUSES.push([Math.min(...X), Math.max(...X), Math.min(...Z), Math.max(...Z), y0, y0 + h, P.length > 4 ? P : null]); }
   if (y0 < 0.3 && fam !== FAM.plant) groundShade(P, key);
   const C = cityChunks.get(key), y1 = y0 + h, put = (x, y, z, nx, ny, nz, u, n) => { C.p.push(x, y, z); C.n.push(nx, ny, nz); C.m.push(u, n); C.b.push(fam, seed, y1, base); };
   let u0 = 0;
@@ -3550,6 +3559,8 @@ const cityFar = new THREE.Group();
   // the two GranTokyo towers, following the curve of the tracks
   const GR = { z0: zOf(990), z1: zOf(1520), w: 30 };
   GR.x0 = 1e9; GR.x1 = -1e9;
+  // the Yaesu forecourt, in lines parallel to Sotobori-dori: u is the x a line has at z = 26.4
+  const YF = { lean: 0.063, x: (u, z) => u - 0.063 * (z - 26.4), kerb: 126.9, taxi: 128.9, passN: 132.1, median: [133.9, 136.9], passS: 138.5, bay: 141.7, dock: [143.6, 149.3], docks: [[19, 58], [78, 112]], zN: 17, zS: 148, stops: [104, 86, 50, 28] };
   for (let z = GR.z0; z <= GR.z1; z += 2) { GR.x0 = Math.min(GR.x0, hugX(z)); GR.x1 = Math.max(GR.x1, hugX(z) + GR.w); }
   // the Yaesu redevelopment site south-east (bare ground and cranes)
   const SITE = { z0: zOf(1550), z1: zOf(2020) }; SITE.x0 = edgeR(SITE.z0, SITE.z1) + 60; SITE.x1 = SITE.x0 + 80;
@@ -3883,7 +3894,7 @@ const cityFar = new THREE.Group();
         folds.push(g);
       }
       if (i % 2 === 0) for (const dx of [2, GR.w - 2])
-        mastGeo.push(new THREE.CylinderGeometry(0.35, 0.35, 27, 8).translate(hugX(zc) + dx, 13.5, zc));
+        { mastGeo.push(new THREE.CylinderGeometry(0.35, 0.35, 27, 8).translate(hugX(zc) + dx, 13.5, zc)); POSTS.push([hugX(zc) + dx, zc, 0.35, 0, 27]); }
     }
     const membrane = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(folds), new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.55, side: THREE.DoubleSide }));
     // after dark it is lit from below: brightest in the valleys, by the floodlights on the masts
@@ -3893,6 +3904,46 @@ const cityFar = new THREE.Group();
     membrane.castShadow = membrane.receiveShadow = true;
     cityNear.add(membrane);
     cityNear.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(mastGeo), new THREE.MeshStandardMaterial({ color: 0xd8d8d4, roughness: 0.5, metalness: 0.3 })));
+  }
+  // the Yaesu forecourt: a broad pavement under the GranRoof with the taxi rank along its kerb, a planted median,
+  // and the bus stops on an island beside Sotobori-dori. Everything leans with that street.
+  {
+    const near = [], slab = [], kerb = [], stone = [], dark = [], steel = [], wood = [], glass = [], paint = [], yellow = [], K = YF.kerb;
+    const box = (list, u0, u1, y0, y1, z0, z1) => { const g = new THREE.BoxGeometry(u1 - u0, y1 - y0, z1 - z0), P = g.attributes.position, zc = (z0 + z1) / 2, xc = YF.x((u0 + u1) / 2, zc); for (let i = 0; i < P.count; i++) P.setX(i, P.getX(i) + xc - YF.lean * P.getZ(i)); list.push(g.translate(0, (y0 + y1) / 2, zc).toNonIndexed()); };
+    const cyl = (list, u, z, r, y0, y1, n = 8) => list.push(new THREE.CylinderGeometry(r, r, y1 - y0, n).translate(YF.x(u, z), (y0 + y1) / 2, z).toNonIndexed());
+    // the pavement, from the shop fronts to the kerb
+    { const P = [], N = 34, z0 = GR.z0, z1 = GR.z1; for (let i = 0; i < N; i++) { const a = z0 + (z1 - z0) * i / N, b = z0 + (z1 - z0) * (i + 1) / N, q = [[hugX(a) + GR.w * 0.72 - 0.4, a], [hugX(b) + GR.w * 0.72 - 0.4, b], [YF.x(K, b), b], [YF.x(K, a), a]]; for (const k of [0, 1, 2, 0, 2, 3]) P.push(q[k][0], 0.16, q[k][1]); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.computeVertexNormals(); slab.push(g); }
+    box(kerb, K, K + 0.22, -0.05, 0.17, GR.z0, GR.z1); box(yellow, K - 1.5, K - 1.2, 0.15, 0.168, GR.z0 + 4, GR.z1 - 4);
+    for (let z = GR.z0 + 5; z < GR.z1 - 3; z += 9.44) box(dark, K - 9 - (z - GR.z0) * 0.04, K - 1.5, 0.15, 0.166, z, z + 0.3);                          // darker courses across it
+    // raised islands with round ends
+    const isle = (u0, u1, z0, z1, rd) => { const s = new THREE.Shape(), a = (x, y, q, w) => s.quadraticCurveTo(x, y, q, w); s.moveTo(u0 + rd, z0); s.lineTo(u1 - rd, z0); a(u1, z0, u1, z0 + rd); s.lineTo(u1, z1 - rd); a(u1, z1, u1 - rd, z1); s.lineTo(u0 + rd, z1); a(u0, z1, u0, z1 - rd); s.lineTo(u0, z0 + rd); a(u0, z0, u0 + rd, z0);
+      for (const [list, sh, h] of [[kerb, 0, 0.16], [slab, 0.2, 0.18]]) { const g = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 6 }).rotateX(Math.PI / 2).translate(0, h, 0), P = g.attributes.position; g.clearGroups(); for (let i = 0; i < P.count; i++) { let u = P.getX(i), z = P.getZ(i); if (sh) { u += u < (u0 + u1) / 2 ? sh : -sh; z += z < (z0 + z1) / 2 ? sh : -sh; } P.setXYZ(i, YF.x(u, z), P.getY(i), z); } list.push(g.index ? g.toNonIndexed() : g); } };
+    const [m0, m1] = YF.median; isle(m0, m1, YF.zN + 1, YF.zS - 1, 1.4); for (const [a, b] of YF.docks) isle(YF.dock[0], YF.dock[1], a, b, 1.2);
+    // paint: lane lines, a box at every bus stop, words on the road
+    for (let z = YF.zN; z < YF.zS; z += 6) { box(paint, YF.taxi + 1.65, YF.taxi + 1.77, -0.04, -0.03, z, z + 3); box(paint, YF.passS + 1.5, YF.passS + 1.62, -0.04, -0.03, z, z + 3); }
+    for (const z of YF.stops) { const u = YF.bay; for (const q of [-7, 7]) box(yellow, u - 1.45, u + 1.45, -0.04, -0.028, z + q - 0.08, z + q + 0.08); box(yellow, u - 1.45, u - 1.33, -0.04, -0.028, z - 7, z + 7);
+      // the shelter: a flat steel roof on three posts, a glazed back, a bench, the round-headed stop sign
+      const c = (YF.dock[0] + 1.7); box(dark, c - 1.35, c + 1.35, 2.82, 2.96, z - 5.5, z + 5.5); box(steel, c - 1.42, c + 1.42, 2.90, 3.02, z - 5.6, z + 5.6); for (const q of [-4.6, 0, 4.6]) box(steel, c + 1.02, c + 1.14, 0.16, 2.84, z + q - 0.06, z + q + 0.06);
+      box(glass, c + 1.06, c + 1.09, 0.45, 2.35, z - 4.5, z + 4.5); box(wood, c + 0.42, c + 0.86, 0.56, 0.62, z - 3.6, z + 3.6); for (const q of [-3, 0, 3]) box(steel, c + 0.6, c + 0.68, 0.16, 0.56, z + q - 0.04, z + q + 0.04);
+      cyl(steel, YF.dock[0] + 0.45, z + 5.9, 0.035, 0.16, 2.5); { const g = new THREE.CylinderGeometry(0.27, 0.27, 0.04, 20).rotateX(Math.PI / 2).translate(YF.x(YF.dock[0] + 0.45, z + 5.9), 2.5, z + 5.9).toNonIndexed(); near.push(g); } box(paint, YF.dock[0] + 0.22, YF.dock[0] + 0.68, 1.05, 1.75, z + 5.88, z + 5.92); }
+    // the taxi rank's own roof, and bollards along the kerb
+    { const a = YF.zN + 3, b = a + 26, c = K - 1.9; box(steel, c - 1.6, c + 1.6, 2.95, 3.1, a, b); box(dark, c - 1.5, c + 1.5, 2.88, 2.96, a + 0.1, b - 0.1); for (let z = a + 1.5; z < b; z += 4.6) box(steel, c - 0.08, c + 0.08, 0.16, 2.9, z - 0.08, z + 0.08); }
+    for (let z = YF.zN + 32; z < GR.z1 - 6; z += 3) cyl(steel, K - 0.45, z, 0.055, 0.16, 0.92);
+    // planters with clipped hedges on the pavement and down the median; trees between them
+    const trees = [], bush = new Map(), tub = (u, z, w, l) => { const k = w + ',' + l; (bush.get(k) || bush.set(k, []).get(k)).push([YF.x(u, z), z]); box(stone, u - w / 2, u + w / 2, 0.1, 0.52, z - l / 2, z + l / 2); };
+    for (let i = 0, z = 26; z < 156; z += 21.5, i++) { const u = K - 6.2; tub(u, z, 1.5, 6.4); trees.push([YF.x(u, z + 9.8), 0.16, z + 9.8, 0.95 + (i * 0.37 % 1) * 0.2]); if (z > 80) trees.push([YF.x(u - 7.5, z + 4), 0.16, z + 4, 0.9 + (i * 0.61 % 1) * 0.2]); }
+    for (let i = 0, z = YF.zN + 9; z < YF.zS - 6; z += 16.4, i++) { tub((m0 + m1) / 2, z, 1.7, 9.5); trees.push([YF.x((m0 + m1) / 2, z + 8.2), 0.16, z + 8.2, 0.9 + (i * 0.53 % 1) * 0.25]); }
+    for (const [k, L] of bush) { const [w, l] = k.split(',').map(Number), at = [-w / 2 + 0.12, w / 2 - 0.12, 0.45, 0.98, -l / 2 + 0.12, l / 2 - 0.12], full = hedgeGeo(...at, 31), low = hedgeGeo(...at, 31, true), im = new THREE.InstancedMesh(full, leafMat, L.length), m = new THREE.Matrix4(), c = new THREE.Color();
+      L.forEach(([x, z], i) => { m.makeRotationY(-YF.lean + (i % 2) * Math.PI).setPosition(x, 0, z); im.setMatrixAt(i, m); im.setColorAt(i, c.setHSL(0.25, 0.1, 0.76 + (i * 0.61 % 1) * 0.14)); }); im.computeBoundingSphere(); im.castShadow = im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; cityNear.add(im); lodList.push([im, full, low]); }
+    plantTrees(TREE.street, trees, cityNear, 0.26); for (const [x, , z] of trees) POSTS.push([x, z, 0.16, 0, 3]);
+    // the words, in the direction of travel
+    const words = once(canvasTex(256, 256, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#efeee8'; g.font = '700 100px "Noto Sans JP","Hiragino Sans",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; [...'タクシー'].forEach((c, i) => g.fillText(c === 'ー' ? '｜' : c, 64, 32 + i * 64)); [...'バス'].forEach((c, i) => g.fillText(c, 192, 64 + i * 128)); }));
+    const word = (u, z, col, up) => { const g = new THREE.PlaneGeometry(2, 7).rotateX(-Math.PI / 2); if (!up) g.rotateY(Math.PI); const U = g.attributes.uv; for (let i = 0; i < U.count; i++) U.setX(i, (U.getX(i) + col) / 2); return g.translate(YF.x(u, z), -0.03, z); };
+    const wm = new THREE.Mesh(BufferGeometryUtils.mergeGeometries([word(YF.taxi, YF.zS - 8, 0, true), word(YF.taxi, YF.zS - 34, 0, true), word(YF.bay, YF.zN + 4, 1, false), word(YF.bay, YF.zS - 52, 1, false)]), new THREE.MeshStandardMaterial({ map: words, transparent: true, depthWrite: false, roughness: 0.9 })); wm.receiveShadow = true; wm.renderOrder = 1; cityNear.add(wm);
+    const M = (c, ro, me = 0, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: ro, metalness: me, ...o });
+    for (const [list, mat, cast] of [[slab, worldMat(paverTex, 2.4, { color: 0xe2ded4, roughness: 0.9 }), false], [kerb, worldMat(paverTex, 1.2, { color: 0xbdb9b0, roughness: 0.9 }), false], [stone, M(0x9d998f, 0.85), true], [dark, M(0x55585a, 0.7), true], [steel, M(0xc9cbc9, 0.45, 0.35), true], [wood, M(0x8a6a48, 0.7), false], [glass, M(0x9fb4bc, 0.1, 0.2, { transparent: true, opacity: 0.35, depthWrite: false }), false], [paint, M(0xe6e5de, 0.85), false], [yellow, M(0xd9b13a, 0.85), false], [near, M(0x2f7d46, 0.5), true]]) {
+      const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(list), mat); m.castShadow = cast; m.receiveShadow = true; m.userData.noFade = m.userData.noOcclude = true; cityNear.add(m); }
   }
 
   cityBuild(cityNear, cityFar);
@@ -4097,15 +4148,17 @@ const cityFar = new THREE.Group();
     }
     // Yaesu taxi pool beside the GranRoof: a queue that creeps forward as
     // the front taxi pulls out every 8-16 s (and rejoins at the back)
-    const POOLS = [{ ax: GR.x1 + 8, az: GR.z1 - 6, dx: 0, dz: -1, L: GR.z1 - GR.z0 - 12, q: [], timer: 4 },
-                   { ax: GR.x1 + 13, az: GR.z1 - 6, dx: 0, dz: -1, L: GR.z1 - GR.z0 - 12, q: [], timer: 9, bus: true }];
-    for (const P of POOLS) {
-      const n = Math.min(P.bus ? 5 : 16, Math.floor((P.L - 16) / (P.bus ? 14 : 6)));
-      for (let k = 0; k < n; k++) {
-        const v = mk(P.bus ? 'bus' : 'taxi', { mode: 'pool', P, s: P.L - 8 - k * (P.bus ? 14 : 6), vmax: 5 });
-        P.q.push(v); cars.push(v);
-      }
-    }
+    // both run clockwise round the median: taxis wait northbound at the station's kerb, buses southbound at their island
+    const POOLS = [['taxi', YF.taxi, YF.passS, 16], ['bus', YF.passN, YF.bay, 4]].map(([kind, uN, uS, n]) => {
+      const pts = [], bus = kind === 'bus', c = (uN + uS) / 2, a = (uS - uN) / 2, put = (u, z) => pts.push([YF.x(u, z), z]);
+      put(uN, YF.zS); for (let i = 0; i <= 14; i++) { const t = i / 14 * Math.PI; put(c - a * Math.cos(t), YF.zN - 8.5 * Math.sin(t)); } for (let i = 0; i <= 14; i++) { const t = i / 14 * Math.PI; put(c + a * Math.cos(t), YF.zS + 8.5 * Math.sin(t)); }
+      const segs = []; let L = 0; for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az); segs.push({ ax, az, dx: (bx - ax) / l, dz: (bz - az) / l, s0: L, l }); L += l; }
+      const A = segs[0].l, arc = segs.slice(1, 15).reduce((q, g) => q + g.l, 0), S0 = bus ? YF.stops.map(z => A + arc + (z - YF.zN) * segs[15].l / (YF.zS - YF.zN)) : Array.from({ length: n + 1 }, (_, i) => A - 6 - i * 6.3); if (bus) S0.push(S0[3] - 13);
+      const P = { bus, segs, L, S: S0, Z: [[A - 1.5, A + arc + 8], [2 * A + arc - 1.5, L + 8]], q: [], out: [], timer: bus ? 9 : 4 };
+      for (let k = 0; k < n; k++) { const v = mk(kind, { mode: 'pool', P, s: P.S[k], vmax: bus ? 5.5 : 6.5 }); P.q.push(v); cars.push(v); }
+      return P;
+    });
+    const turning = [null, null];                    // one vehicle at a time in each of the two turns
     // expressways: polylines both ways at deck height
     const ROUTES = [];
     const poly = (pts, y, w) => { const segs = []; let L = 0;
@@ -4153,7 +4206,7 @@ const cityFar = new THREE.Group();
       for (const L of lanes.values()) { L.sort((a, b) => a.s - b.s); L.forEach((v, i) => { v.lead = L[i + 1] || null; }); }
       for (const P of POOLS) {
         P.timer -= dt;
-        if (P.timer <= 0 && P.q.length && P.q[0].v < 0.2) { const f = P.q.shift(); f.leaving = true; P.timer = (P.bus ? 14 : 8) + Math.random() * 8; }
+if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f = P.q.shift(); f.leaving = true; P.out.push(f); P.timer = (P.bus ? 16 : 9) + Math.random() * 9; }
       }
       let vi = 0; const px0 = camera.position.x, pz0 = camera.position.z;
       for (const v of cars) {
@@ -4230,14 +4283,15 @@ const cityFar = new THREE.Group();
           x = v.R.x + Math.cos(v.ang) * v.rad; z = v.R.z + Math.sin(v.ang) * v.rad;
           dx = Math.sin(v.ang); dz = -Math.cos(v.ang); lane = 0; y = 0.36;
         } else if (v.mode === 'pool') {
-          const P = v.P, gap = P.bus ? 14 : 6;
-          let tgt;
-          if (v.leaving) tgt = P.L + 40;
-          else { const i = P.q.indexOf(v); tgt = P.L - 8 - i * gap; if (i > 0) tgt = Math.min(tgt, P.q[i - 1].s - gap); }
+          const P = v.P, q = P.q; let tgt;
+          if (v.leaving) { const i = P.out.indexOf(v); tgt = P.S[Math.min(q.length, P.S.length - 1)] + P.L; const t = i > 0 ? P.out[i - 1].s : q.length ? q[q.length - 1].s + P.L : 1e9; tgt = Math.min(tgt, t - (P.bus ? 13 : 6.2)); }
+          else { const i = q.indexOf(v); tgt = P.S[i]; const f = i > 0 ? q[i - 1] : P.out[P.out.length - 1]; if (f) tgt = Math.min(tgt, f.s - (P.bus ? 12.5 : 5.9)); }
+          P.Z.forEach(([a, b], k) => { const w = v.s % P.L, u = w + P.L <= b ? w + P.L : w, d = a - u, inside = d <= 0.6 && u <= b, mine = turning[k] === v; if (mine && !inside && (d < 0 || d > 20)) turning[k] = null; else if (inside && !turning[k]) turning[k] = v; else if (!mine && turning[k] && d > -0.5 && d < 14) tgt = Math.min(tgt, v.s + d - 0.9); });
           const want = Math.max(0, Math.min(v.vmax, (tgt - v.s) * 0.8));
-          v.v += Math.max(-4 * dt, Math.min(1.8 * dt, want - v.v)); v.s += v.v * dt;
-          if (v.leaving && v.s > P.L + 30) { v.leaving = false; v.s = -30; v.v = 4; P.q.push(v); }
-          x = P.ax + P.dx * v.s; z = P.az + P.dz * v.s; dx = P.dx; dz = P.dz; lane = 0;
+          v.v += Math.max(-6 * dt, Math.min(1.8 * dt, want - v.v)); if (v.v < 0) v.v = 0; v.s += v.v * dt;
+          if (v.leaving && v === P.out[0] && v.s > Math.min(P.S[Math.min(q.length, P.S.length - 1)], q.length ? q[q.length - 1].s - (P.bus ? 13 : 6.2) : 1e9) + P.L - 0.8) { v.leaving = false; v.s -= P.L; P.out.shift(); q.push(v); }
+          const u = v.s % P.L; let g = P.segs[0]; for (const k of P.segs) if (u >= k.s0) g = k;
+          x = g.ax + g.dx * (u - g.s0); z = g.az + g.dz * (u - g.s0); dx = g.dx; dz = g.dz; lane = 0;
         } else {
           const r = v.r; v.s = (v.s + v.vmax * dt) % r.L;
           const s = v.fwd ? v.s : r.L - v.s; let g = r.segs[0];
@@ -4291,6 +4345,7 @@ const cityFar = new THREE.Group();
         }
       }
       for (const [x, z] of PLAZA_LAMPS) lampP.push([x, z, 0]);
+      for (let z = YF.zN + 17.2, i = 0; z < YF.zS; z += 32.8, i++) lampP.push([YF.x(YF.median[0] + 0.5, z), z, i % 2 ? Math.PI : 0]);
       // edge lines, lane lines on the wider streets
       for (const e of live) {
         const yaw = Math.atan2(e.dx, e.dz), cut = n => n.e.length > 2 ? Math.max(...n.e.map(q => q.w)) / 2 + 5.2 : 1, a = cut(e.a), b = e.len - cut(e.b), y = e.paved ? 0.22 : 0.03; if (b - a < 4) continue;
@@ -4472,6 +4527,9 @@ const cityFar = new THREE.Group();
         if (!b) continue;
         peds.push({ mode: 'plaza', a, b, k: Math.random(), v: 1.1 + Math.random() * 0.4, look: makeLook(), ph: Math.random() * 6, dir: Math.random() < 0.5 ? 1 : -1, j: (Math.random() - 0.5) * 4 });
       }
+      // the Yaesu pavement: along the shops, to and from the taxi rank; and on the bus island
+      for (let i = 0; i < 74; i++) { const on = i < 10 ? YF.docks[i % 2] : null, at = z => on ? YF.x(YF.dock[0] + 0.5 + Math.random() * 0.4, z) : i % 3 ? lerp(hugX(z) + GR.w * 0.72 + 1.6, YF.x(YF.kerb - 2.2, z), Math.random()) : YF.x(YF.kerb - 2.2 - Math.random() * 2, z), z0 = on ? on[0] + 2 : GR.z0 + 4, z1 = on ? on[1] - 2 : GR.z1 - 4, a = z0 + Math.random() * (z1 - z0), b = i % 4 || on ? z0 + Math.random() * (z1 - z0) : a + (Math.random() - 0.5) * 12, end = Math.min(z1, Math.max(z0, b)), roam = () => { const z = z0 + Math.random() * (z1 - z0); return i % 4 || on ? [at(z), z] : [hugX(z) + GR.w * 0.72 + 1.2, z]; };
+        peds.push({ mode: 'plaza', a: [at(a), a], b: i % 4 || on ? [at(end), end] : [hugX(end) + GR.w * 0.72 + 1.2, end], y0: 0.17, roam, k: Math.random(), v: 1.0 + Math.random() * 0.4, look: makeLook(), ph: Math.random() * 6, dir: Math.random() < 0.5 ? 1 : -1, j: on ? 0 : (Math.random() - 0.5) * 2 }); }
       const figs = makePeople(260, cityNear);
       // where a sidewalk walker is: edge, along-distance, side → world x/z and unit vectors
       const latOf = (E, l) => E.ts || E.paved ? 0.6 + l * 1.4 : E.a.x < 0 ? 0.1 + l * 2.2 : 0.1 + l * 0.55;
@@ -4550,11 +4608,11 @@ const cityFar = new THREE.Group();
             p.k += p.dir * p.v * dt / L;
             if (p.k > 1 || p.k < 0) {                     // arrived: pick a new destination from where they stand
               const at = p.k > 1 ? p.b : p.a, isEnt = ents.includes(at);
-              const nxt = pickTo(at, isEnt ? outs : ents) || (at === p.a ? p.b : p.a);
+              const nxt = p.roam ? p.roam() : pickTo(at, isEnt ? outs : ents) || (at === p.a ? p.b : p.a);
               p.a = at; p.b = nxt; p.k = 0; p.dir = 1; p.j = (Math.random() - 0.5) * 4;
             }
             const nx = -(p.b[1] - p.a[1]) / L, nz = (p.b[0] - p.a[0]) / L, w = Math.sin(Math.PI * p.k) * p.j;
-            x = p.a[0] + (p.b[0] - p.a[0]) * p.k + nx * w; z = p.a[1] + (p.b[1] - p.a[1]) * p.k + nz * w; y = 0.08;
+            x = p.a[0] + (p.b[0] - p.a[0]) * p.k + nx * w; z = p.a[1] + (p.b[1] - p.a[1]) * p.k + nz * w; y = p.y0 ?? 0.08;
           }
           p.ph += dt * p.v * 5.1;                               // (a stride as long as the legs make it)
           const mx = x - (p.lx ?? x), mz = z - (p.lz ?? z), sp = Math.hypot(mx, mz) / Math.max(dt, 1e-3); p.lx = x; p.lz = z;
@@ -8292,9 +8350,9 @@ const cine = (() => {
   function walled(P, T, fov) {
     const dx = T.x - P.x, dy = T.y - P.y, dz = T.z - P.z, L = Math.hypot(dx, dy, dz) || 1, hf = 2 * Math.atan(Math.tan(fov * RAD / 2) * Math.max(1, camera.aspect));
     for (const k of [0, -0.3, 0.3]) { const c = Math.cos(k * hf), s = Math.sin(k * hf), vx = (dx * c + dz * s) / L, vy = dy / L, vz = (dz * c - dx * s) / L, far = k ? Math.min(L - 3, 30) : L - 3;
-      for (const [x0, x1, z0, z1, y0, y1] of HOUSES) { if (Math.abs((x0 + x1) / 2 - P.x) - (x1 - x0) / 2 > far || Math.abs((z0 + z1) / 2 - P.z) - (z1 - z0) / 2 > far) continue;
+      for (const [x0, x1, z0, z1, y0, y1, O] of HOUSES) { if (Math.abs((x0 + x1) / 2 - P.x) - (x1 - x0) / 2 > far || Math.abs((z0 + z1) / 2 - P.z) - (z1 - z0) / 2 > far) continue;
         const ax = (x0 - 1 - P.x) / (vx || 1e-6), bx = (x1 + 1 - P.x) / (vx || 1e-6), ay = (y0 - P.y) / (vy || 1e-6), by = (y1 + 1 - P.y) / (vy || 1e-6), az = (z0 - 1 - P.z) / (vz || 1e-6), bz = (z1 + 1 - P.z) / (vz || 1e-6);
-        const a = Math.max(Math.min(ax, bx), Math.min(ay, by), Math.min(az, bz), 0), b = Math.min(Math.max(ax, bx), Math.max(ay, by), Math.max(az, bz), far); if (a < b) return true; } }
+        const a = Math.max(Math.min(ax, bx), Math.min(ay, by), Math.min(az, bz), 0), b = Math.min(Math.max(ax, bx), Math.max(ay, by), Math.max(az, bz), far); if (a < b && (!O || [0, 1, 2, 3, 4, 5, 6, 7, 8].some(i => { const t = a + (b - a) * i / 8; return inOutline(O, P.x + vx * t, P.z + vz * t); }))) return true; } }
     return false;
   }
   // from above: is the subject under a platform roof?
@@ -8420,12 +8478,13 @@ const cine = (() => {
     city() {
       const L = [
         { p: [-138, 1.6, 4], q: [-130, 2.0, 2], a: [-75, 13, 1], b: [-75, 15, 0], f: [34, 30] }, { p: [-108, 1.3, 20], q: [-105, 1.3, 14], a: [-74, 17, -4], b: [-74, 21, 0], f: [30, 24] },
-        { p: [-126, 1.6, -30], q: [-120, 1.7, -38], a: [-72, 14, -82], b: [-72, 22, -85], f: [38, 30] }, { p: [-121, 9, -99], q: [-118, 10, -95], a: [-76, 18.6, -85], b: [-76, 18.8, -85], f: [15, 12] },
+        { p: [-124, 1.6, -28.5], q: [-119, 1.7, -30.5], a: [-72, 14, -82], b: [-72, 22, -85], f: [38, 30] }, { p: [-121, 9, -99], q: [-118, 10, -95], a: [-76, 18.6, -85], b: [-76, 18.8, -85], f: [15, 12] },
         { p: [-137, 0.9, -16], q: [-133, 0.9, -16], a: [-90, 5.6, 6], b: [-84, 6.4, -2], f: [28, 28] }, { p: [-204.4, 1.6, 150], q: [-204.4, 1.6, 143], a: [-214, 9, 0], b: [-213, 6, 0], f: [40, 36] },
         { p: [-84, 34, 134], q: [-81, 34.5, 130], a: [-66, 16, 20], b: [-62, 14, -30], f: [34, 30] }, { p: [-30, 78, 210], q: [-14, 80, 205], a: [0, 12, 0], b: [6, 12, -20], f: [34, 32] }, { p: [-138, 62, 60], q: [-138, 60, 40], a: [-60, 12, -10], b: [-58, 12, -30], f: [30, 28] },
         { p: [-139, 72, 106], q: [-127, 69, 114], a: [-60, 14, 0], b: [-52, 12, -14], f: [38, 36] }, { p: [40, 96, -210], q: [28, 92, -196], a: [6, 10, -20], b: [2, 10, 10], f: [40, 38] }, { p: [-128, 58, -150], q: [-134, 56, -128], a: [-68, 18, -62], b: [-68, 16, -20], f: [40, 38] },
-        { p: [163.2, 2.2, 114.5], q: [163.6, 2.2, 107], a: [112, 37, 30], b: [112, 35, 20], f: [44, 40] },
-      ].filter(c => ![0, 0.5, 1].some(u => veiled({ x: lerp(c.p[0], c.q[0], u), y: lerp(c.p[1], c.q[1], u), z: lerp(c.p[2], c.q[2], u) }, { x: lerp(c.a[0], c.b[0], u), y: lerp(c.a[1], c.b[1], u), z: lerp(c.a[2], c.b[2], u) }, lerp(c.f[0], c.f[1], u), 0.7) || HOUSES.some(([x0, x1, z0, z1, y0, y1]) => { const X = lerp(c.p[0], c.q[0], u), Z = lerp(c.p[2], c.q[2], u); return X > x0 - 2 && X < x1 + 2 && Z > z0 - 2 && Z < z1 + 2 && lerp(c.p[1], c.q[1], u) < y1 + 2; })));
+        { p: [161.7, 2.2, 113], q: [161.9, 2.2, 106], a: [112, 37, 30], b: [112, 35, 20], f: [44, 40] },
+        { p: [109, 1.75, 110], q: [109.3, 1.75, 104], a: [121, 15, 20], b: [121, 14, 17], f: [46, 43] },
+      ].filter(c => ![0, 0.5, 1].some(u => veiled({ x: lerp(c.p[0], c.q[0], u), y: lerp(c.p[1], c.q[1], u), z: lerp(c.p[2], c.q[2], u) }, { x: lerp(c.a[0], c.b[0], u), y: lerp(c.a[1], c.b[1], u), z: lerp(c.a[2], c.b[2], u) }, lerp(c.f[0], c.f[1], u), 0.7) || HOUSES.some(([x0, x1, z0, z1, y0, y1, O]) => { const X = lerp(c.p[0], c.q[0], u), Z = lerp(c.p[2], c.q[2], u); return X > x0 - 2 && X < x1 + 2 && Z > z0 - 2 && Z < z1 + 2 && lerp(c.p[1], c.q[1], u) < y1 + 2 && inOutline(O, X, Z); })));
       if (!L.length) return null; const c = L[(Math.random() * L.length) | 0], dur = R(6, 9); cine.cityLeft = L.length;
       return { dur, stiff: 2.2, hand: 0.15, any: true, away: true, pos: (k, s, P) => { const u = k / dur; P.set(lerp(c.p[0], c.q[0], u), lerp(c.p[1], c.q[1], u), lerp(c.p[2], c.q[2], u)); }, aim: (k, s, T) => { const u = k / dur, e = u * u * (3 - 2 * u); T.set(lerp(c.a[0], c.b[0], e), lerp(c.a[1], c.b[1], e), lerp(c.a[2], c.b[2], e)); }, fov: k => lerp(c.f[0], c.f[1], k / dur) };
     },
@@ -8475,7 +8534,7 @@ const cine = (() => {
     S.yaw += R(-0.02, 0.02) * S.fov * RAD; S.pitch += R(-0.015, 0.015) * S.fov * RAD; S.lean = c.hand ? R(-0.4, 0.4) : 0; S.cx = R(-0.07, 0.07); S.cyo = R(-0.02, 0.06); S.lx = 0; S.fresh = true;
   }
   return {
-    get on() { return prefs.cine !== false; }, S, dealt, sit, tests: { walled, roofed, pillar },
+    get on() { return prefs.cine !== false; }, S, dealt, sit, tests: { walled, roofed, pillar, veiled, HOUSES },
     get take() { return S.take; },
     // a slow drift for the plain shots of the yard
     breathe(now, k) { if (!k) return; const a = 0.32 * RAD * k * calm * clamp(camera.fov / 40, 0.4, 1.2); camera.rotateY(a * (n1(now * 0.4, 3) + n1(now * 1.4, 5) * 0.35)); camera.rotateX(a * (n1(now * 0.36, 7) + n1(now * 1.6, 9) * 0.35)); camera.rotateZ(a * n1(now * 0.28, 11)); },
