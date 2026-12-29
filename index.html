@@ -890,6 +890,7 @@ vec4 stationLight(vec3 pv, vec3 nv) {
     c += (vec3(1.0, 0.78, 0.50) * spill * 0.75 + vec3(1.0, 0.86, 0.68) * 0.19 * (1. - smoothstep(4., 9., p.y))) * up * uNight;
     vec2 sv = (p.xz + ${STREET_R}.) / ${2 * STREET_R}.; if (sv.x > 0. && sv.x < 1. && sv.y > 0. && sv.y < 1.) c += vec3(1.0, 0.85, 0.64) * texture2D(uStreet, sv).r * 3.9 * up * (1. - smoothstep(5., 8.5, p.y)) * uNight;
   }
+  if (uDark < .99 && p.y < 7.2) c += vec3(.62, .58, .52) * (max(-(R * nv).y, 0.) * (1. - uDark));                  // sunlit paving lights what hangs over it
   if (uNight > .01 && p.x > -79. && p.x < -53. && abs(p.z) < 138.) c += facadeGlow(p, normalize(R * nv)) * uNight;
   return vec4(sky, c);
 }
@@ -2171,7 +2172,11 @@ function vehicleGeo(kind, lo = false) {                      // parts: 0 hull 1 
   return (vehGeoCache[ck] = BufferGeometryUtils.toCreasedNormals(g, 0.62));     // smooth over the hull, hard at real edges
 }
 const vehU = { uLampK: { value: 0.3 } };
+// what the buses show over the windscreen, all of them real lines from this station
+const busSigns = (() => { const L = ['都05-1  晴海埠頭', '東42甲  南千住車庫', '東20  錦糸町駅', '東22  東陽町駅', '東98  等々力操車所', '丸の内シャトル'];
+  const t = canvasTex(512, 384, (g, w, h) => { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 46px "Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans CJK JP",sans-serif'; L.forEach((q, i) => g.fillText(q, w / 2, h - (i + .5) * 64 + 2, 496)); }); t.colorSpace = THREE.NoColorSpace; return once(t); })();
 const VEH_GLSL = `
+uniform sampler2D uBus;
 varying float vPart, vSeed; varying vec3 vCP, vCN, vCD; uniform float uLampK;
 // what stands behind the glass: seats, a driver, now and then somebody beside them, and the street through the windows opposite
 void rBox(vec3 o, vec3 iv, vec3 c, vec3 h, vec3 k, inout float t, inout vec3 col) { vec3 a = (c - o) * iv, b = abs(iv) * h, n = a - b, f = a + b; float t0 = max(max(n.x, n.y), n.z), t1 = min(min(f.x, f.y), f.z); if (t0 > 0. && t0 < t1 && t0 < t) { t = t0; col = k * (n.y == t0 ? 1.5 : n.x == t0 ? .8 : 1.); } }
@@ -2242,7 +2247,7 @@ const VEH_MAP = `
       vec3 band = mix(vec3(.02, .20, .09), vec3(.02, .16, .30), step(.55, vColor.r)); diffuseColor.rgb = mix(diffuseColor.rgb, band, sd * cBox(vec2(0., y), vec2(0., 1.12), vec2(9., .10), 0.) * (1. - dr)); diffuseColor.rgb = mix(diffuseColor.rgb, band * .6, sd * cBox(vec2(0., y), vec2(0., .55), vec2(9., .09), 0.));
       diffuseColor.rgb *= 1. - .4 * sd * max(cLine(fract(z / 1.32) - .5, .003), cLine(y - .98, .004)) * (1. - win);
       if (cn.z > .4 && z > 4.8) { float f = cBox(vec2(cp.x, y), vec2(0., 1.86), vec2(1.08, .72), .10), led = cBox(vec2(cp.x, y), vec2(-.12, 2.72), vec2(.78, .13), .02); gl = max(gl, f); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012), max(cBox(vec2(cp.x, y), vec2(0., 2.72), vec2(1.02, .17), .04), cBox(vec2(cp.x, y), vec2(0., .46), vec2(1.0, .07), .03)));
-        float dots = step(.42, fract(sin(dot(floor(vec2(cp.x * 9., y * 14.)), vec2(12.9, 78.2))) * 43758.5)) * step(.25, fract(cp.x * 54.)) * step(.25, fract(y * 54.)); lampE += vec3(1., .55, .12) * led * dots * .9; float L = cBox(vec2(ax, y), vec2(.86, .74), vec2(.20, .10), .08), eye = 1. - smoothstep(.055, .065, min(length(vec2(ax - .78, y - .74)), length(vec2(ax - .95, y - .74)))); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.12), vec3(.85), eye), L); lampE += vec3(1., .95, .86) * L * (eye * 4. + .15) * uLampK; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.02, .20, .09), cBox(vec2(cp.x, y), vec2(0., .62), vec2(.22, .11), .01)); trim = max(trim, cLine(cp.x + cp.y * .55 - .75, .012) * f); }
+        vec2 bq = vec2((-cp.x - .12 + .78) / 1.56, (y - 2.59) / .26); if (led > 0.) { float bn = floor(fract(vSeed * 5.7) * 6.), wv = texture2D(uBus, vec2(clamp(1. - bq.x, .005, .995), (bn + clamp(bq.y, .02, .98)) / 6.)).r, dp = 1. - smoothstep(.004, .012, fwidth(y)); lampE += vec3(1., .55, .12) * led * wv * 1.5 * mix(1., 1.35 * step(.28, fract(cp.x * 62.)) * step(.28, fract(y * 62.)), dp); } float L = cBox(vec2(ax, y), vec2(.86, .74), vec2(.20, .10), .08), eye = 1. - smoothstep(.055, .065, min(length(vec2(ax - .78, y - .74)), length(vec2(ax - .95, y - .74)))); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.12), vec3(.85), eye), L); lampE += vec3(1., .95, .86) * L * (eye * 4. + .15) * uLampK; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.02, .20, .09), cBox(vec2(cp.x, y), vec2(0., .62), vec2(.22, .11), .01)); trim = max(trim, cLine(cp.x + cp.y * .55 - .75, .012) * f); }
       if (cn.z < -.4 && z < -4.8) { gl = max(gl, cBox(vec2(cp.x, y), vec2(0., 2.0), vec2(.92, .42), .08)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05) + .1 * step(.5, fract(y * 24.)), cBox(vec2(cp.x, y), vec2(0., .95), vec2(.70, .26), .03)); float T = cBox(vec2(ax, y), vec2(1.0, 1.0), vec2(.075, .30), .05); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34, .012, .01), T); lampE += vec3(1., .045, .02) * T * uLampK; }
     }
     // the wells round the wheels, the shaded sill, then glass and trim over everything
@@ -2257,7 +2262,7 @@ const VEH_MAP = `
 const vehMat = (() => {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
   m.onBeforeCompile = sh => {
-    patchStation(sh); sh.uniforms.uLampK = vehU.uLampK;
+    patchStation(sh); sh.uniforms.uLampK = vehU.uLampK; sh.uniforms.uBus = { value: busSigns };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aPart; varying float vPart, vSeed; varying vec3 vCP, vCN, vCD;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvPart = aPart; vCP = position; vCN = normal; vSeed = 0.; vCD = position - cameraPosition;\n#ifdef USE_INSTANCING\n\tvCD = position - transpose(mat3(instanceMatrix)) * (cameraPosition - instanceMatrix[3].xyz);\n#endif\n#ifdef USE_INSTANCING_COLOR\n\tvSeed = fract(dot(instanceColor, vec3(7.31, 3.17, 9.73)));\n#endif');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + VEH_GLSL)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + VEH_MAP)
@@ -2311,14 +2316,14 @@ function segHitsRect(a, b, R, m = 0) {
   return true;
 }
 const inRect = (x, z, R, m = 0) => x > R[0] - m && x < R[1] + m && z > R[2] - m && z < R[3] + m;
-const plazaRects = TPLAZAS.map(P => [P.x0, P.x1, P.z0, P.z1]);
+const plazaRects = TPLAZAS.map(P => [P.x0, P.x1, P.z0, P.z1]), lawnRects = [-1, 1].map(s => [-135.5, -108.5, s * 15 - 5, s * 15 + 5]);
 {
   const park = new THREE.Group();
   const lawnMat = worldMat(grassTex, 2.4, { color: 0xc8d0b0, roughness: 1 });
   const paveMat = worldMat(paverTex, 4.8, { color: 0xe6e1d6, roughness: 0.9 });       // large granite slabs
   const axisMat = worldMat(paverTex, 6, { color: 0xffffff, roughness: 0.85 });
   const roadMat = worldMat(asphaltTex, 5, { color: 0xc6c1b8, roughness: 0.95 });
-  const islandMat = new THREE.MeshStandardMaterial({ color: 0xa9a59c, roughness: 1 });
+  const islandMat = worldMat(paverTex, 2.4, { color: 0xbfbbb2, roughness: 0.92 });
   const canopyMat = new THREE.MeshStandardMaterial({ color: 0x3e4247, roughness: 0.6, metalness: 0.3 });
   const flat = (w, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, d), mat); m.position.set(x, y, z); m.receiveShadow = true; park.add(m); };
   const { x0, x1, z0, z1 } = PLAZA;
@@ -2348,6 +2353,7 @@ const plazaRects = TPLAZAS.map(P => [P.x0, P.x1, P.z0, P.z1]);
   };
   const stripe = (list, x, z, w, d, yaw = 0) => list.push(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).rotateY(yaw).translate(x, 0.1, z));
   const marks = [];
+  const ringMat = new THREE.MeshStandardMaterial({ color: 0xc4c7c6, roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide });
   for (const P of TPLAZAS) {
     // carriageway (rounded rect) and the raised island
     flatShape(rrShape(P.x0, P.x1, P.z0, P.z1, P.r), roadMat, 0.07);
@@ -2369,10 +2375,15 @@ const plazaRects = TPLAZAS.map(P => [P.x0, P.x1, P.z0, P.z1]);
     // island: round canopy (bus waiting area), a low service building, island car park
     if (P.canopy) {
       const [qx, qz, qr] = P.canopy;
-      const can = new THREE.Mesh(new THREE.RingGeometry(qr * 0.35, qr, 32).rotateX(-Math.PI / 2), canopyMat);
-      can.material.side = THREE.DoubleSide; can.position.set(qx, 3.6, qz); can.castShadow = true; park.add(can);
-      for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, pp = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 3.6, 6), canopyMat);
-        pp.position.set(qx + Math.cos(a) * qr * 0.6, 1.8, qz + Math.sin(a) * qr * 0.6); park.add(pp); }
+// a dish of white steel round an open eye, on slim pale columns; a planter and a bench under the eye
+      const ri = qr * 0.36, prof = [[ri, 3.95], [ri, 3.62], [ri + 0.5, 3.52], [qr - 0.9, 3.62], [qr, 3.86], [qr, 3.98], [qr * 0.7, 4.12], [ri, 3.95]].map(([a, y]) => new THREE.Vector2(a, y));
+      const can = new THREE.Mesh(new THREE.LatheGeometry(prof, 48), ringMat); can.position.set(qx, 0, qz); can.castShadow = can.receiveShadow = true; park.add(can);
+      for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, pp = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 3.45, 10), ringMat);
+        pp.position.set(qx + Math.cos(a) * qr * 0.62, 1.9, qz + Math.sin(a) * qr * 0.62); pp.castShadow = true; park.add(pp); }
+      const bed = new THREE.Mesh(new THREE.LatheGeometry([[0, 0.62], [ri - 0.55, 0.62], [ri - 0.35, 0.60], [ri - 0.35, 0.72], [ri - 0.12, 0.72], [ri - 0.12, 0.2]].map(([a, y]) => new THREE.Vector2(a, y)), 40), ringMat); bed.position.set(qx, 0, qz); bed.receiveShadow = true; park.add(bed);
+      const bench = new THREE.Mesh(new THREE.LatheGeometry([[ri + 0.05, 0.62], [ri + 0.55, 0.62], [ri + 0.55, 0.54], [ri + 0.05, 0.54]].map(([a, y]) => new THREE.Vector2(a, y)), 40), new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.7, side: THREE.DoubleSide })); bench.position.set(qx, 0, qz); bench.castShadow = bench.receiveShadow = true; park.add(bench);
+      { const N = 46, g = new THREE.SphereGeometry(1, 7, 5), im = new THREE.InstancedMesh(g, worldMat(grassTex, 0.9, { color: 0x6f8458, roughness: 1 }), N), m = new THREE.Matrix4(); let q = 31 + qz | 0; const rr = () => (q = q * 16807 % 2147483647) / 2147483647; q = Math.abs(q) + 1;      // clipped azaleas
+        for (let i = 0; i < N; i++) { const a = i * 2.39996, d = Math.sqrt((i + 0.5) / N) * (ri - 0.75), z = 0.34 + rr() * 0.22; m.makeScale(z, z * 0.8, z).setPosition(qx + Math.cos(a) * d, 0.68, qz + Math.sin(a) * d); im.setMatrixAt(i, m); } im.castShadow = im.receiveShadow = true; park.add(im); }
     }
     if (P.shelter) {
       const [a0, a1, b0, b1] = P.shelter;
@@ -4366,10 +4377,10 @@ const cityFar = new THREE.Group();
       }
       // plaza: entrances (north / centre / south) ↔ plaza corners, bus stops, street crossings
       const P0 = PLAZA, ents = [[-77, -86], [-77, -6], [-77, 6], [-77, 86], [-77, -40], [-77, 40]];
-      const outs = [[P0.x0 + 2, -14], [P0.x0 + 2, 14], [-100, -97], [-131, -104], [-118, 86], [-92, 86],
+      const outs = [[P0.x0 + 2, -4], [P0.x0 + 2, 4], [P0.x0 + 2, -26], [P0.x0 + 2, 26], [-100, -97], [-131, -104], [-118, 86], [-92, 86],
         ...TPLAZAS.flatMap(P => [...P.stops.bus.map(([x, z]) => [x + 3.5, z]), ...P.stops.taxi.map(([x, z]) => [x, z + (z > P.z1 - 1 ? 3.5 : -3.5)])])];
       // never across a traffic plaza's carriageway or the car park
-      const avoid = [...plazaRects, [CARPARK.x0, CARPARK.x1, CARPARK.z0, CARPARK.z1]];
+      const avoid = [...plazaRects, ...lawnRects, [CARPARK.x0, CARPARK.x1, CARPARK.z0, CARPARK.z1]];
       const segOK = (a, b) => avoid.every(R => !segHitsRect(a, b, R, 2.6));
       const pickTo = (from, list) => { for (let k = 0; k < 12; k++) { const c = list[(Math.random() * list.length) | 0]; if (c !== from && segOK(from, c)) return c; } return null; };
       for (let i = 0; i < 90; i++) {
