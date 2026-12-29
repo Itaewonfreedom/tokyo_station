@@ -251,6 +251,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
    Renderer / Scene / Camera
 ================================================================ */
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.debug.checkShaderErrors = /[?&]debug\b/.test(location.search);        // reading a program's log makes the page wait for the compiler
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1060,19 +1061,36 @@ function markOccluder(root) {
 }
 const occluderMeshes = [];
 // is there an occluder on the straight line camera → p (short of p)?
-const _occRay = new THREE.Raycaster(), _occBox = new THREE.Box3(), _occDir = new THREE.Vector3(), _occHits = [];
+const _occDir = new THREE.Vector3();
 const POSTS = [];                                 // [x, z, radius, foot, head] of columns that may stand in a picture
+// Everything on the list stands still, so its triangles are put in boxes of 64, once,
+// when it is first looked at (merged geometry keeps neighbours together); a line of sight
+// then tests boxes first and only the triangles of those it goes through.
+function occluderOf(m) {
+  if (m._occ) return m._occ;
+  const g = m.geometry, P = g.attributes.position, ix = g.index && g.index.array, n = ix ? ix.length : P.count, nb = Math.ceil(n / 192), B = new Float32Array(nb * 6), A = P.array, st = P.isInterleavedBufferAttribute ? P.data.stride : 3, of = P.isInterleavedBufferAttribute ? P.offset : 0;
+  for (let b = 0; b < nb; b++) { let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9; for (let i = b * 192, e = Math.min(n, i + 192); i < e; i++) { const q = (ix ? ix[i] : i) * st + of, x = A[q], y = A[q + 1], z = A[q + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; } B.set([x0, y0, z0, x1, y1, z1], b * 6); }
+  if (!g.boundingBox) g.computeBoundingBox(); const mt = Array.isArray(m.material) ? m.material[0] : m.material;
+  return (m._occ = { ix, n, nb, B, A, st, of, box: g.boundingBox.clone(), inv: m.matrixWorld.clone().invert(), cull: mt.side === THREE.DoubleSide ? 0 : mt.side === THREE.BackSide ? -1 : 1 });
+}
+const _occO = new THREE.Vector3(), _occD = new THREE.Vector3();
+const slab = (x0, y0, z0, x1, y1, z1, far) => {            // does the ray _occO + t · _occD cross the box before `far`?
+  const ix = 1 / (_occD.x || 1e-12), iy = 1 / (_occD.y || 1e-12), iz = 1 / (_occD.z || 1e-12), ax = (x0 - _occO.x) * ix, bx = (x1 - _occO.x) * ix, ay = (y0 - _occO.y) * iy, by = (y1 - _occO.y) * iy, az = (z0 - _occO.z) * iz, bz = (z1 - _occO.z) * iz;
+  const a = Math.max(Math.min(ax, bx), Math.min(ay, by), Math.min(az, bz), 0.5), b = Math.min(Math.max(ax, bx), Math.max(ay, by), Math.max(az, bz), far); return a <= b; };
 function lineBlocked(p, from = camera.position) {
   _occDir.copy(p).sub(from); const L = _occDir.length(); if (L < 2) return false;
-  _occDir.divideScalar(L);
-  _occRay.set(from, _occDir); _occRay.near = 0.5; _occRay.far = L - 2.5;
+  _occDir.divideScalar(L); const far = L - 2.5;
   for (const m of occluderMeshes) {
     if (!m.visible) continue;
-    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-    _occBox.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);
-    if (!_occRay.ray.intersectsBox(_occBox)) continue;
-    _occHits.length = 0; m.raycast(_occRay, _occHits);
-    if (_occHits.some(h => h.distance < L - 2.5)) { lineBlocked.last = m; return true; }
+    const o = occluderOf(m), q = o.box; _occO.copy(from).applyMatrix4(o.inv); _occD.copy(_occDir).transformDirection(o.inv);
+    if (!slab(q.min.x, q.min.y, q.min.z, q.max.x, q.max.y, q.max.z, far)) continue;
+    const { B, A, ix, n, st, of, cull } = o, ox = _occO.x, oy = _occO.y, oz = _occO.z, dx = _occD.x, dy = _occD.y, dz = _occD.z;
+    for (let b = 0; b < o.nb; b++) { const k = b * 6; if (!slab(B[k], B[k + 1], B[k + 2], B[k + 3], B[k + 4], B[k + 5], far)) continue;
+      for (let i = b * 192, e = Math.min(n, i + 192); i < e; i += 3) {
+        const a0 = (ix ? ix[i] : i) * st + of, b0 = (ix ? ix[i + 1] : i + 1) * st + of, c0 = (ix ? ix[i + 2] : i + 2) * st + of, ax = A[a0], ay = A[a0 + 1], az = A[a0 + 2], ux = A[b0] - ax, uy = A[b0 + 1] - ay, uz = A[b0 + 2] - az, vx = A[c0] - ax, vy = A[c0 + 1] - ay, vz = A[c0 + 2] - az;
+        const px = dy * vz - dz * vy, py = dz * vx - dx * vz, pz = dx * vy - dy * vx, det = ux * px + uy * py + uz * pz; if (cull ? det * cull < 1e-12 : Math.abs(det) < 1e-12) continue;
+        const f = 1 / det, sx = ox - ax, sy = oy - ay, sz = oz - az, u = f * (sx * px + sy * py + sz * pz); if (u < 0 || u > 1) continue; const wx = sy * uz - sz * uy, wy = sz * ux - sx * uz, wz = sx * uy - sy * ux, v = f * (dx * wx + dy * wy + dz * wz); if (v < 0 || u + v > 1) continue;
+        const t = f * (vx * wx + vy * wy + vz * wz); if (t > 0.5 && t < far) { lineBlocked.last = m; return true; } } }
   }
   return false;
 }
@@ -1104,6 +1122,14 @@ function nearKey(o) {
 }
 const sortNear = (a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || nearKey(a.object) - nearKey(b.object) || a.material.id - b.material.id || a.id - b.id;
 renderer.setOpaqueSort(sortNear);
+// vertex colours as four 16-bit numbers (whole or half-float) instead of three 32-bit ones
+function packColor(g) {
+  const C = g.attributes.color;
+  if (C && C.array instanceof Float32Array && C.itemSize === 3 && !C.isInstancedBufferAttribute) { const a = C.array; let hi = 0; for (let i = 0; i < a.length; i++) if (a[i] > hi) hi = a[i];
+    // (always four numbers: a material that meets both kinds would look its program up again at every change)
+    if (hi > 1) { const n = C.count, H = THREE.DataUtils.toHalfFloat, b = new Uint16Array(n * 4), one = H(1); for (let i = 0, j = 0, k = 0; i < n; i++, j += 3, k += 4) { b[k] = H(a[j]); b[k + 1] = H(a[j + 1]); b[k + 2] = H(a[j + 2]); b[k + 3] = one; } const h = new THREE.Float16BufferAttribute(b, 4); h.array = b; g.setAttribute('color', h); }
+    else { const n = C.count, b = new Uint16Array(n * 4); for (let i = 0, j = 0, k = 0; i < n; i++, j += 3, k += 4) { b[k] = Math.round(a[j] * 65535); b[k + 1] = Math.round(a[j + 1] * 65535); b[k + 2] = Math.round(a[j + 2] * 65535); b[k + 3] = 65535; } g.setAttribute('color', new THREE.BufferAttribute(b, 4, true)); } }
+}
 const lodList = [];             // [instanced chunk, full geometry, reduced geometry]
 let farList = null, farTick = 0; const farAt = new THREE.Vector3(1e6, 0, 0);
 function cullFar() {
@@ -4980,7 +5006,7 @@ const haloTex = (() => {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 })();
 const haloMat = color => Object.assign(new THREE.MeshBasicMaterial({ map: haloTex, color, transparent: true, fog: false,
-  blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.12, side: THREE.DoubleSide }), { onBeforeCompile: sh => {       // tested for depth as if 0.7 m nearer the eye, so the body it glows on doesn't cut it
+  blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.12, side: THREE.DoubleSide, forceSinglePass: true }), { onBeforeCompile: sh => {       // tested for depth as if 0.7 m nearer the eye, so the body it glows on doesn't cut it
   sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n\t{ vec4 q = projectionMatrix * vec4(mvPosition.xyz * (1. - .7 / max(length(mvPosition.xyz), 1.4)), 1.); gl_Position.z = q.z / q.w * gl_Position.w; }'); }, customProgramCacheKey: () => 'halo' });
 const haloMatHead = haloMat(0xfff1c8), haloMatTail = haloMat(0xff3322);
 const haloMats = [haloMatHead, haloMatTail];
@@ -5023,6 +5049,8 @@ partsMat.onBeforeCompile = sh => { patchStation(sh);
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vPy;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvPy = position.y;');
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPy;').replace('#include <color_fragment>', '#include <color_fragment>\n\t{ float dirt = (1. - smoothstep(.95, 1.45, vPy)) * step(vPy, 6.); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(.3, .5, .2)) * vec3(.74, .55, .42) + vec3(.006, .004, .002), dirt * .72 * (1. - .90 * smoothstep(.28, .5, diffuseColor.g))); }'); };
 partsMat.customProgramCacheKey = () => 'parts';
+// the same for instanced pieces: one material drawn both ways would look its program up again at every change
+const partsInst = partsMat.clone(); partsInst.onBeforeCompile = partsMat.onBeforeCompile; partsInst.customProgramCacheKey = partsMat.customProgramCacheKey;
 
 // a tiny geometry writer: position, normal, uv (into the atlas), colour
 class Kit {
@@ -6178,12 +6206,12 @@ function buildTrain(typeKey, solo = false) {
     const roofKey = isShink ? prof : 'c';
     const roofMat = roofMats[roofKey] || (roofMats[roofKey] = new THREE.MeshStandardMaterial(isShink
       ? { map: shinkRoof(prof), roughness: 0.34, metalness: 0.06 } : { map: commuterRoof(), roughness: 0.62, metalness: 0.12 }));
-    const slotMats = { [S_SIDE_A]: sideMat, [S_ROOF]: roofMat, [S_PARTS]: partsMat };
+    const slotMats = { [S_SIDE_A]: sideMat, [S_ROOF]: roofMat, [S_PARTS]: partsInst };
     // one instanced, multi-material body for every ordinary car of the set,
     // and one for the bogies; lead cars of the Shinkansen are their own
     const isLead = i => isShink && (i === 0 || i === U.cars - 1), nb = isShink ? U.cars - 2 : U.cars, bake = carBake(key);
-    const body = new THREE.InstancedMesh(bake.geo, bake.slots.map(k => slotMats[k]), nb), gear = new THREE.InstancedMesh(gearBake(key), partsMat, nb);
-    const gangway = new THREE.InstancedMesh(isShink ? diaphragmGeo(prof) : commuterGangway, isShink ? diaphragmMat : partsMat, U.cars - 1);
+    const body = new THREE.InstancedMesh(bake.geo, bake.slots.map(k => slotMats[k]), nb), gear = new THREE.InstancedMesh(gearBake(key), partsInst, nb);
+    const gangway = new THREE.InstancedMesh(isShink ? diaphragmGeo(prof) : commuterGangway, isShink ? diaphragmMat : partsInst, U.cars - 1);
     body.castShadow = gear.castShadow = true; gear.userData.lod = [gearBake(key), gearBake(key, true)];
     for (const m of [body, gear, gangway]) { group.add(m); instanced.push(m); }
     pick.push(body);
@@ -6211,7 +6239,7 @@ function buildTrain(typeKey, solo = false) {
         // the whole lead car: lofted nose, then an ordinary cabin
         const lg = leadGeo(prof); lm = leadMaterial(prof);
         const shell = new THREE.Mesh(lg.nose, lm), g = new THREE.Mesh(leadGear(prof), partsMat);
-        meshes = [shell, new THREE.Mesh(lg.cabin.geo, lg.cabin.slots.map(q => slotMats[q]))]; pick.push(...meshes); leads.push(shell);
+        meshes = [shell, new THREE.Mesh(lg.cabin.geo, lg.cabin.slots.map(q => q === S_PARTS ? partsMat : slotMats[q]))]; pick.push(...meshes); leads.push(shell);
         if (sign < 0) g.rotation.y = Math.PI; car.add(g);
         pts = leadLampPoints(prof); back = leadLampPoints(prof, 0.5); r = S.lamps.length ? 0.45 : 0.55;
       } else {
@@ -9292,18 +9320,21 @@ scene.traverse(o => { if (o.isMesh && [].concat(o.material).every(m => m.isMeshS
   const use = new Map(); scene.traverse(o => { if (o.geometry && o.material) { if (!use.has(o.geometry)) use.set(o.geometry, new Set()); for (const m of [].concat(o.material)) use.get(o.geometry).add(m); } });
   const plain = m => (m.onBeforeCompile === patchStation || /^wire/.test(m.customProgramCacheKey())) && !Object.values(m).some(v => v && v.isTexture);
   for (const [g, ms] of use) {
-    const A = g.attributes, N = A.normal, U = A.uv, C = A.color, list = [...ms]; if (!A.position || A.position.count < 200) continue;
-    if (N && N.array instanceof Float32Array && !N.isInterleavedBufferAttribute && list.every(m => !m.isMeshStandardMaterial || m.roughness >= 0.4 && !/^(side|lead|cab)/.test(m.customProgramCacheKey()))) {
+    const A = g.attributes, N = A.normal, U = A.uv, C = A.color, list = [...ms]; if (!A.position) continue; const big = A.position.count >= 200;
+    if (big && N && N.array instanceof Float32Array && !N.isInterleavedBufferAttribute && list.every(m => !m.isMeshStandardMaterial || m.roughness >= 0.4 && !/^(side|lead|cab)/.test(m.customProgramCacheKey()))) {
       const n = N.count, a = N.array, b = new Int8Array(n * 4); for (let i = 0, j = 0, k = 0; i < n; i++, j += 3, k += 4) { b[k] = Math.round(a[j] * 127); b[k + 1] = Math.round(a[j + 1] * 127); b[k + 2] = Math.round(a[j + 2] * 127); } g.setAttribute('normal', new THREE.BufferAttribute(b, 4, true)); }
-    if (U && U.array instanceof Float32Array && list.every(plain)) g.deleteAttribute('uv');
-    if (C && C.array instanceof Float32Array && C.itemSize === 3 && !C.isInstancedBufferAttribute) { const a = C.array; let hi = 0; for (let i = 0; i < a.length; i++) if (a[i] > hi) hi = a[i];
-      if (hi <= 1) { const n = C.count, b = new Uint16Array(n * 4); for (let i = 0, j = 0, k = 0; i < n; i++, j += 3, k += 4) { b[k] = Math.round(a[j] * 65535); b[k + 1] = Math.round(a[j + 1] * 65535); b[k + 2] = Math.round(a[j + 2] * 65535); b[k + 3] = 65535; } g.setAttribute('color', new THREE.BufferAttribute(b, 4, true)); } }
+    if (big && U && U.array instanceof Float32Array && list.every(plain)) g.deleteAttribute('uv');
+    packColor(g);
   }
+  for (const [, a, b] of lodList) { packColor(a); packColor(b); }
+  scene.traverse(o => { for (const g of [].concat(o.userData.lod || [], o.userData.geos || [])) if (g && g.isBufferGeometry && g.attributes.color) packColor(g); });
 }
 applyQuality(currentQuality, true);
 
 let targetsWarm = false;
 let warming = false;
+// a see-through double-sided thing is drawn in one go: two passes would look its program up twice for every draw
+scene.traverse(o => { for (const m of [].concat(o.material || [])) if (m.transparent && m.side === THREE.DoubleSide) m.forceSinglePass = true; });
 function warmTargets() {
   if (warming) return; warming = true;
   if (targetsWarm || !renderer.compileAsync) { targetsWarm = true; return; }
@@ -9586,7 +9617,7 @@ function present(dt) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => { if (renderer.getContext().isContextLost()) again(); }, 2000); });
 }
 animate();
-if (/[?&]debug\b/.test(location.search)) window.__sim = { station, sortNear, furniture, legs: GANTRY_LEGS, posts: POSTS, animate, present, signals, buffers, lineXAt, lineY,
+if (/[?&]debug\b/.test(location.search)) window.__sim = { occluderMeshes, station, sortNear, furniture, legs: GANTRY_LEGS, posts: POSTS, animate, present, signals, buffers, lineXAt, lineY,
   renderer, scene, camera, controls, trains, THREE, corridorEdges, placeCars, setTravel, cutU, lineBlocked, LINES, lineSpan, lineXAt, trunkOf, crowd, get traffic() { return traffic; }, PLATFORMS, platX, platTaper, platformOf,
   get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; },
   simulate(sec) {        // run the dispatcher headless (tests)

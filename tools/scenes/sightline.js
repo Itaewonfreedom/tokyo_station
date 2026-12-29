@@ -1,0 +1,8 @@
+// the fast line of sight against three.js's own ray caster
+const img={},log={same:0,diff:0,blocked:0,ex:[]};S.setTod(0);S.run(5,10);const V=S.THREE.Vector3,ray=new S.THREE.Raycaster(),box=new S.THREE.Box3(),d=new V();
+const old=(p,f)=>{d.copy(p).sub(f);const L=d.length();if(L<2)return false;d.divideScalar(L);ray.set(f,d);ray.near=.5;ray.far=L-2.5;for(const m of S.occluderMeshes){if(!m.visible)continue;if(!m.geometry.boundingBox)m.geometry.computeBoundingBox();box.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);if(!ray.ray.intersectsBox(box))continue;const h=[];m.raycast(ray,h);if(h.some(q=>q.distance<L-2.5))return true;}return false;};
+const t0=[],t1=[];const pts=[];for(let i=0;i<260;i++){const z=-400+Math.random()*800,l=['YA','CH1','THS2','TKS4','KB'][i%5],p=new V(S.lineXAt(l,z),(S.lineY?S.lineY(l,z):8.5)+2.5,z),f=new V(p.x+(Math.random()-.5)*120,9+Math.random()*(i%3?6:70),z+(Math.random()-.5)*160);pts.push([p,f]);}
+for(const [p,f] of pts)S.lineBlocked(p,f);
+for(const [p,f] of pts){let t=performance.now();const a=old(p,f);t0.push(performance.now()-t);t=performance.now();const b=S.lineBlocked(p,f);t1.push(performance.now()-t);if(a===b)log.same++;else{log.diff++;if(log.ex.length<4)log.ex.push([a,b,...p.toArray().map(v=>+v.toFixed(1)),...f.toArray().map(v=>+v.toFixed(1))]);}if(a)log.blocked++;}
+const m=a=>{a.sort((x,y)=>x-y);return[a[a.length>>1],a[a.length-1],a.reduce((x,y)=>x+y,0)/a.length].map(v=>+v.toFixed(3));};log.old=m(t0);log.neu=m(t1);log.moving=S.occluderMeshes.filter(o=>o.matrixAutoUpdate).length+'/'+S.occluderMeshes.length;let tri=0;S.occluderMeshes.forEach(o=>tri+=(o.geometry.index?o.geometry.index.count:o.geometry.attributes.position.count)/3);log.tri=tri|0;
+return{img,log};
