@@ -5502,36 +5502,77 @@ const trainGlowMats = [];
    strip. At night the glow follows that interior (bright ceiling, seats
    darker, each car a little different) instead of one flat panel. No
    extra geometry, nothing random per frame. */
+const CAB_DAY = '.22';
 const GLASS_GLSL = `
 uniform vec4 uWin;           // car length, side arc length, window band lo / hi (arc m from the sill)
 varying float vInst;
 float carHash(float i) { return fract(sin(i * 12.9898 + 4.1) * 43758.5453); }
-vec2 interiorUV(vec2 uv, float d, vec3 V, vec3 gU, vec3 gV, vec3 N) {
-  vec3 dp = -V * d / max(dot(V, N), 0.2);
-  return uv + vec2(dot(gU, dp), dot(gV, dp));
+float cHash(vec2 p) { return fract(sin(dot(p, vec2(41.7, 289.3))) * 24634.63); }
+float cSoft(float d, float w) { return clamp(.5 - d / w, 0., 1.); }
+// somebody seated or standing with the head at c, turned to face (x, z) — an
+// upright figure met by the ray in plan, so it keeps its girth from any side
+void cBody(inout vec3 col, inout float tb, vec3 o, vec3 d, vec3 c, float h, float w, float lit, vec2 face, float len) {
+  float dl = length(d.xz); vec2 dh = d.xz / dl, q = c.xz - o.xz; float t = dot(q, dh) / dl; if (t < 0. || t > tb) return;
+  float x = q.y * dh.x - q.x * dh.y, y = o.y + d.y * t - c.y, ax = abs(x); if (ax > .3 || y > .2) return;
+  float hd = length(vec2(x * 1.16, y * .84)) - .100, sd = abs(dot(face, dh)), sh = mix(.13, .215, sd);         // narrower from the side
+  float sl = smoothstep(-.155, -.27, y), wd = mix(.052, sh, sl * sl * (3. - 2. * sl) * .35 + sl * .65) * (1. - .10 * smoothstep(-.5, -.75, y));
+  float b = cSoft(max(max(ax - wd, y + .13), -len - y), w), n = cSoft(max(ax - .048, max(y, -.18 - y)), w), f = cSoft(hd, w); if (b + f + n <= 0.) return;
+  vec3 cloth = h < .3 ? vec3(.035, .038, .045) : h < .45 ? vec3(.34, .34, .33) : h < .62 ? vec3(.05, .07, .125) : h < .76 ? vec3(.22, .185, .14) : h < .88 ? vec3(.12, .14, .13) : vec3(.27, .10, .10);
+  float k = sqrt(max(0., 1. - x * x * 115.)), front = dot(face, vec2(-dh.y, dh.x) * -x - dh * .092 * k);      // how far round toward the face this point is
+  float bald = min(front - .012 - .02 * fract(h * 5.), .040 + .02 * fract(h * 7.) - y - 3. * x * x * sd);
+  vec3 hair = fract(h * 29.) > .85 ? vec3(.30, .29, .28) : vec3(.035, .027, .023), hc = mix(hair, vec3(.50, .355, .27), cSoft(-bald, w)) * (.55 + .45 * k);
+  col = mix(col, cloth * lit * (.5 + .5 * sqrt(max(0., 1. - x * x / (wd * wd * 1.1)))) * (.6 + .4 * smoothstep(-.8, -.2, y)), b);
+  col = mix(col, vec3(.36, .25, .19) * lit * (front > 0. ? .9 : .8), n * (1. - step(y, -.15))); col = mix(col, hc * lit, f); if (b + f > .5) tb = t;
+}
+// the car as seen through its glass. o.x along the car, o.y above the window
+// sill, o.z inward; long benches (rows = 0) or pairs and threes in rows
+vec3 cabin(vec3 o, vec3 d, float W, float rows, float bh, float px, float id, vec3 day) {
+  float LO = -.85, HI = 1.32; d += vec3(d.x < 0. ? -1e-3 : 1e-3, d.y < 0. ? -1e-3 : 1e-3, 0.); vec3 inv = 1. / d;
+  float tw = (W - o.z) * inv.z, ty = d.y > 0. ? (HI - o.y) * inv.y : (LO - o.y) * inv.y, t = min(tw, max(ty, 0.)); vec3 p = o + d * t, col; float w = px * (1. + .35 * t) + .004;
+  if (tw <= ty) {                                                            // the far side: panel, its windows, what is stuck above them
+    float e = rows > 0. ? abs(fract(p.x / rows + .5) - .5) * rows - .40 : abs(fract(p.x / 4.94 + .5) - .5) * 4.94 - 1.08, dr = rows > 0. ? 9. : abs(abs(fract(p.x / 4.94) - .5) * 4.94 - .335) - .20;
+    float v = max(-p.y, p.y - bh); float g = max(cSoft(max(e, v), w), cSoft(max(dr, max(-p.y, p.y - bh)), w)); col = vec3(.52, .52, .50); col = mix(col, day * (.8 + .5 * smoothstep(0., bh, p.y)), g);
+    if (rows < .1) { float ad = cSoft(max(abs(p.y - bh - .22) - .13, abs(fract(p.x / .62) - .5) * .62 - .27), w), h = cHash(vec2(floor(p.x / .62), id)); col = mix(col, .62 * (.62 + .26 * cos(6.28 * (h + vec3(0., .33, .67)))) + .10 * step(.5, fract(h * 9.)) - .2 * cSoft(abs(p.y - bh - .22 + .10 * (h - .5)) - .025, w), ad); }
+    if (rows < .1) col = mix(col, vec3(.10, .17, .13) * (.8 + .4 * step(.5, fract(p.x / .47))), cSoft(max(p.y + .03, abs(fract(p.x / 4.94 + .5) - .5) * 4.94 - 1.5), w));
+  } else if (d.y > 0.) {                                                      // ceiling and its two lines of light
+    col = vec3(.50, .50, .49); float l = min(abs(p.z - W * .30), abs(p.z - W * .70)) - .075; col = mix(col, vec3(2.7, 2.62, 2.45), cSoft(l, w));
+    if (rows < .1) { float ad = cSoft(max(abs(p.z - W * .5) - .3, abs(fract(p.x / 1.23) - .5) * 1.23 - .02), w); col = mix(col, vec3(.8), ad * .5); }
+  } else col = vec3(.12, .115, .11);
+  float tb = t, a;
+  if (rows > 0.) {
+    // seats: slabs across the car, headrest cloths, some of them taken
+    for (int s = 1; s >= 0; s--) { float z0 = s == 0 ? .16 : 1.62, z1 = s == 0 ? 1.12 : W - .1; 
+      float t0 = max((z0 - o.z) * inv.z, 0.), xi = o.x + d.x * t0, sg = sign(d.x + 1e-5), cell = floor(xi / rows);
+      for (int k = 1; k >= 0; k--) { float cx = (cell + (sg > 0. ? float(k) : -float(k))) * rows + rows * .5; float xb = cx + rows * .5 - .22;   // back of the seat, near the wall end of its row
+        vec3 hp = vec3(cx + rows * .5 - .36, .40, s == 0 ? .42 : 1.92); float h = cHash(vec2(cx, id + float(s) * 7.)); if (h > .52) cBody(col, tb, o, d, hp, fract(h * 37.), w, 1., vec2(-1., 0.), .8); if (s == 0 && h < .30) cBody(col, tb, o, d, hp + vec3(0., 0., .46), fract(h * 91.), w, .9, vec2(-1., 0.), .8);
+        float tf = (xb - sg * .06 - o.x) * inv.x; vec3 f = o + d * tf;                                                                   // its face
+        if (tf > 0. && tf < tb) { a = cSoft(max(f.y - .42, max(z0 - f.z, f.z - z1)), w) * step(.004, abs(d.x)); vec3 c = mix(vec3(.085, .10, .15), vec3(.62, .62, .60), cSoft(abs(f.y - .30) - .085, w) * step(abs(fract((f.z - z0) / .48) - .5), .42)); col = mix(col, c, a); if (a > .5) tb = tf; }
+        vec3 g = o + d * t0; if (t0 < tb) { float lean = xb + (g.y + .1) * .16; a = cSoft(max(abs(g.x - lean) - .062, g.y - .42), w); col = mix(col, vec3(.10, .105, .125), a); if (a > .5) tb = t0; } } }
+  } else {
+    // straps and their rail, a stanchion at the doors, people along the benches and between them
+    float r = d.z; 
+    for (int s = 1; s >= 0; s--) { float ts = ((s == 0 ? .62 : W - .62) - o.z) * inv.z; vec3 q = o + d * ts; if (ts > 0.) {
+      float bay = abs(fract(q.x / 4.94 + .5) - .5) * 4.94; 
+      float cz = s == 0 ? .30 : W - .30, tz = max((cz - o.z) * inv.z, 0.), xs = o.x + d.x * tz, n = floor(xs / .47), bz = abs(fract((n + .5) * .47 / 4.94 + .5) - .5) * 4.94;
+      float hs = cHash(vec2(n, id * 3. + float(s))); if (bz < 1.55 && hs > .42) cBody(col, tb, o, d, vec3((n + .5) * .47, .30 + .07 * hs, cz), fract(hs * 57.), w, .95, vec2(0., s == 0 ? 1. : -1.), 1.2);
+      float m = floor(q.x / .74), ho = cHash(vec2(m, id * 5. + float(s) + 11.)); if (ho > .70) cBody(col, tb, o, d, vec3((m + .5) * .74 + .2 * (ho - .8), .62 + .3 * (ho - .7), s == 0 ? .95 : W - .95), fract(ho * 83.), w, .85, normalize(vec2(ho * 8. - 6.8, s == 0 ? -1. : 1.)), 1.5);
+      if (ts < tb) { float sx = (fract(q.x / .23) - .5) * .23, wv = w; a = cSoft(abs(length(vec2(sx, q.y - .72)) - .042) - .008, wv) * step(bay, 1.7); a = max(a, cSoft(max(abs(sx) - .009, abs(q.y - .90) - .14), wv) * step(bay, 1.7)); a = max(a, cSoft(abs(q.y - 1.05) - .014, wv)); a = max(a, cSoft(abs(bay - 1.72) - .016, wv)); col = mix(col, vec3(.66, .66, .64), min(a, 1.) * .9); } } }
+    // the near bench's back, just under the glass
+  }
+  return col;
 }
 `;
 const GLASS_BODY = `
-  vec3 wV = normalize(vViewPosition), wP = -vViewPosition;
-  vec3 dp1 = dFdx(wP), dp2 = dFdy(wP); vec2 du1 = dFdx(vMapUv), du2 = dFdy(vMapUv);
-  vec3 wN = normalize(cross(dp1, dp2)); if (dot(wN, wV) < 0.) wN = -wN;
-  vec3 p2 = cross(dp2, wN), p1 = cross(wN, dp1);
-  float det = dot(dp1, p2); det = abs(det) < 1e-12 ? 1e-12 : det;
-  vec3 gU = (p2 * du1.x + p1 * du2.x) / det, gV = (p2 * du1.y + p1 * du2.y) / det;
-  vec2 us = interiorUV(vMapUv, 0.7, wV, gU, gV, wN) * uWin.xy;
-  vec2 uw = interiorUV(vMapUv, 2.6, wV, gU, gV, wN) * uWin.xy;
-  float bh = uWin.w - uWin.z;
-  float sx = fract(us.x / 0.95);
-  float seat = smoothstep(0.08, 0.16, sx) * (1. - smoothstep(0.55, 0.63, sx)) * (1. - smoothstep(uWin.z + 0.38 * bh, uWin.z + 0.5 * bh, us.y));
-  float farWin = smoothstep(uWin.z + 0.1 * bh, uWin.z + 0.25 * bh, uw.y) * (1. - smoothstep(uWin.w - 0.15 * bh, uWin.w, uw.y));
-  float ceil = smoothstep(uWin.w - 0.25 * bh, uWin.w + 0.1 * bh, uw.y);
-  vec3 interior = mix(vec3(0.030, 0.034, 0.038), vec3(0.085, 0.105, 0.125), farWin * (1. - uNight));
-  interior = mix(interior, vec3(0.13, 0.135, 0.14), ceil * 0.45);
-  interior = mix(interior, vec3(0.02, 0.022, 0.026), seat * 0.8);
-  diffuseColor.rgb = mix(diffuseColor.rgb, interior, winM);
-  // lit from the ceiling: brighter toward the top, seat backs a little
-  // darker, each car a touch different — steady, never flickering
-  float winLight = (0.62 + 0.55 * ceil) * (1. - 0.22 * seat) * (0.88 + 0.22 * carHash(vInst));`;
+  vec3 room = vec3(0.);
+  { vec3 wV = normalize(vViewPosition), wP = -vViewPosition, dp1 = dFdx(wP), dp2 = dFdy(wP); vec2 du1 = dFdx(vMapUv), du2 = dFdy(vMapUv); float fw = max(fwidth(M.x), fwidth(M.y));
+  if (winM > 0.) {
+    vec3 wN = normalize(cross(dp1, dp2)); if (dot(wN, wV) < 0.) wN = -wN;
+    vec3 p2 = cross(dp2, wN), p1 = cross(wN, dp1); float det = dot(dp1, p2); det = abs(det) < 1e-12 ? 1e-12 : det;
+    vec3 gU = (p2 * du1.x + p1 * du2.x) / det, gV = (p2 * du1.y + p1 * du2.y) / det, d = normalize(vec3(-dot(gU, wV) * uWin.x, -dot(gV, wV) * uWin.y, max(dot(wN, wV), .06)));
+    float bh = uWin.w - uWin.z, far = smoothstep(.07, .20, fw); vec3 sky = mix(vec3(.62, .70, .78), vec3(.02, .025, .035), uNight), mean = mix(vec3(.24, .25, .26), sky, .16 * (1. - uNight));
+    room = far < 1. ? mix(cabin(vec3(M.x - CABX, M.y - uWin.z, .05), d, CABW, CABR, bh, fw, floor(carHash(floor(vInst + .5)) * 97.), sky), mean, far) : mean;
+    room *= .88 + .22 * carHash(floor(vInst + .5)); } }
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.006), winM);`;
 // dust and brushing: colour in RGB, how much of it in A
 const sideFilm = steel => { let sd = steel ? 31 : 77; const rnd = () => (sd = sd * 16807 % 2147483647) / 2147483647;
   const c = document.createElement('canvas'); c.width = 1024; c.height = 256; const g = c.getContext('2d'), W = 1024, H = 256;
@@ -5637,11 +5678,11 @@ function sideMaterial(key, prof, shink) {
   m.onBeforeCompile = shader => {
     patchStation(shader); Object.assign(shader.uniforms, { uWin, uA, uC, uMark, uMk });
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vInst;').replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\n\tvInst = float(gl_InstanceID);\n#else\n\tvInst = 0.;\n#endif');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + GLASS_GLSL + SIDE_GLSL)
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + (shink ? '#define CABX uA[1].x\n#define CABW 3.1\n#define CABR uA[1].y\n' : '#define CABX (uWin.x * .5)\n#define CABW 2.72\n#define CABR 0.\n') + GLASS_GLSL + SIDE_GLSL)
       .replace('#include <map_fragment>', (shink ? SIDE_SHINK : SIDE_COMM) + SIDE_MARKS + `
   sc = sc * (1. - flm.a * (1. - .75 * winM)) + flm.rgb * (1. - .75 * winM); diffuseColor.rgb = sc; sR = clamp(sR + flm.a * .3, 0., 1.);` + GLASS_BODY)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(sR, 0.05, winM);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(sM, 0.0, winM);')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= winM * winLight;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = winM * room * (totalEmissiveRadiance * 1.5 + ' + CAB_DAY + ' * (1. - uNight));');
   };
   return m;
 }

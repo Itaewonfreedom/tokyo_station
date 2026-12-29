@@ -1,0 +1,5 @@
+// through the glass: car windows from arm's length, day and night
+const img={},log={};S.run(2,20);const T3=S.THREE;
+for(const [k,ty,P,Q,f,n] of [['a','yamanote',[-3.4,2.9,-34],[0,2.75,-35.5],56,0],['b','yamanote',[-5.5,2.6,-24],[-1.4,2.7,-32],50,0],['c','tokaido',[-3.0,3.0,-44],[0,2.85,-45.5],56,0],['d','kagayaki',[-3.6,2.7,-41],[-1.6,2.8,-46],50,0],['e','keihin',[-3.4,2.9,-34],[0,2.75,-35.5],56,1],['f','tokaido',[-3.6,2.8,-43],[-1.2,2.8,-47],50,1]].filter(q=>!globalThis.PICK||PICK.includes(q[0]))){S.setTod(n?2:0);S.run(n?3:.5,10);const g=S.buildTrain(ty,true);g.group.position.set(0,60,-900);S.layoutStraight(g);S.scene.add(g.group);g.group.visible=true;g.group.updateMatrixWorld(true);S.scene.fog.near=5000;S.scene.fog.far=9000;const o=new T3.Vector3(0,60,-930);S.sun.target.position.copy(o);S.sun.position.copy(o).add(new T3.Vector3(-150,180,120));S.sun.target.updateMatrixWorld();S.skyGroup.position.copy(o);S.renderer.shadowMap.needsUpdate=true;S.run(0,1);
+cam([P[0],60+P[1],-900+P[2]],[Q[0],60+Q[1],-900+Q[2]],f);img[k]=shot(.92);S.scene.remove(g.group);}
+return {img,log};
