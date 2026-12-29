@@ -617,7 +617,7 @@ function worldMat(tex, metres, opts = {}) {
 const hemiLight = new THREE.HemisphereLight(0xbfd6ff, 0x6b6257, HEMI_DAY);
 scene.add(hemiLight);
 
-const SUN_DIR = new THREE.Vector3(120, 160, 80).normalize();
+const SUN_DIR = new THREE.Vector3(-88, 172, 78).normalize();       // early afternoon: the brick front, which faces west, is in the sun
 // late afternoon: low (≈13°) from the west-south-west — straight onto the
 // Marunouchi facade and the west sides of the trains
 const SUN_DUSK = new THREE.Vector3(-0.8, 0.235, 0.56).normalize();
@@ -2426,22 +2426,6 @@ detailGroup.add(props);
   const _p2 = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
   const mat4 = (x, y, z, ry = 0) => { _e.set(0, ry, 0); _q.setFromEuler(_e); _p2.set(x, y, z); return _m.compose(_p2, _q, _s).clone(); };
 
-  // ---- Marunouchi taxi rank (only 4 taxis — kept as a small group) ----
-  {
-    const rank = new THREE.Group();
-    const lowMat = new THREE.MeshStandardMaterial({ color: 0x3a3f45, roughness: 0.5, metalness: 0.4 });
-    const cabs = new THREE.InstancedMesh(vehicleGeo('taxi'), vehMat, 4), tc = new THREE.Color();
-    for (let i = 0; i < 4; i++) { cabs.setMatrixAt(i, mat4(-82, 0.08, -6 + i * 6.0, Math.PI)); cabs.setColorAt(i, tc.setHex([0x1c2846, 0x1c2846, 0xf2c01e, 0x1c2846][i])); }
-    cabs.castShadow = cabs.receiveShadow = true; rank.add(cabs);
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(6, 0.3, 26),
-      new THREE.MeshStandardMaterial({ color: 0x9fb8c4, roughness: 0.7 }));
-    canopy.position.set(-82, 4.6, 4); canopy.castShadow = true; rank.add(canopy);
-    for (const cz of [-7, 15]) for (const cx2 of [-84, -80]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 4.6, 8), lowMat);
-      post.position.set(cx2, 2.3, cz); rank.add(post);
-    }
-    props.add(rank);
-  }
   // static — freeze matrices so three stops re-computing them each frame
   props.traverse(o => { o.matrixAutoUpdate = false; });
   props.updateMatrixWorld(true);
@@ -2521,9 +2505,10 @@ varying vec3 vON;
 float fcH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float fcA(float e, float x) { float w = max(fwidth(x) * 0.75, 1e-4); return smoothstep(e - w, e + w, x); }
 `;
-function facadeMaterial(windows) {
+function facadeMaterial(windows, bay = STATION_BAY, banded = false) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, emissive: 0xffc680, emissiveIntensity: 0 });
-  if (windows) m.defines = { FACADE_WIN: '' };
+  m.defines = {}; if (windows) m.defines.FACADE_WIN = ''; if (banded) m.defines.BANDED = '';
+  m.customProgramCacheKey = () => 'brick' + bay;
   m.onBeforeCompile = shader => {
     patchStation(shader);
     shader.vertexShader = shader.vertexShader
@@ -2532,9 +2517,9 @@ function facadeMaterial(windows) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FACADE_GLSL)
       .replace('#include <map_fragment>', `#include <map_fragment>
-  const vec3 BRICK = vec3(0.40, 0.088, 0.046), STONE = vec3(0.80, 0.75, 0.64),
+  const vec3 BRICK = vec3(0.405, 0.112, 0.066), STONE = vec3(0.80, 0.75, 0.64),
              GRANITE = vec3(0.60, 0.56, 0.49), MORTAR = vec3(0.52, 0.49, 0.44), GLASS = vec3(0.045, 0.052, 0.06);
-  const float P = ${STATION_BAY.toFixed(2)};
+  const float P = ${bay.toFixed(4)};
   vec3 on = normalize(vON);
   float fu = abs(on.x) > abs(on.z) ? vOP.z : vOP.x, fy = vOP.y;
   float vert = 1. - step(0.5, abs(on.y));
@@ -2558,7 +2543,11 @@ function facadeMaterial(windows) {
   float pil = 0.;
 #ifdef FACADE_WIN
   // white-quoined pilasters between the bays
-  pil = fcA(P * 0.5 - 0.3, abs(du)) * step(0.5, fl) * fcA(0.55, fract(fy / 0.9));
+  #ifdef BANDED
+  stripe = max(stripe, step(0.5, fl) * fcA(0.74, fract(ly / 0.86)) * fcA(1.0, abs(du)) * (1. - band));       // stone bands up both sides of the window
+  #else
+  pil = fcA(P * 0.5 - 0.3, abs(du)) * step(0.5, fl);                    // stone pilasters
+  #endif
 #endif
   float white = max(max(band, stripe), pil);
   col = mix(col, STONE * (0.94 + 0.06 * fcH(vec2(floor(fu / 0.9), floor(fy / 0.45)))), white * vert);
@@ -2589,9 +2578,9 @@ function facadeMaterial(windows) {
   col = mix(col, STONE, frame);
   col *= 1. - 0.30 * frame * smoothstep(0.0, 0.1, y0 - ly) ;                                   // under the sill
   // blinds drawn to different heights behind the panes
-  vec2 pane = vec2(floor(fu / P + 0.5), fl); float blind = step(mix(y0, y1, 0.35 + 0.65 * fcH(pane + 7.7)), ly) * step(0.45, fcH(pane + 1.9));
-  col = mix(col, mix(GLASS, vec3(0.34, 0.33, 0.30), blind * 0.75), glass);
-  col = mix(col, vec3(0.70, 0.69, 0.65), sash);
+  vec2 pane = vec2(floor(fu / P + 0.5), fl); float blind = step(0.24, fcH(pane + 1.9)) * smoothstep(0.02, 0.05, abs(du) - 0.38 * hw * step(0.6, fcH(pane + 4.2)));       // net curtains, some drawn aside
+  col = mix(col, mix(GLASS, vec3(0.42, 0.41, 0.37) * (0.86 + 0.14 * sin(du * 38.)), blind * 0.8), glass);
+  col = mix(col, vec3(0.80, 0.79, 0.75), sash);
   col *= 1. - clamp(reveal, 0., 0.85) * glass;
   glass *= 1. - sash;
   fcGlass = glass;
@@ -2610,11 +2599,11 @@ const station = new THREE.Group();
   const P = STATION_BAY;
   const glowMats = [];
   station.userData.glowMats = glowMats;
-  const facW = facadeMaterial(true), facP = facadeMaterial(false);
-  glowMats.push(facW);
+  const facW = facadeMaterial(true), facB = facadeMaterial(true, STATION_BAY, true), facP = facadeMaterial(false);
+  glowMats.push(facW, facB);
   const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe6dfd0, roughness: 0.8 });
-  const slateMat = new THREE.MeshStandardMaterial({ color: 0x3b3e45, roughness: 0.74, metalness: 0.05 });
-  const copperMat = new THREE.MeshStandardMaterial({ color: 0x6b9c89, roughness: 0.5, metalness: 0.35 });
+  const slateMat = new THREE.MeshStandardMaterial({ color: 0x53555b, roughness: 0.74, metalness: 0.05 });
+  const copperMat = new THREE.MeshStandardMaterial({ color: 0x5a3b30, roughness: 0.55, metalness: 0.25 });      // still brown: the copper dates from the 2012 restoration
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x2a2d32, roughness: 0.6, metalness: 0.3 });
   const winGlass = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.12, emissive: 0xffc680, emissiveIntensity: 0 });
   glowMats.push(winGlass);
@@ -2637,10 +2626,11 @@ const station = new THREE.Group();
     g.computeVertexNormals();
     return add(g, mat, (x0 + x1) / 2, y0 + h / 2, (z0 + z1) / 2);
   }
-  // white cornice + dark eaves railing round the top of a block
+  // stone moulding, copper gutter and parapet round the top of a block
   function cornice(x0, x1, z0, z1, y) {
-    box(x1 - x0 + 0.7, 0.8, z1 - z0 + 0.7, stoneMat, (x0 + x1) / 2, y + 0.4, (z0 + z1) / 2);
-    box(x1 - x0 + 0.5, 0.35, z1 - z0 + 0.5, ironMat, (x0 + x1) / 2, y + 0.97, (z0 + z1) / 2);
+    box(x1 - x0 + 0.5, 0.35, z1 - z0 + 0.5, stoneMat, (x0 + x1) / 2, y + 0.17, (z0 + z1) / 2);
+    box(x1 - x0 + 1.1, 0.4, z1 - z0 + 1.1, copperMat, (x0 + x1) / 2, y + 0.55, (z0 + z1) / 2);
+    box(x1 - x0 + 0.7, 0.42, z1 - z0 + 0.7, copperMat, (x0 + x1) / 2, y + 0.95, (z0 + z1) / 2);
   }
   // white stone quoins up the corners of a projecting block
   function quoins(x0, x1, z0, z1, h) {
@@ -2649,7 +2639,7 @@ const station = new THREE.Group();
   // roof dormer facing ±x (or ±z with alongZ)
   function dormer(x, y, z, sx, sz = 0) {
     const ax = sz === 0;
-    box(ax ? 1.4 : 1.2, 1.5, ax ? 1.2 : 1.4, stoneMat, x, y, z);
+    box(ax ? 1.4 : 1.2, 1.5, ax ? 1.2 : 1.4, copperMat, x, y, z);
     box(ax ? 0.06 : 0.7, 0.9, ax ? 0.7 : 0.06, winGlass, x + sx * 0.72, y - 0.1, z + sz * 0.72);
     if (ax) roof(x - 0.8, x + 0.8, z - 0.72, z + 0.72, y + 0.75, 0.62, 0, 0.7);
     else roof(x - 0.72, x + 0.72, z - 0.8, z + 0.8, y + 0.75, 0.62, 0.7, 0);
@@ -2682,107 +2672,153 @@ const station = new THREE.Group();
     for (const s of [-1, 1]) dormer(s * 6.55, ROOF0 + 2.6, z, s);
   }
 
-  // ---- centre: big slate pavilion roof, tall arched bay, twin turrets ----
+  // ---- centre, after photographs: brick pavilion between two banded turrets,
+  // a projecting frontispiece with a deep arched recess and a round window under
+  // a copper hood, the imperial porch in front, a hipped roof with its crest ----
   {
-    const z0 = -5.5 * P, z1 = 5.5 * P, x0 = -12, x1 = 8.2, H = 19.2;
-    block(x0, x1, z0, z1, H);
-    cornice(x0, x1, z0, z1, H);
-    quoins(x0, x1, z0, z1, H);
-    roof(x0 - 0.2, x1 + 0.2, z0 - 0.2, z1 + 0.2, H + 1.15, 11, 7.6, 7.2);
-    box(6.4, 0.5, 23.6, copperMat, (x0 + x1) / 2, H + 12.4, 0);          // crest
-    for (const z of [-2 * P, 0, 2 * P]) dormer(x0 + 2.2, H + 4.2, z, -1);
-    for (const z of [-2 * P, 2 * P]) dormer(x1 - 2.2, H + 4.2, z, 1);
-    // the arched central bay rising into the roof, a round window on top
-    for (const z of [-3.1, 3.1]) box(0.6, 20.2, 1.0, stoneMat, x0 - 0.3, 10.1, z);
-    add(new THREE.TorusGeometry(3.1, 0.5, 6, 20, Math.PI).rotateY(Math.PI / 2), stoneMat, x0 - 0.3, 20.2, 0);
-    box(0.4, 20.2, 5.2, facW, x0 - 0.2, 10.1, 0);
-    box(0.08, 10.5, 3.4, winGlass, x0 - 0.44, 11.8, 0);
-    add(new THREE.CylinderGeometry(1.7, 1.7, 0.08, 20, 1, false, 0, Math.PI).rotateZ(Math.PI / 2), winGlass, x0 - 0.44, 17.05, 0, false);
-    box(0.5, 0.6, 7.2, stoneMat, x0 - 0.3, 5.6, 0);
-    roundWindow(x0 - 0.62, 20.2, 0, new THREE.Vector3(-1, 0, 0), 2.1);
-    // turrets with small bell domes
-    const bell = new THREE.LatheGeometry([[1.7, 0], [1.65, 0.5], [1.4, 1.3], [0.9, 2.0], [0.35, 2.4], [0, 2.5]].map(([r, y]) => new THREE.Vector2(r, y)), 12);
-    for (const z of [-2.2 * P, 2.2 * P]) {
-      box(3, 24.4, 3, stoneMat, x0 - 0.4, 12.2, z);
-      for (const y of [8.2, 13.3, 18.4]) stoneWindow(x0 - 1.9, y, z, 1.1, 2.4, -1);
-      add(bell, slateMat, x0 - 0.4, 24.4, z);
-      add(new THREE.ConeGeometry(0.12, 2.2, 6), copperMat, x0 - 0.4, 28, z);
+    const z0 = -5.5 * P, z1 = 5.5 * P, x0 = -12, x1 = 8.2, H = 19.2, X = x0 - 1.3;
+    const facC = facadeMaterial(true, 2.3), facT = facadeMaterial(true, 5.2333, true); glowMats.push(facC, facT);
+    const zb = (za, zc, y0, y1, xa, xc, mat, cast) => box(xc - xa, y1 - y0, zc - za, mat, (xa + xc) / 2, (y0 + y1) / 2, (za + zc) / 2, cast);
+    block(x0, x1, z0, z1, H, facC); cornice(x0, x1, z0, z1, H);
+    roof(x0 - 0.2, x1 + 0.2, z0 - 0.2, z1 + 0.2, H + 1.15, 9.6, 7.6, 14.6);
+    zb(-4.3, 4.3, H + 10.7, H + 11.0, -5.2, 1.4, copperMat); zb(-4.2, 4.2, H + 11.9, H + 12.2, -5.1, 1.3, copperMat);          // the crest: a balustrade between two rails
+    for (let k = -6; k <= 6; k++) for (const x of [-5.0, 1.2]) box(0.28, 0.95, 0.24, copperMat, x, H + 11.45, k * 0.68, false);
+    for (const z of [-4.2, 4.2]) add(new THREE.ConeGeometry(0.14, 3.2, 6), copperMat, -1.9, H + 13.6, z);
+    for (const s of [-1, 1]) {
+      // turrets: brick with stone bands, a stone top storey with three small lights, wide dark eaves, a low copper dome
+      const zc = s * 15.7; zb(zc - 3, zc + 3, 0, 17.3, x0 - 0.8, x0 + 6, facT); zb(zc - 3.1, zc + 3.1, 17.3, 22.3, x0 - 0.9, x0 + 5.3, stoneMat);
+      for (const k of [-1, 0, 1]) { stoneWindow(x0 - 0.92, 20.6, zc + k * 1.65, 0.62, 1.3, -1); box(0.3, 2.2, 0.42, stoneMat, x0 - 1.0, 19.6, zc + k * 1.65 + 0.82); box(0.34, 0.5, 0.95, stoneMat, x0 - 1.02, 18.9, zc + k * 1.65); }
+      zb(zc - 3.7, zc + 3.7, 22.3, 22.75, x0 - 1.6, x0 + 6, copperMat); roof(x0 - 1.4, x0 + 5.8, zc - 3.5, zc + 3.5, 22.75, 1.0, 1.9, 1.9);
+      add(new THREE.LatheGeometry([[1.75, 0], [1.7, 0.5], [1.45, 1.1], [0.95, 1.6], [0.3, 1.85], [0, 1.9]].map(([r, y]) => new THREE.Vector2(r, y)), 18), copperMat, x0 + 2.2, 23.5, zc);
+      add(new THREE.ConeGeometry(0.13, 3.4, 6), copperMat, x0 + 2.2, 27, zc); add(new THREE.SphereGeometry(0.2, 8, 6), copperMat, x0 + 2.2, 26, zc);
+      // the frontispiece's piers, each with a long stone panel and a heavy copper cap
+      const pc = s * 4.2; zb(pc - 1.9, pc + 1.9, 0, 19.3, X, x0 + 0.2, facP); zb(pc - 1.95, pc + 1.95, 17.9, 18.3, X - 0.06, x0, stoneMat);
+      zb(pc - 0.6, pc + 0.6, 10.6, 18.4, X - 0.14, X, stoneMat); add(new THREE.CylinderGeometry(0.85, 0.02, 0.8, 4, 1).rotateY(Math.PI / 4).scale(0.12, 1, 1), stoneMat, X - 0.08, 10.2, pc);
+      for (const y of [12.6, 14.6, 16.6]) zb(pc - 1.93, pc + 1.93, y, y + 0.22, X - 0.05, x0, stoneMat);
+      zb(pc - 2.4, pc + 2.4, 19.3, 19.75, X - 0.7, x0 + 1, copperMat); zb(pc - 2.1, pc + 2.1, 19.75, 20.2, X - 0.4, x0 + 1, copperMat); zb(pc - 1.4, pc + 1.0 + 0.4, 20.2, 20.9, X - 0.1, x0 + 1, copperMat);
+      const dg = add(new THREE.TorusGeometry(0.42, 0.12, 4, 4), stoneMat, X - 0.16, 18.9, pc); dg.rotation.y = Math.PI / 2;
+      // copper dormers beside the hood
+      const dz = s * 5.1; zb(dz - 0.75, dz + 0.75, 23.2, 25.3, x0 + 1.4, x0 + 4.5, copperMat); stoneWindow(x0 + 1.3, 24.3, dz, 0.6, 1.0, -1); roof(x0 + 1.0, x0 + 4.7, dz - 1.0, dz + 1.0, 25.3, 0.8, 0.1, 0.95, copperMat);
     }
-    // the imperial porch
-    box(3.2, 4.4, 7.4, stoneMat, x0 - 1.6, 2.2, 0);
-    box(3.6, 0.5, 7.8, ironMat, x0 - 1.6, 4.6, 0);
+    // recess: back wall with a window and an arched light; the arch above, its stone rings, the round window
+    zb(-2.35, 2.35, 5, 19.2, x0 - 0.1, x0 + 0.1, facP); stoneWindow(x0 - 0.15, 13.9, 0, 1.7, 2.6, -1); stoneWindow(x0 - 0.15, 9.0, 0, 2.7, 2.2, -1); zb(-1.5, 1.5, 15.4, 15.75, x0 - 0.5, x0, stoneMat); zb(-1.5, 1.5, 12.1, 12.35, x0 - 0.4, x0, stoneMat);
+    {
+      const sh = new THREE.Shape(); sh.moveTo(-2.35, 15.9); sh.absarc(0, 15.9, 2.35, Math.PI, 0, true); sh.lineTo(2.35, 19.6); sh.lineTo(3.0, 19.6); sh.absarc(0, 20.0, 3.0, -0.13, Math.PI + 0.13, false); sh.lineTo(-2.35, 19.6); sh.closePath();
+      const g = new THREE.ExtrudeGeometry(sh, { depth: 1.25, bevelEnabled: false, curveSegments: 20 }).rotateY(-Math.PI / 2).translate(x0, 0, 0); add(g, facP, 0, 0, 0);
+      const half = (r, t, mat, x, y, d = 1) => add(new THREE.TorusGeometry(r, t, 6, 28, Math.PI).rotateY(Math.PI / 2).scale(d, 1, 1), mat, x, y, 0);
+      half(2.5, 0.26, stoneMat, X - 0.02, 15.9, 0.5); half(2.45, 0.24, stoneMat, X - 0.02, 20.0, 0.4); half(3.35, 0.42, copperMat, X - 0.35, 20.0, 1.3); half(3.75, 0.22, copperMat, X - 0.7, 20.0, 1);
+      zb(-2.6, 2.6, 17.9, 18.35, X - 0.1, x0, stoneMat);
+      add(new THREE.CylinderGeometry(3.55, 3.55, 8.4, 28, 1, true, 0, Math.PI).rotateZ(Math.PI / 2), copperMat, X + 3.8, 20.0, 0).material.side = THREE.DoubleSide;           // the hood runs back into the slate
+      const o = add(new THREE.TorusGeometry(0.95, 0.24, 8, 24).rotateY(Math.PI / 2), stoneMat, X - 0.05, 20.1, 0); void o; add(new THREE.CylinderGeometry(0.8, 0.8, 0.1, 24).rotateZ(Math.PI / 2), winGlass, X - 0.05, 20.1, 0, false);
+      for (let k = 0; k < 9; k++) { const a = Math.PI * (k + 0.5) / 9; const v = add(new THREE.BoxGeometry(0.1, 0.85, 0.3), stoneMat, X - 0.06, 20.0 + Math.sin(a) * 1.85, Math.cos(a) * 1.85, false); v.rotation.x = Math.PI / 2 - a; }
+      add(new THREE.SphereGeometry(0.6, 10, 8).scale(0.7, 1, 1), copperMat, X - 0.5, 24.0, 0); add(new THREE.ConeGeometry(0.35, 0.9, 6), copperMat, X - 0.5, 24.8, 0);
+    }
+    // the porch: two banded piers with stone domes, columns, an entablature and a low pediment
+    {
+      const xf = X - 3.4, xb = X; for (const s of [-1, 1]) {
+        zb(s * 3.6 - 1.1, s * 3.6 + 1.1, 0, 6.0, xf, xb, facP); zb(s * 3.6 - 1.3, s * 3.6 + 1.3, 6.0, 7.5, xf - 0.2, xb, stoneMat); zb(s * 3.6 - 1.45, s * 3.6 + 1.45, 7.5, 7.8, xf - 0.35, xb, stoneMat);
+        add(new THREE.CylinderGeometry(1.0, 1.05, 0.7, 16), stoneMat, xf + 1.1, 8.1, s * 3.6); add(new THREE.SphereGeometry(1.0, 16, 8, 0, 6.2832, 0, Math.PI / 2), stoneMat, xf + 1.1, 8.45, s * 3.6); add(new THREE.ConeGeometry(0.12, 0.7, 6), stoneMat, xf + 1.1, 9.7, s * 3.6);
+        add(new THREE.CylinderGeometry(0.27, 0.31, 4.9, 12), stoneMat, xf + 0.45, 3.3, s * 2.05); box(0.8, 0.3, 0.8, stoneMat, xf + 0.45, 5.85, s * 2.05);
+      }
+      zb(-2.5, 2.5, 6.0, 7.5, xf - 0.05, xb, stoneMat); zb(-2.5, 2.5, 7.5, 7.75, xf - 0.25, xb, stoneMat);
+      const tri = new THREE.Shape([[-2.5, 7.75], [2.5, 7.75], [0, 9.0]].map(q => new THREE.Vector2(...q))); add(new THREE.ExtrudeGeometry(tri, { depth: 3.2, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(xb, 0, 0), stoneMat, 0, 0, 0);
+      zb(-2.4, 2.4, 0.9, 6.0, xb - 0.15, xb, ironMat); zb(-1.2, 1.2, 0.9, 4.3, xb - 0.2, xb - 0.1, winGlass); for (let k = -4; k <= 4; k++) box(0.06, 3.4, 0.06, ironMat, xb - 0.28, 2.6, k * 0.29, false);
+      zb(-2.6, 2.6, 0, 0.9, xf - 0.2, xb, stoneMat); for (let k = 0; k < 4; k++) zb(-3.4, 3.4, 0, 0.72 - k * 0.18, xf - 0.55 - k * 0.38, xf, stoneMat);
+    }
+    // planted bed with clipped hedges, two flagpoles
+    const hedge = new THREE.MeshStandardMaterial({ color: 0x35502a, roughness: 1 }), flag = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8, map: canvasTex(96, 64, (g, w, h) => { g.fillStyle = '#fafafa'; g.fillRect(0, 0, w, h); g.fillStyle = '#bc002d'; g.beginPath(); g.arc(w / 2, h / 2, h * 0.3, 0, 7); g.fill(); }) });
+    for (const s of [-1, 1]) {
+      zb(s * 11 - 6.2, s * 11 + 6.2, 0, 0.5, X - 6.4, X - 1.6, stoneMat); zb(s * 11 - 5.9, s * 11 + 5.9, 0.5, 1.05, X - 6.1, X - 1.9, hedge);
+      add(new THREE.CylinderGeometry(0.06, 0.1, 13.5, 8), stoneMat, X - 7.4, 6.75, s * 7.4); const f = new THREE.PlaneGeometry(2.7, 1.8, 8, 1), fp = f.attributes.position; for (let i = 0; i < fp.count; i++) { const u = fp.getX(i) + 1.35; fp.setZ(i, Math.sin(u * 2.6) * 0.16 * u); fp.setY(i, fp.getY(i) - u * u * 0.10); } f.computeVertexNormals(); add(f.rotateY(Math.PI / 2 + 0.35 * s).translate(-0.3, 0, -1.3), flag, X - 7.4, 12.3, s * 7.4);
+    }
   }
 
-  // ---- towers half way out: white stone top storey, steep pyramid ----
+  // ---- towers half way out: banded brick, a stone top storey and a bell-shaped slate roof with a copper cap; a big archway below ----
+  // windows as real joinery on any wall: M maps (along the wall, up, out)
+  const paneMat = new THREE.MeshStandardMaterial({ color: 0x9a9c98, roughness: 0.14, emissive: 0xffc680, emissiveIntensity: 0 }), sashMat = new THREE.MeshStandardMaterial({ color: 0xe9e8e2, roughness: 0.6 }); glowMats.push(paneMat);
+  const wallAt = (cx, cz, nx, nz) => new THREE.Matrix4().makeBasis(new THREE.Vector3(nz, 0, -nx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 0, nz)).setPosition(cx, 0, cz);
+  const on = (M, geo, mat, cast = false) => add(geo.applyMatrix4(M), mat, 0, 0, 0, cast), onBox = (M, w, h, d, mat, u, y, o, cast) => on(M, new THREE.BoxGeometry(w, h, d).translate(u, y, o), mat, cast);
+  function sashWin(M, u, y, w, h, head = 0) {                 // head 1: arched, 2: small pediment
+    const t = 0.2, H2 = head === 1 ? h - w / 2 : h;
+    onBox(M, w, H2, 0.04, paneMat, u, y + H2 / 2, 0.03); for (const s of [-1, 1]) onBox(M, t, H2, 0.26, stoneMat, u + s * (w / 2 + t / 2), y + H2 / 2, 0.08); onBox(M, w + 0.8, 0.2, 0.42, stoneMat, u, y - 0.1, 0.14);
+    if (head === 1) { on(M, new THREE.CircleGeometry(w / 2, 14, 0, Math.PI).translate(u, y + H2, 0.045), paneMat); on(M, new THREE.RingGeometry(w / 2, w / 2 + 0.34, 16, 1, 0, Math.PI).translate(u, y + H2, 0.17), stoneMat); onBox(M, 0.3, 0.55, 0.3, stoneMat, u, y + h + 0.12, 0.12); for (const a of [0.75, 2.4]) on(M, new THREE.BoxGeometry(0.26, 0.5, 0.22).rotateZ(a - Math.PI / 2).translate(u + Math.cos(a) * (w / 2 + 0.3), y + H2 + Math.sin(a) * (w / 2 + 0.3), 0.1), stoneMat); }
+    else { onBox(M, w + 0.5, 0.26, 0.34, stoneMat, u, y + h + 0.13, 0.12); if (head === 2) on(M, new THREE.ExtrudeGeometry(new THREE.Shape([[-w / 2 - 0.45, 0], [w / 2 + 0.45, 0], [0, 0.55]].map(q => new THREE.Vector2(...q))), { depth: 0.36, bevelEnabled: false }).translate(u, y + h + 0.26, 0), stoneMat); }
+    for (const x of [-w / 2 + 0.05, 0, w / 2 - 0.05]) onBox(M, 0.09, H2, 0.07, sashMat, u + x, y + H2 / 2, 0.07); for (const k of [0.02, 0.34, 0.68, 0.98]) onBox(M, w, 0.08, 0.07, sashMat, u, y + H2 * k, 0.07);
+  }
   for (const s of [-1, 1]) {
-    const zc = s * 14 * P, z0 = zc - 1.5 * P, z1 = zc + 1.5 * P, x0 = -10.2, x1 = 8.0;
-    block(x0, x1, z0, z1, WALL);
-    quoins(x0, x1, z0, z1, WALL);
-    box(x1 - x0 + 0.3, 4, z1 - z0 + 0.3, stoneMat, (x0 + x1) / 2, WALL + 2, zc);
-    for (const dz of [-P, 0, P]) { stoneWindow(x0 - 0.15, WALL + 2, zc + dz, 1.0, 2.2, -1); stoneWindow(x1 + 0.15, WALL + 2, zc + dz, 1.0, 2.2, 1); }
-    cornice(x0, x1, z0, z1, WALL + 4);
-    roof(x0 - 0.2, x1 + 0.2, z0 - 0.2, z1 + 0.2, WALL + 5.15, 9.5, (x1 - x0) / 2 - 0.3, (z1 - z0) / 2 - 0.3);
-    add(new THREE.ConeGeometry(0.16, 3, 6), copperMat, (x0 + x1) / 2, WALL + 16.1, zc);
-    for (const sx of [-1, 1]) dormer(sx < 0 ? x0 + 1.9 : x1 - 1.9, WALL + 7, zc, sx);
+    const zc = s * 14 * P, z0 = zc - 1.5 * P, z1 = zc + 1.5 * P, x0 = -10.2, x1 = 8.0, xm = x0 + 10.2, M = wallAt(x0 - 0.02, zc, -1, 0);
+    block(x0, x1, z0, z1, WALL, facP);
+    for (let y = 0.95; y < WALL - 0.4; y += 0.86) for (const k of [-1, 1]) onBox(M, 1.15, 0.24, 0.12, stoneMat, k * (1.5 * P - 0.6), y, 0.02);
+    for (const u of [-2.3, 0, 2.3]) { if (u) sashWin(M, u * 0.72, 6.6, 1.15, 2.7, 2); if (u) sashWin(M, u * 0.72, 11.9, 1.15, 2.1); }
+    on(M, new THREE.CircleGeometry(1.75, 20, 0, Math.PI).translate(0, 2.4, 0.05), ironMat); onBox(M, 3.5, 2.4, 0.06, ironMat, 0, 1.2, 0.03); on(M, new THREE.RingGeometry(1.75, 2.4, 22, 1, 0, Math.PI).translate(0, 2.4, 0.16), stoneMat); for (const k of [-1, 1]) onBox(M, 0.62, 2.4, 0.3, stoneMat, k * 2.07, 1.2, 0.05); onBox(M, 0.6, 1.0, 0.34, stoneMat, 0, 4.9, 0.05);
+    box(xm - x0 + 0.3, 4, z1 - z0 + 0.3, stoneMat, (x0 + xm) / 2, WALL + 2, zc); for (const u of [-2.1, 0, 2.1]) sashWin(wallAt(x0 - 0.17, zc, -1, 0), u, WALL + 1.5, 0.75, 1.5);
+    box(xm - x0 + 1.7, 0.45, z1 - z0 + 1.7, copperMat, (x0 + xm) / 2, WALL + 4.2, zc); if (x1 > xm) roof(xm - 1, x1 + 0.2, z0, z1, WALL + 0.8, 6, 3, 4);
+    const bell = new THREE.LatheGeometry([[8.1, 0], [7.2, 0.7], [5.6, 2.4], [4.2, 4.4], [3.2, 6.2], [2.7, 7.4]].map(([r, y]) => new THREE.Vector2(r, y)), 4).toNonIndexed(); bell.computeVertexNormals(); add(bell.rotateY(Math.PI / 4), slateMat, (x0 + xm) / 2, WALL + 4.4, zc);
+    box(4.4, 0.35, 4.4, copperMat, (x0 + xm) / 2, WALL + 11.9, zc); box(3.0, 1.5, 3.0, copperMat, (x0 + xm) / 2, WALL + 12.7, zc); box(4.0, 0.3, 4.0, copperMat, (x0 + xm) / 2, WALL + 13.5, zc);
+    add(new THREE.SphereGeometry(1.5, 14, 7, 0, 6.2832, 0, Math.PI / 2), copperMat, (x0 + xm) / 2, WALL + 13.6, zc); add(new THREE.ConeGeometry(0.14, 3, 6), copperMat, (x0 + xm) / 2, WALL + 16.4, zc);
   }
 
   // ---- low end pavilions ----
   for (const s of [-1, 1]) {
     const zc = s * 35 * P, z0 = zc - 1.5 * P, z1 = zc + 1.5 * P, x0 = -9.4, x1 = 8.0, H = 17;
-    block(x0, x1, z0, z1, H);
-    quoins(x0, x1, z0, z1, H);
+    block(x0, x1, z0, z1, H, facB);
     cornice(x0, x1, z0, z1, H);
     roof(x0 - 0.2, x1 + 0.2, z0 - 0.2, z1 + 0.2, H + 1.15, 6.5, 5.5, 3.2);
   }
 
-  // ---- north and south domes ----
-  const domeProf = [[11.0, 0], [11.3, 0.35], [10.9, 0.9], [10.5, 2.4], [9.7, 4.2], [8.3, 6.0], [6.3, 7.6], [3.9, 8.7], [1.9, 9.25], [0, 9.4]];
-  const domeGeo = new THREE.LatheGeometry(domeProf.map(([r, y]) => new THREE.Vector2(r, y)), 32);
-  const ribCurve = a => new THREE.CatmullRomCurve3(domeProf.slice(1, -1).map(([r, y]) => new THREE.Vector3(Math.sin(a) * (r + 0.05), y, Math.cos(a) * (r + 0.05))));
-  const ribGeos = [];
-  for (let i = 0; i < 8; i++) ribGeos.push(new THREE.TubeGeometry(ribCurve(i / 8 * Math.PI * 2 + Math.PI / 8), 14, 0.14, 4));
-  const ribGeo = BufferGeometryUtils.mergeGeometries(ribGeos);
+  // ---- north and south domes: an octagonal hall front with a copper hood over a
+  // clock, engaged round turrets at the corners, triple arched lights, a copper
+  // drum and a low eight-sided slate dome with round copper lucarnes ----
+  const domeProf = [[10.9, 0], [10.95, 0.3], [10.6, 0.7], [10.1, 2.0], [9.0, 3.7], [7.3, 5.2], [5.0, 6.3], [2.6, 6.9], [1.5, 7.1]];
+  const domeGeo = new THREE.LatheGeometry(domeProf.map(([r, y]) => new THREE.Vector2(r, y)), 8).toNonIndexed(); domeGeo.computeVertexNormals(); domeGeo.rotateY(Math.PI / 8);
+  const ribGeo = BufferGeometryUtils.mergeGeometries([...Array(8).keys()].map(i => { const a = i / 8 * Math.PI * 2 + Math.PI / 8; return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(domeProf.slice(1).map(([r, y]) => new THREE.Vector3(Math.sin(a) * (r + 0.05), y, Math.cos(a) * (r + 0.05)))), 12, 0.2, 5); }));
+  const canopyMat = new THREE.MeshStandardMaterial({ color: 0x6f665f, roughness: 0.5, metalness: 0.4, side: THREE.DoubleSide });
   for (const s of [-1, 1]) {
-    const zc = s * 25 * P, z0 = zc - 4.5 * P, z1 = zc + 4.5 * P, x0 = -13.6, x1 = 8.0, H = 20.4, xc = -2.6;
-    block(x0, x1, z0, z1, H);
-    quoins(x0, x1, z0, z1, H);
-    cornice(x0, x1, z0, z1, H);
-    // big arch with a round window on the park side
-    box(0.6, 17.5, 8.6, stoneMat, x0 - 0.3, 8.75, zc);
-    add(new THREE.CylinderGeometry(4.3, 4.3, 0.6, 20, 1, false, 0, Math.PI).rotateZ(Math.PI / 2), stoneMat, x0 - 0.3, 17.5, zc);
-    box(0.08, 12, 5, winGlass, x0 - 0.64, 6.5, zc);
-    roundWindow(x0 - 0.62, 15.6, zc, new THREE.Vector3(-1, 0, 0), 2.8);
-    // octagonal drum ringed with arched windows
-    roof(x0 - 0.2, x1 + 0.2, z0 - 0.2, z1 + 0.2, H + 1.15, 1.9, 1.3, 1.3);
-    const DR = 10.6, D0 = H + 1.15 + 1.7, DH = 4.2;
-    add(new THREE.CylinderGeometry(DR, DR, DH, 8).rotateY(Math.PI / 8), facP, xc, D0 + DH / 2, zc);
-    add(new THREE.CylinderGeometry(DR + 0.45, DR + 0.45, 0.6, 8).rotateY(Math.PI / 8), stoneMat, xc, D0 + DH + 0.3, zc);
-    const apo = DR * Math.cos(Math.PI / 8);
-    for (let i = 0; i < 8; i++) {
-      const a = i / 8 * Math.PI * 2, n = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
-      for (const off of [-1.9, 1.9]) {
-        const w = add(new THREE.BoxGeometry(1.25, 2.7, 0.3), stoneMat, xc + n.x * apo + n.z * off, D0 + 2.3, zc + n.z * apo - n.x * off);
-        const g = add(new THREE.BoxGeometry(0.95, 2.3, 0.06), winGlass, xc + n.x * (apo + 0.17) + n.z * off, D0 + 2.2, zc + n.z * (apo + 0.17) - n.x * off, false);
-        w.rotation.y = g.rotation.y = a;
-      }
-      const ca = a + Math.PI / 8, cr = DR * 0.98;
-      const pl = add(new THREE.BoxGeometry(0.45, DH, 0.45), stoneMat, xc + Math.sin(ca) * cr, D0 + DH / 2, zc + Math.cos(ca) * cr);
-      pl.rotation.y = ca;
+    const zc = s * 25 * P, x0 = -13.8, H = 17.2, xc = -2.4, hw = 7.2, ch = 6.0;
+    const out = [[8, -hw - ch - 1.5], [x0 + ch, -hw - ch - 1.5], [x0 + ch, -hw - ch], [x0, -hw], [x0, hw], [x0 + ch, hw + ch], [x0 + ch, hw + ch + 1.5], [8, hw + ch + 1.5]];
+    const prism = (pts, y, h, mat) => add(new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z))), { depth: h, bevelEnabled: false }).rotateX(-Math.PI / 2), mat, 0, y, zc);
+    const grow = d => out.map(([x, z]) => { const l = Math.hypot(x - xc, z); return [x + (x - xc) / l * d * (x > 7 ? 0.2 : 1), z + z / l * d]; });
+    prism(out, 0, H, facP); prism(grow(0.35), H - 0.4, 0.4, stoneMat); prism(grow(0.9), H, 0.45, copperMat); prism(grow(0.45), H + 0.45, 0.95, copperMat);
+    const F = wallAt(x0 - 0.02, zc, -1, 0), k = Math.SQRT1_2, faces = [[F, 2 * hw, true], [wallAt(x0 + ch / 2 - 0.02, zc + hw + ch / 2, -k, k), ch * 1.414, false], [wallAt(x0 + ch / 2 - 0.02, zc - hw - ch / 2, -k, -k), ch * 1.414, false]];
+    for (const [M, w, front] of faces) {
+      for (const y of [6.7, 11.6]) { for (const u of [-1.75, 0, 1.75]) sashWin(M, u, y, 1.1, y < 9 ? 2.7 : 3.1, 1); onBox(M, 5.6, 0.22, 0.6, stoneMat, 0, y - 0.32, 0.25); for (let u = -2.6; u <= 2.61; u += 0.26) onBox(M, 0.03, 0.7, 0.03, ironMat, u, y + 0.15, 0.52); onBox(M, 5.3, 0.05, 0.05, ironMat, 0, y + 0.5, 0.52); }
+      if (front) for (const u of [-5.0, 5.0]) { sashWin(M, u, 6.7, 1.25, 2.6, 2); sashWin(M, u, 11.8, 1.25, 2.4, 2); }
+      const e = w / 2 - 0.75; for (let y = 0.95; y < H - 0.6; y += 0.86) for (const q of front ? [-e, e, -3.6, 3.6] : [-e, e]) onBox(M, Math.abs(q) < 3.7 ? 0.7 : 1.3, 0.24, 0.12, stoneMat, q, y, 0.02);
+      for (const u of front ? [-4.4, 0, 4.4] : [0]) { onBox(M, 3.5, 3.9, 0.1, winGlass, u, 2.0, 0.06); for (const q of [-1.75, -0.6, 0.6, 1.75]) onBox(M, 0.14, 3.9, 0.2, ironMat, u + q, 2.0, 0.1); onBox(M, 4.0, 0.3, 0.3, stoneMat, u, 4.1, 0.1); }
     }
-    // the dome, copper ribs, a ring of round dormers, lantern and spire
-    const DB = D0 + DH + 0.6;
+    // hood, tympanum, clock
+    {
+      const X = x0 - 0.5, yc = H + 0.6, half = (r, t, mat, x, d = 1) => add(new THREE.TorusGeometry(r, t, 6, 30, Math.PI).rotateY(Math.PI / 2).scale(d, 1, 1), mat, x, yc, zc);
+      add(new THREE.CylinderGeometry(4.0, 4.0, 1.6, 30, 1, false, 0, Math.PI).rotateZ(Math.PI / 2), facP, X + 0.75, yc, zc); box(0.5, 2.2, 8.0, facP, X + 0.2, yc - 1.1, zc);
+      half(4.25, 0.5, copperMat, X - 0.25, 1.4); half(4.75, 0.28, copperMat, X - 0.75, 1); half(2.6, 0.2, stoneMat, X - 0.02, 0.4);
+      const bar = new THREE.CylinderGeometry(4.55, 4.55, 9, 30, 1, true, 0, Math.PI).rotateZ(Math.PI / 2); add(bar, copperMat, X + 4.2, yc, zc);
+      for (let i = 0; i < 11; i++) { const a = Math.PI * (i + 0.5) / 11, v = add(new THREE.BoxGeometry(0.12, 0.8, 0.34), stoneMat, X - 0.08, yc + Math.sin(a) * 3.3, zc + Math.cos(a) * 3.3, false); v.rotation.x = Math.PI / 2 - a; }
+      const M = wallAt(X - 0.1, zc, -1, 0).multiply(new THREE.Matrix4().makeTranslation(0, yc + 0.75, 0));
+      on(M, new THREE.TorusGeometry(1.08, 0.17, 8, 28), stoneMat); on(M, new THREE.CircleGeometry(1.05, 28).translate(0, 0, 0.03), sashMat); for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; on(M, new THREE.BoxGeometry(0.07, i % 3 ? 0.14 : 0.26, 0.02).translate(0, 0.86, 0.06).rotateZ(-a), ironMat); } on(M, new THREE.BoxGeometry(0.1, 0.62, 0.02).translate(0, 0.28, 0.07).rotateZ(0.85), ironMat); on(M, new THREE.BoxGeometry(0.07, 0.86, 0.02).translate(0, 0.38, 0.08).rotateZ(-0.9), ironMat);
+      for (const q of [-1, 1]) box(1.6, 1.0, 1.3, copperMat, X + 0.4, H + 1.2, zc + q * 4.7);
+    }
+    // round stone turrets on the corners
+    for (const [tx, tz] of [[x0, -hw], [x0, hw], [x0 + ch, hw + ch], [x0 + ch, -hw - ch]]) {
+      add(new THREE.LatheGeometry([[0.05, 7.4], [0.7, 8.1], [1.15, 8.9], [1.15, 9.2], [1.0, 9.3], [1.0, 17.0], [1.2, 17.2], [1.2, 17.6]].map(([r, y]) => new THREE.Vector2(r, y)), 16), stoneMat, tx, 0, zc + tz);
+      add(new THREE.LatheGeometry([[1.4, 17.6], [1.4, 18.0], [1.15, 18.1], [1.15, 18.9], [1.35, 19.0], [1.2, 19.6], [0.75, 20.2], [0.2, 20.5], [0.1, 22.2], [0, 22.4]].map(([r, y]) => new THREE.Vector2(r, y)), 16), copperMat, tx, 0, zc + tz);
+    }
+    // the glazed canopy over the entrances on forked columns
+    { const cp = [[x0 + ch - 1, -hw - ch - 4], [x0 - 5.6, -hw - 1.6], [x0 - 5.6, hw + 1.6], [x0 + ch - 1, hw + ch + 4], [x0 + ch, hw + ch], [x0, hw], [x0, -hw], [x0 + ch, -hw - ch]]; prism(cp, 5.05, 0.35, canopyMat);
+      for (const z of [-9, -3, 3, 9]) { const cx = Math.abs(z) > 8 ? x0 - 1.6 : x0 - 3.6; add(new THREE.CylinderGeometry(0.13, 0.17, 3.2, 8), sashMat, cx, 1.6, zc + z); for (const q of [-1, 1]) add(new THREE.CylinderGeometry(0.1, 0.12, 2.3, 6).rotateX(q * 0.55), sashMat, cx, 4.1, zc + z + q * 0.55); } }
+    // base roof, drum with small square lights, dome
+    const D0 = H + 2.6, DH = 3.6, DR = 10.2, apo = DR * Math.cos(Math.PI / 8);
+    add(new THREE.CylinderGeometry(DR + 0.6, 14.6, 2.4, 8).rotateY(Math.PI / 8).scale(0.9, 1, 1), slateMat, xc, H + 1.6, zc);
+    add(new THREE.CylinderGeometry(DR, DR, DH, 8).rotateY(Math.PI / 8), copperMat, xc, D0 + DH / 2, zc); add(new THREE.CylinderGeometry(DR + 0.7, DR + 0.4, 0.6, 8).rotateY(Math.PI / 8), copperMat, xc, D0 + DH, zc);
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * Math.PI * 2, nx = Math.sin(a), nz = Math.cos(a), M = wallAt(xc + nx * (apo + 0.02), zc + nz * (apo + 0.02), nx, nz);
+      for (const u of [-1.5, 0, 1.5]) { onBox(M, 0.75, 1.15, 0.05, paneMat, u, D0 + 2.0, 0.03); for (const q of [-0.42, 0, 0.42]) onBox(M, 0.09, 1.25, 0.12, sashMat, u + q, D0 + 2.0, 0.05); for (const q of [-0.6, 0.6]) onBox(M, 0.95, 0.1, 0.12, sashMat, u, D0 + 2.0 + q, 0.05); }
+      const L = wallAt(xc + nx * 9.8, zc + nz * 9.8, nx, nz), y = D0 + DH + 2.0; onBox(L, 1.9, 1.9, 1.8, copperMat, 0, y, -0.9, true);
+      const L2 = L.clone().multiply(new THREE.Matrix4().makeTranslation(0, y + 0.25, 0.05)); on(L2, new THREE.TorusGeometry(0.98, 0.26, 8, 20), copperMat, true); on(L2, new THREE.CircleGeometry(0.9, 20).translate(0, 0, 0.04), paneMat); on(L2, new THREE.BoxGeometry(0.06, 1.8, 0.04).translate(0, 0, 0.07), copperMat); on(L2, new THREE.BoxGeometry(1.8, 0.06, 0.04).translate(0, 0, 0.07), copperMat); on(L2, new THREE.ConeGeometry(0.22, 0.6, 6).translate(0, 1.5, 0), copperMat);
+    }
+    const DB = D0 + DH + 0.3;
     add(domeGeo, slateMat, xc, DB, zc);
     add(ribGeo, copperMat, xc, DB, zc, false);
-    for (let i = 0; i < 12; i++) {
-      const a = i / 12 * Math.PI * 2, r = 10.62, y = 2.1;
-      const n = new THREE.Vector3(Math.sin(a) * 0.93, 0.37, Math.cos(a) * 0.93).normalize();
-      roundWindow(xc + Math.sin(a) * r, DB + y, zc + Math.cos(a) * r, n, 0.9);
-    }
-    add(new THREE.CylinderGeometry(2.1, 2.2, 0.5, 12), copperMat, xc, DB + 9.4, zc);
-    add(new THREE.CylinderGeometry(1.25, 1.35, 1.7, 8), copperMat, xc, DB + 10.5, zc);
-    add(new THREE.SphereGeometry(1.45, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), copperMat, xc, DB + 11.35, zc);
-    add(new THREE.ConeGeometry(0.16, 6.2, 6), copperMat, xc, DB + 15.3, zc);
-    add(new THREE.SphereGeometry(0.28, 8, 6), copperMat, xc, DB + 13.2, zc);
+    add(new THREE.LatheGeometry([[1.9, 0], [1.9, 0.4], [1.2, 0.6], [1.0, 1.8], [1.3, 2.0], [0.9, 2.5], [0.45, 2.9], [0.32, 3.6], [0.5, 3.9], [0.2, 4.3], [0.13, 11], [0, 11.6]].map(([r, y]) => new THREE.Vector2(r, y)), 12), copperMat, xc, DB + 7.0, zc);
   }
   // hundreds of parts → one mesh per material
   const stat = [];
