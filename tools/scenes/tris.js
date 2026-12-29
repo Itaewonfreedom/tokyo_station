@@ -1,0 +1,7 @@
+// triangles actually submitted, by material, in fixed views (main pass and shadow pass apart)
+const img={},log={};S.setTod(0);S.run(26,15);S.rig.manual=true;const R=S.renderer,rb=R.renderBufferDirect.bind(R);
+const V={air:[-138,61,50,-60,12,-10,34],bird:[-26,78,209,0,12,0,34],yard:[-20,14,-150,10,9,-40,50],plat:[3,11.8,-60,14,11,40,52],street:[150.5,2.2,128,122,6,20,52]};
+for(const n in V){const a=V[n],g=()=>{S.camera.position.set(a[0],a[1],a[2]);S.camera.fov=a[6];S.camera.updateProjectionMatrix();S.controls.target.set(a[3],a[4],a[5]);S.camera.lookAt(a[3],a[4],a[5]);S.camera.updateMatrixWorld();};
+for(let i=0;i<3;i++){g();S.run(.3,20);}g();const by={},sh={};let tot=0,ts=0,dc=0;R.renderBufferDirect=(cam,sc,ge,m,o,gr)=>{const c=gr?gr.count:(ge.index?ge.index.count:ge.attributes.position.count),t=c/3*(o.isInstancedMesh?o.count:1);const k=(m.isMeshDepthMaterial?'S ':'')+(m.isMeshDepthMaterial?(o.material.customProgramCacheKey?[].concat(o.material)[0].customProgramCacheKey().slice(0,14):'arr'):m.customProgramCacheKey().slice(0,14))+' '+(m.color?[].concat(o.material)[0].color.getHexString():'');if(m.isMeshDepthMaterial){sh[k]=(sh[k]||0)+t;ts+=t;}else{by[k]=(by[k]||0)+t;tot+=t;}dc++;return rb(cam,sc,ge,m,o,gr);};
+S.updateSunShadow();S.present(0);R.renderBufferDirect=rb;const top=(o,q)=>Object.entries(o).sort((x,y)=>y[1]-x[1]).slice(0,q).map(([k,v])=>k+' '+(v/1000|0)+'k').join(' | ');log[n]=[(tot/1000|0)+'k','shadow '+(ts/1000|0)+'k','draws '+dc,top(by,9),top(sh,6)];}
+return{log};

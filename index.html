@@ -1138,7 +1138,7 @@ let farList = null, farTick = 0; const farAt = new THREE.Vector3(1e6, 0, 0);
 function cullFar() {
   if (!farList) { farList = []; const skip = new Set(trains.map(t => t.group)); const walk = o => { if (skip.has(o) || o === skyGroup) return; if (o.isMesh && o.frustumCulled && o.geometry.attributes.position && o.geometry.attributes.position.count > 60) { if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); } else if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const s = (o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere).clone().applyMatrix4(o.matrixWorld); if (s.radius > 0 && s.radius < 700) farList.push([o, s]); } o.children.forEach(walk); }; walk(scene); }
   if (farTick-- > 0 && farAt.distanceToSquared(camera.position) < 144) return; farTick = 14; farAt.copy(camera.position); const far = scene.fog.far + 15;      // (at once after a cut)
-  for (const [im, near, low] of lodList) { const s = im.boundingSphere, d = camera.position.distanceTo(s.center) - s.radius; im.layers.mask = d < far ? 1 : 0; im.geometry = d < 24 ? near : low; }
+  for (const [im, near, low, far2 = low] of lodList) { const s = im.boundingSphere, d = camera.position.distanceTo(s.center) - s.radius; im.layers.mask = d < far ? 1 : 0; im.geometry = d < 24 ? near : d < 110 ? low : far2; }
   for (const [o, s] of farList) o.layers.mask = camera.position.distanceTo(s.center) - s.radius < far ? 1 : 0;
 }
 function updateCut(dt) {
@@ -2157,7 +2157,7 @@ leafMat.onBeforeCompile = sh => { patchStation(sh);          // both faces of a 
 	if (vMapUv.x > .06 || vMapUv.y < .94) { vec3 cn = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); diffuseColor.a *= smoothstep(.14, .30, abs(dot(cn, normalize(vViewPosition)))); }      // a card seen edge-on is a streak, not leaves
 	diffuseColor.rgb *= 1. - .40 * uDark;`); };
 leafMat.customProgramCacheKey = () => 'leaf';
-function treeGeo({ rx, ry, cy, n, size, flat = 0, seed = 7, trunk = 0.16 }) {
+function treeGeo({ rx, ry, cy, n, size, flat = 0, seed = 7, trunk = 0.16, plain = false }) {
   let s = seed; const r = () => (s = s * 16807 % 2147483647) / 2147483647, P = [], N = [], U = [], C = [], I = [], v = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler();
   for (let i = 0; i < n; i++) {
     // points spread over the crown, a few deeper in, thinner toward the bottom
@@ -2170,17 +2170,17 @@ function treeGeo({ rx, ry, cy, n, size, flat = 0, seed = 7, trunk = 0.16 }) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I);
   // trunk with three limbs reaching into the crown (bark patch of the leaf sheet)
   const T = [new THREE.CylinderGeometry(trunk * 0.7, trunk * 1.15, cy - ry * 0.35, 6, 1, true).translate(0, (cy - ry * 0.35) / 2, 0)];
-  for (let k = 0; k < 3; k++) { const a = k * 2.1 + 0.4, L = ry * 1.1; T.push(new THREE.CylinderGeometry(trunk * 0.22, trunk * 0.5, L, 4, 1, true).translate(0, L / 2, 0).rotateZ(0.5 + 0.12 * k).rotateY(a).translate(0, cy - ry * 0.55, 0)); }
+  if (!plain) for (let k = 0; k < 3; k++) { const a = k * 2.1 + 0.4, L = ry * 1.1; T.push(new THREE.CylinderGeometry(trunk * 0.22, trunk * 0.5, L, 4, 1, true).translate(0, L / 2, 0).rotateZ(0.5 + 0.12 * k).rotateY(a).translate(0, cy - ry * 0.55, 0)); }
   const t = BufferGeometryUtils.mergeGeometries(T), nt = t.attributes.position.count; t.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(nt * 2).map((v, i) => (i % 2 ? 0.975 : 0.025)), 2)); t.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nt * 3).map((v, i) => [1.05, 0.72, 0.85][i % 3]), 3));
   return BufferGeometryUtils.mergeGeometries([g, t]);
 }
 function plantTrees(kind, list, parent, hue, rnd = Math.random) {       // list: [x, y, z, scale]
-  const geo = treeGeo({ ...kind, n: Math.round(kind.n * 2.4), size: kind.size * 0.64 }), low = treeGeo(kind), m = new THREE.Matrix4(), S = new THREE.Vector3(), c = new THREE.Color(), blocks = new Map();
+  const geo = treeGeo({ ...kind, n: Math.round(kind.n * 2.4), size: kind.size * 0.64 }), low = treeGeo(kind), far = treeGeo({ ...kind, n: Math.round(kind.n * 0.46), size: kind.size * 1.36, plain: true }), m = new THREE.Matrix4(), S = new THREE.Vector3(), c = new THREE.Color(), blocks = new Map();
   for (const q of list) { const k = list.length > 60 ? Math.floor(q[0] / 240) + ',' + Math.floor(q[2] / 240) : ''; (blocks.get(k) || blocks.set(k, []).get(k)).push(q); }
   for (const L of blocks.values()) {
     const im = new THREE.InstancedMesh(geo, leafMat, L.length);
     L.forEach(([x, y, z, k], i) => { m.makeRotationY(rnd() * 6.283).scale(S.set(k * (0.88 + rnd() * 0.24), k * (0.88 + rnd() * 0.26), k * (0.88 + rnd() * 0.24))).setPosition(x, y, z); im.setMatrixAt(i, m); im.setColorAt(i, c.setHSL(hue + (rnd() - 0.5) * 0.045, 0.22 + rnd() * 0.12, 0.40 + rnd() * 0.12)); });
-    im.computeBoundingSphere(); im.castShadow = im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; parent.add(im); lodList.push([im, geo, low]);
+    im.computeBoundingSphere(); im.castShadow = im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; parent.add(im); lodList.push([im, geo, low, far]);
   }
 }
 // a clipped hedge: a dark core under sprays of leaves lying on its faces
@@ -2221,7 +2221,9 @@ const VEH = {
 };
 const VEH_K = { car: 0, taxi: 1, van: 2, bus: 3 };
 const vehGeoCache = {};
-function vehicleGeo(kind, lo = false) {                      // parts: 0 hull 1 black 2 tyre 3 rim 4 roof lamp 5 white box
+// send only the first n entries of an instance attribute to the GPU
+const flush = (a, n) => { a.clearUpdateRanges && a.clearUpdateRanges(); a.addUpdateRange && a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; };
+function vehicleGeo(kind, lo = 0) {                      // parts: 0 hull 1 black 2 tyre 3 rim 4 roof lamp 5 white box
   const ck = kind + lo; if (vehGeoCache[ck]) return vehGeoCache[ck];
   const V = VEH[kind], P = [], A = [], I = [], hw = V.W / 2, bus = kind === 'bus', S = V.s, N = 7;
   // section → half outline, bottom to top
@@ -2231,14 +2233,15 @@ function vehicleGeo(kind, lo = false) {                      // parts: 0 hull 1 
   // a monotone cubic through the sections: rounded where they turn, flat where they run level
   const slope = (d0, d1) => d0 * d1 <= 0 ? 0 : 2 * d0 * d1 / (d0 + d1), cat = (a, b, c, d, t) => a.map((_, i) => { const e = c[0] - b[0]; if (i === 0) return b[0] + e * t; const k0 = (b[i] - a[i]) / (b[0] - a[0]), k1 = (c[i] - b[i]) / e, k2 = (d[i] - c[i]) / (d[0] - c[0]), m1 = slope(k0, k1) * e, m2 = slope(k1, k2) * e, t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * b[i] + (t3 - 2 * t2 + t) * m1 + (3 * t2 - 2 * t3) * c[i] + (t3 - t2) * m2; });
   const secs = [], sub = lo ? 1 : bus ? 2 : 4; for (let i = 0; i < S.length - 1; i++) { const a = S[Math.max(0, i - 1)], b = S[i], c = S[i + 1], d = S[Math.min(S.length - 1, i + 2)]; for (let k = 0; k < sub; k++) secs.push(cat(i ? a : b.map((v, j) => j ? v : v - .1), b, c, i < S.length - 2 ? d : c.map((v, j) => j ? v : v + .1), k / sub)); } secs.push(S[S.length - 1]); void N;
-  const n0 = outline(S[0]).length, n = n0 * 2 - 2;
-  for (const q of secs) { const o = outline(q), ring = [...o, ...o.slice(1, -1).reverse().map(([x, y]) => [-x, y])]; for (const [x, y] of ring) { P.push(x, y, q[0]); A.push(0); } }
+  const thin = q => { const o = outline(q); return lo < 2 ? o : o.filter((_, i) => i === 0 || i === o.length - 1 || (bus ? i & 1 : i === 2 || i === 4 || i === 6 || i === 8)); };      // far off a handful of corners will do
+  const n0 = thin(S[0]).length, n = n0 * 2 - 2;
+  for (const q of secs) { const o = thin(q), ring = [...o, ...o.slice(1, -1).reverse().map(([x, y]) => [-x, y])]; for (const [x, y] of ring) { P.push(x, y, q[0]); A.push(0); } }
   for (let i = 0; i < secs.length - 1; i++) for (let k = 0; k < n; k++) { const a = i * n + k, b = i * n + (k + 1) % n, c = a + n, d = b + n; I.push(a, b, c, b, d, c); }
   for (const e of [0, secs.length - 1]) { const o = P.length / 3; for (let k = 0; k < n; k++) { P.push(P[(e * n + k) * 3], P[(e * n + k) * 3 + 1], P[(e * n + k) * 3 + 2]); A.push(0); } for (let k = 1; k < n - 1; k++) if (e) I.push(o, o + k, o + k + 1); else I.push(o, o + k + 1, o + k); }
   const geo = (G, part) => { const b = P.length / 3; for (let i = 0; i < G.attributes.position.count; i++) { P.push(G.attributes.position.getX(i), G.attributes.position.getY(i), G.attributes.position.getZ(i)); A.push(part); } for (const i of G.index.array) I.push(b + i); };
   const box = (x, y, z, w, h, d, part) => geo(new THREE.BoxGeometry(w, h, d).translate(x, y, z), part), cyl = (r, w, seg, x, y, z, part) => geo(new THREE.CylinderGeometry(r, r, w, seg).rotateZ(Math.PI / 2).translate(x, y, z), part);
   const wz = V.wb / 2, off = bus ? -0.35 : kind === 'van' ? -0.02 : 0.03;
-  for (const s of [-1, 1]) for (const z of [wz + off, -wz + off]) { cyl(V.r, 0.21, lo ? 9 : 20, s * (hw - 0.10), V.r, z, 2); if (!lo) cyl(V.r * 0.66, 0.02, 16, s * (hw + 0.004), V.r, z, 3); }
+  for (const s of [-1, 1]) for (const z of [wz + off, -wz + off]) { if (lo > 1) { box(s * (hw - 0.10), V.r, z, 0.2, V.r * 1.8, V.r * 1.7, 2); continue; } cyl(V.r, 0.21, lo ? 9 : 20, s * (hw - 0.10), V.r, z, 2); if (!lo) cyl(V.r * 0.66, 0.02, 16, s * (hw + 0.004), V.r, z, 3); }
   if (!lo) for (const s of [-1, 1]) {
     if (bus) { box(s * (hw + 0.10), 2.12, 5.34, 0.16, 0.34, 0.06, 1); box(s * (hw + 0.05), 2.52, 5.30, 0.035, 0.52, 0.035, 1); }
     else { const y = V.s.find(q => q[0] > 0.9)[4] + 0.08, z = kind === 'van' ? 1.62 : 0.86; geo(new THREE.SphereGeometry(0.1, 8, 6).scale(1.05, 0.72, 0.55).translate(s * (hw + 0.075), y, z), 0); box(s * (hw - 0.01), y - 0.05, z, 0.12, 0.03, 0.05, 1); }
@@ -2826,7 +2829,6 @@ function makePeople(N, parent) {
   const near = mk(personGeos[0], Math.min(N, 72)), mid = mk(personGeos[1], Math.min(N, 260)), far = mk(personGeos[2], N), blob = new THREE.InstancedMesh(personBlobGeo, personBlobMat, N), B = blob.instanceMatrix.array, c = new THREE.Color();
   blob.frustumCulled = false; blob.renderOrder = 1; blob.userData.noFade = blob.userData.noOcclude = true; parent.add(blob);
   let nb = 0, reach = 72900, kn = 0, km = 0, fn = 1, fm = 1; const cp = new THREE.Vector3();
-  const flush = (a, n) => { a.clearUpdateRanges && a.clearUpdateRanges(); a.addUpdateRange && a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; };
   return {
     near: near.im, mid: mid.im, far: far.im,
     begin() { fn = near.n >= near.max ? fn * 0.75 : near.n < near.max * 0.6 ? Math.min(1, fn * 1.08) : fn; fm = mid.n >= mid.max ? fm * 0.8 : mid.n < mid.max * 0.6 ? Math.min(1, fm * 1.08) : fm;      // in a dense crowd the full figures go to whoever stands nearest
@@ -4234,7 +4236,7 @@ const cityFar = new THREE.Group();
     const c = new THREE.Color(), fleet = {};
     for (const k in KINDS) {
       const n = cars.filter(v => v.kind === k).length; if (!n) continue;
-      for (const lo of [false, true]) {
+      for (const lo of [0, 1, 2]) {
         const m = new THREE.InstancedMesh(vehicleGeo(k, lo), vehMat, n); m.setColorAt(0, c); m.castShadow = !lo; m.receiveShadow = true; m.frustumCulled = false; m.userData.noFade = m.userData.noOcclude = true; cityNear.add(m); fleet[k + lo] = m;
       }
     }
@@ -4380,15 +4382,15 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
       for (const v of cars) {
         const dx = v.px - cx, dz = v.pz - cz, d2 = dx * dx + dz * dz + cy * cy;
         if (d2 > 490000 || d2 > 3600 && !sight.sees(dx, v.py - cy, dz, Math.sqrt(dx * dx + dz * dz + (v.py - cy) ** 2), 9) || v.py < 3 && sight.below(v.px, v.pz, 3.4)) continue;
-        const m = fleet[v.kind + (d2 > 3600 * sight.zoom)], o = m.count * 16, M = m.instanceMatrix.array, co = Math.cos(v.yaw), si = Math.sin(v.yaw);
+        const m = fleet[v.kind + (d2 < 3600 * sight.zoom ? 0 : d2 < 22500 * sight.zoom ? 1 : 2)], o = m.count * 16, M = m.instanceMatrix.array, co = Math.cos(v.yaw), si = Math.sin(v.yaw);
         M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 3] = 0; M[o + 4] = 0; M[o + 5] = 1; M[o + 6] = 0; M[o + 7] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 11] = 0; M[o + 12] = v.px; M[o + 13] = v.py - 0.29; M[o + 14] = v.pz; M[o + 15] = 1;
         m.instanceColor.setXYZ(m.count++, ...v.rgb);
         if (d2 < 22500) { const q = nu++ * 16, w = VEH[v.kind].W * 1.32, l = VEH[v.kind].L * 1.12; um[q] = co * w; um[q + 2] = -si * w; um[q + 5] = 1; um[q + 8] = si * l; um[q + 10] = co * l; um[q + 12] = v.px; um[q + 13] = v.py - 0.255; um[q + 14] = v.pz; um[q + 15] = 1; }
         if (nightBlend > 0.02 && d2 < 90000 && v.mode !== 'pool') { for (let i = 0; i < 16; i++) bm[nb * 16 + i] = M[o + i]; nb++; }
       }
-      under.count = nu; under.visible = nu > 0; if (nu) under.instanceMatrix.needsUpdate = true;
-      beams.count = nb; beams.visible = nb > 0; if (nb) beams.instanceMatrix.needsUpdate = true;
-      for (const k in fleet) { const m = fleet[k]; m.visible = m.count > 0; if (m.visible) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; } }
+      under.count = nu; under.visible = nu > 0; if (nu) flush(under.instanceMatrix, nu);
+      beams.count = nb; beams.visible = nb > 0; if (nb) flush(beams.instanceMatrix, nb);
+      for (const k in fleet) { const m = fleet[k]; m.visible = m.count > 0; if (m.visible) { flush(m.instanceMatrix, m.count); flush(m.instanceColor, m.count); } }
       if (sigUpdate) sigUpdate();
     }
     // road markings: dashed centre lines, zebra crossings at junctions
@@ -9401,7 +9403,7 @@ scene.traverse(o => { if (o.isMesh && [].concat(o.material).every(m => m.isMeshS
     if (big && U && U.array instanceof Float32Array && list.every(plain)) g.deleteAttribute('uv');
     packColor(g);
   }
-  for (const [, a, b] of lodList) { packColor(a); packColor(b); }
+  for (const [, ...G] of lodList) G.forEach(packColor);
   scene.traverse(o => { for (const g of [].concat(o.userData.lod || [], o.userData.geos || [])) if (g && g.isBufferGeometry && g.attributes.color) packColor(g); });
 }
 applyQuality(currentQuality, true);
