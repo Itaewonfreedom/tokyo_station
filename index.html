@@ -5841,7 +5841,7 @@ const trainGlowMats = [];
 const CAB_DAY = '.06';
 const GLASS_GLSL = `
 uniform vec4 uWin;           // car length, side arc length, window band lo / hi (arc m from the sill)
-varying float vInst;
+varying float vInst; varying vec3 vAlong;
 float carHash(float i) { return fract(sin(i * 12.9898 + 4.1) * 43758.5453); }
 float cHash(vec2 p) { return fract(sin(dot(p, vec2(41.7, 289.3))) * 24634.63); }
 float cSoft(float d, float w) { return clamp(.5 - d / w, 0., 1.); }
@@ -6013,10 +6013,14 @@ function sideMaterial(key, prof, shink) {
   m.customProgramCacheKey = () => (shink ? 'sideS' : 'sideC');
   m.onBeforeCompile = shader => {
     patchStation(shader); Object.assign(shader.uniforms, { uWin, uA, uC, uMark, uMk });
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vInst;').replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\n\tvInst = float(gl_InstanceID);\n#else\n\tvInst = 0.;\n#endif');
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vInst; varying vec3 vAlong;').replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\n\tvInst = float(gl_InstanceID); vAlong = normalMatrix * (instanceMatrix * vec4(0., 0., 1., 0.)).xyz;\n#else\n\tvInst = 0.; vAlong = normalMatrix * vec3(0., 0., 1.);\n#endif');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + (shink ? '#define CABX uA[1].x\n#define CABW 3.1\n#define CABR uA[1].y\n' : '#define CABX (uWin.x * .5)\n#define CABW 2.72\n#define CABR 0.\n') + GLASS_GLSL + SIDE_GLSL)
       .replace('#include <map_fragment>', (shink ? SIDE_SHINK : SIDE_COMM) + SIDE_MARKS + `
   sc = sc * (1. - flm.a * (1. - .75 * winM)) + flm.rgb * (1. - .75 * winM); diffuseColor.rgb = sc; sR = clamp(sR + flm.a * .3, 0., 1.);` + GLASS_BODY)
+      // no sheet of that size is flat: the welds and frames behind it pull the skin about by a hair, and a glancing reflection shows it
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  { float k = (1. - winM) * (1. - smoothstep(.15, .6, px)) * ${shink ? '.011' : '.008'}, a = sin(M.x * 6.41 + sin(y * 3.1 + vInst) * 1.3) * .55 + sin(M.x * 2.3 + vInst * 1.7) * .45, b = sin(y * 7.3 + M.x * 1.7) * .5 + sin(M.x * 3.9 + y * 2.1 + vInst) * .5;
+    vec3 T = normalize(vAlong); normal = normalize(normal + (T * a + cross(normal, T) * b) * k); }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(sR, 0.05, winM);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(sM, 0.0, winM);')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n\tmaterial.specularColor = mix(material.specularColor, vec3(.10), winM); material.specularF90 = mix(material.specularF90, .5, winM);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = winM * room * (totalEmissiveRadiance * 1.5 + ' + CAB_DAY + ' * (1. - uNight));');
@@ -9072,6 +9076,22 @@ scene.traverse(o => {
   for (const m of ms) if (m.isMeshStandardMaterial && m.roughness >= 0.85 && m.metalness < 0.2) m.envMapIntensity = 0.55;
 });
 scene.traverse(o => { if (o.isMesh && [].concat(o.material).every(m => m.isMeshStandardMaterial)) o.receiveShadow = true; });     // (one shader variant instead of two)
+/* a triangle kilometres long, seen from the edge, loses its depth along the horizon and
+   specks of it show through whatever stands near: cut such ones at the middle of their
+   longest side until none is over 240 m (neighbours share the cuts, so no cracks) */
+{
+  const seen = new Set();
+  scene.traverse(o => {
+    const g = o.geometry; if (!o.isMesh || o.isInstancedMesh || !g || seen.has(g) || !g.attributes.position || g.attributes.position.count > 20000 || skyGroup.children.includes(o)) return; seen.add(g);
+    if (!g.boundingSphere) g.computeBoundingSphere(); if (g.boundingSphere.radius < 240 || g.morphAttributes.position || g.groups.length) return;
+    const names = Object.keys(g.attributes), A = names.map(n => g.attributes[n]); if (A.some(a => !(a.array instanceof Float32Array) || a.isInterleavedBufferAttribute)) return;
+    const V = i => A.map(a => Array.from(a.array.subarray(i * a.itemSize, (i + 1) * a.itemSize))), p = names.indexOf('position'), T = [], out = A.map(() => []), N = g.index ? g.index.count : A[0].count; let cut = false;
+    for (let i = 0; i < N; i += 3) T.push([0, 1, 2].map(k => V(g.index ? g.index.getX(i + k) : i + k)));
+    while (T.length) { const t = T.pop(), l = [0, 1, 2].map(k => { const a = t[k][p], b = t[(k + 1) % 3][p]; return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); }), k = l.indexOf(Math.max(...l));
+      if (l[k] > 240) { cut = true; const a = t[k], b = t[(k + 1) % 3], c = t[(k + 2) % 3], m = a.map((x, j) => x.map((v, q) => (v + b[j][q]) / 2)); T.push([a, m, c], [m, b, c]); } else for (const v of t) v.forEach((x, j) => out[j].push(...x)); }
+    if (cut) { g.setIndex(null); names.forEach((n, j) => g.setAttribute(n, new THREE.Float32BufferAttribute(out[j], A[j].itemSize))); }
+  });
+}
 /* what stands still is packed before it goes to the GPU: normals in 4 bytes instead of
    12, colours in 8, and no texture coordinates on plain materials.
    Glossy skins (train bodies, noses, glass) keep full normals. */
