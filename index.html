@@ -3070,6 +3070,7 @@ markOccluder(station);
 const FAM_W = [1.5, 3.2, 1.6, 1.6, 2.7, 1.8, 3.3, 4.6, 3];       // window module by family, metres
 const FAM = { curtain: 0, stone: 1, ribbon: 2, fins: 3, tile: 4, frame: 5, podium: 6, kitte: 7, plant: 8 };
 const CITY_GLSL = `
+uniform sampler2D uSign;
 varying vec4 vB; varying vec2 vMod;
 float hsh(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float ctH(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -3144,20 +3145,32 @@ const CITY_MAP = `
       float mull = 1. - smoothstep(.035, .035 + px, abs(fract(u / 1.52 + .02) - .5) * 1.52); mull = max(mull, 1. - smoothstep(.03, .03 + px, abs(ctW.y - 2.6)));
       vec3 stone = mix(vec3(.42, .40, .37), wall, .5) * (.85 + .3 * ctN(ctW.xz * 3. + ctW.y * 5.)), sc = h < .3 ? vec3(.03, .04, .05) : h < .55 ? vec3(.55, .54, .5) : h < .7 ? vec3(.05, .16, .09) : h < .85 ? vec3(.28, .03, .03) : vec3(.05, .08, .2);
       ctGlass = (1. - max(max(pier, sign), max(base, top))) * (1. - mull * .9);
-      // a room 3.4 m deep: shelves on the back wall, a lit ceiling, a dark floor
-      float dp = 3.4, y = ctW.y, t = sl.y > .001 ? min((3.3 - y) / sl.y, dp) : sl.y < -.001 ? min((.1 - y) / sl.y, dp) : dp; vec2 hp = vec2(ctU + sl.x * t, y + sl.y * t), shv = vec2(hp.x * 2.4, hp.y / .46), sc2 = floor(shv); float soft = smoothstep(.25, .9, fwidth(shv.x));
-      float goods = step(.2, ctH(sc2 + h * 31.)) * smoothstep(0., .12, fract(shv.x)) * step(fract(shv.y), .45 + .4 * ctH(sc2 + 5.)) * step(hp.y, 2.1 + .4 * h) * step(.15, h) * (1. - soft);
-      vec3 stock = mix(vec3(.36, .32, .27), .14 + .42 * vec3(ctH(sc2 + 1.), ctH(sc2 + 2.), ctH(sc2 + 3.)), .4), back = mix(vec3(.30, .27, .22), stock, goods * .75);
-      vec3 inside = (t > dp - .01 ? back : sl.y > 0. ? vec3(.34, .33, .30) + .5 * smoothstep(.3, .36, abs(fract(t / 1.1) - .5)) : vec3(.13, .115, .10)) * (.55 + .5 * h) * (1. - .10 * t);
+      // a room 3.4 m deep, by trade: lobby, convenience store, café, clothes, restaurant
+      float dp = 3.4, y = ctW.y, t = sl.y > .001 ? min((3.3 - y) / sl.y, dp) : sl.y < -.001 ? min((.1 - y) / sl.y, dp) : dp; vec2 hp = vec2(ctU + sl.x * t, y + sl.y * t); float fx = max(fwidth(hp.x), 1e-3), soft = smoothstep(.10, .35, fx); vec3 back, ceil = vec3(.34, .33, .30), floorC = vec3(.13, .115, .10), warm = vec3(1., .82, .58); float glowK = 1.;
+      if (h < .3) { back = vec3(.34, .32, .29) * (.85 + .15 * ctBox(hp.x / .9, fx / .9, .012, 1.)); float slat = ctBox(hp.x / .12, fx / .12, 0., .55) * step(2.7, mod(hp.x + h * 9., 7.)); back = mix(back, vec3(.20, .13, .075) * (.6 + .6 * slat), step(2.7, mod(hp.x + h * 9., 7.))); back = mix(back, vec3(.10, .09, .085), step(hp.y, 1.05) * step(mod(hp.x + h * 5., 8.), 2.4)); floorC = vec3(.22, .21, .19); }
+      else if (h < .52) { vec2 g = vec2(hp.x / .11, hp.y / .30), id = floor(g); vec3 pc = .30 + .45 * vec3(ctH(id + 1.), ctH(id + 2.), ctH(id + 3.)); pc = mix(pc, vec3(dot(pc, vec3(.33))), .35); float it = step(.07, fract(g.x)) * step(fract(g.y), .62 + .2 * ctH(id + 5.)); back = mix(vec3(.62, .62, .60), mix(pc, vec3(.44, .43, .41), soft), mix(it, .7, soft) * step(hp.y, 2.15) * step(.12, hp.y)); back = mix(back, vec3(.75, .78, .80), step(4.4, mod(hp.x, 7.)) * ctBox(hp.x / .8, fx / .8, .05, 1.) * step(hp.y, 2.1) * .6); ceil = vec3(.62); floorC = vec3(.40, .39, .37); warm = vec3(1., .97, .92); glowK = 1.25; }
+      else if (h < .68) { back = vec3(.23, .145, .085) * (.7 + .3 * ctBox(hp.y / .14, max(fwidth(hp.y), 1e-3) / .14, .06, 1.)); back = mix(back, vec3(.045, .05, .045), step(1.55, hp.y) * step(hp.y, 2.35) * step(1.2, mod(hp.x + 2., 5.4)) * step(mod(hp.x + 2., 5.4), 3.6)); vec2 lp = vec2(mod(ctU + sl.x * 1.5 + h * 3., 1.7) - .85, y + sl.y * 1.5 - 2.25); back = mix(back, vec3(2.2, 1.7, 1.0), smoothstep(.13, .10, length(lp)) * step(1.5, t)); warm = vec3(1., .74, .46); }
+      else if (h < .84) { float g = mod(hp.x + h * 7., 2.9), r2_ = ctH(vec2(floor(hp.x / .07), 3.)); back = vec3(.42, .41, .40); float rail = step(.35, g) * step(g, 2.4) * step(.85 + .25 * ctH(vec2(floor(hp.x / .07), 9.)), hp.y) * step(hp.y, 1.75); vec3 cl = mix(vec3(.10, .11, .14), vec3(.55, .50, .43), r2_); cl = mix(cl, vec3(.36, .12, .10), step(.93, r2_)); back = mix(back, mix(cl, vec3(.27), soft) , rail); ceil = vec3(.16) + 1.1 * smoothstep(.10, .06, length(vec2(mod(hp.x, 1.3) - .65, mod(t, 1.1) - .55))); floorC = vec3(.30, .26, .21); }
+      else { back = vec3(.11, .075, .05) * (.6 + .7 * ctBox(hp.x / .26, fx / .26, 0., .22)); back = mix(back, vec3(.50, .36, .20), step(1.0, hp.y) * step(hp.y, 1.9) * step(.5, fract(hp.x / 2.2)) * .5); warm = vec3(1., .70, .40); glowK = 1.1; }
+      // somebody inside now and then, and tables or a counter half way in
+      { vec2 mp = vec2(ctU + sl.x * 1.7, y + sl.y * 1.7); float id = floor(mp.x / 1.5), mx = mp.x - (id + .5 + .25 * (ctH(vec2(id, h * 17.)) - .5)) * 1.5, one = step(ctH(vec2(id, h * 41. + face)), h < .3 ? .12 : .34); float px2 = fx * .7 + .008, fig = max(smoothstep(px2, -px2, abs(mx) - .20 + .05 * smoothstep(1.2, 1.5, mp.y)) * step(mp.y, 1.45), smoothstep(px2, -px2, length(vec2(mx, mp.y - 1.60)) - .105)) * one; vec3 fc = mp.y > 1.47 ? vec3(.16, .10, .07) : mix(vec3(.05, .055, .07), vec3(.34, .30, .25), ctH(vec2(id, 7.)));
+        if (t > 1.7) { back = mix(back, fc, fig); float tb = h > .52 && h < .68 || h > .84 ? step(mp.y, .74) * step(.68, mp.y) + step(mp.y, .70) * step(abs(mod(mp.x, 1.5) - .75), .04) : 0.; back = mix(back, vec3(.08, .055, .035), min(tb, 1.)); } }
+      vec3 inside = (t > dp - .01 ? back : sl.y > 0. ? ceil + .4 * smoothstep(.3, .36, abs(fract(t / 1.1) - .5)) * step(h, .52) : floorC) * (.72 + .3 * h) * (1. - .09 * t);
+      // the noren of a restaurant, a poster on some panes
+      if (h > .84) { float nr2 = smoothstep(2.05, 2.08, y) * (1. - smoothstep(2.55, 2.58, y)) * step(1.6, u) * step(u, 3.8) * (1. - ctBox((u - 1.6) / .55, fwidth(u) / .55, 0., .05)); inside = mix(inside, vec3(.05, .07, .16), nr2); }
+      // lettering on the sign, one of twenty-four plain shop words
+      { float k = floor(ctH(vec2(b * 1.3 + 2., 5. + face + seed)) * 23.99); vec2 c5 = vec2(1. - (u - 1.35) / 2.7, (ctW.y - 3.42) / .58), a5 = (vec2(mod(k, 4.), 5. - floor(k / 4.)) + clamp(c5, 0., 1.)) / vec2(4., 6.); vec2 dw = vec2(px / .75 / 2.7 / 4., px / .75 / .58 / 6.); float ink = textureGrad(uSign, a5, vec2(dw.x, 0.), vec2(0., dw.y)).r * step(0., c5.x) * step(c5.x, 1.) * step(0., c5.y) * step(c5.y, 1.); vec3 pen = dot(sc, vec3(.33)) > .3 ? vec3(.06, .07, .09) : vec3(.88, .87, .82); sc = mix(sc, pen, ink); }
       ctCol = mix(mix(stone, sc, sign * (1. - pier)), vec3(.10, .11, .115), ctGlass); ctCol = mix(ctCol, vec3(.05), mull * (1. - max(max(pier, sign), max(base, top))));
       ctMetal = ctGlass * .75; ctRough = mix(.75, .06, ctGlass); ctJit = 0.; float lit = step(.22, h);
-      ctGlow = inside * ctGlass * .42 * (1. - uDark) + lit * (ctGlass * inside * vec3(1., .82, .58) * 2.6 + sign * (1. - pier) * sc * 1.6) * uNight;
+      ctGlow = inside * ctGlass * .42 * (1. - uDark) + lit * (ctGlass * inside * warm * 2.6 * glowK + sign * (1. - pier) * sc * 1.6) * uNight;
     }
   }
+  if (vB.w < .5 && ctNn.y < .5) ctCol *= mix(.62, 1., smoothstep(0., 1.3, ctW.y));
   diffuseColor.rgb = ctCol * (1. - .35 * uDark);`;
 const cityMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 1 });
+const signAtlas = (() => { const W = ['珈琲', '書店', '薬局', '銀行', '洋食屋', '手打そば', '花店', '食堂', '文具', '旅行センター', 'BAKERY', 'CAFE', '寿司', '眼鏡', '紳士服', '和菓子', '酒場', 'ラーメン', '天ぷら', 'STATIONERY', '靴店', 'DELI & BAR', '歯科医院', '証券']; const t = canvasTex(1024, 384, (g, w, h) => { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; W.forEach((s, i) => { const jp = s.charCodeAt(0) > 255; g.font = jp ? 'bold 46px "Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans CJK JP",sans-serif' : 'bold 40px Georgia, serif'; if (jp && s.length < 4 && 'letterSpacing' in g) g.letterSpacing = '12px'; g.fillText(s, (i % 4 + 0.5) * w / 4, ((i / 4 | 0) + 0.5) * h / 6 + 2, w / 4 - 14); if ('letterSpacing' in g) g.letterSpacing = '0px'; }); }); t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return once(t); })();
 cityMat.onBeforeCompile = sh => {
-  patchStation(sh);
+  patchStation(sh); sh.uniforms.uSign = { value: signAtlas };
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aB; attribute vec2 aMod; varying vec4 vB; varying vec2 vMod;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvB = aB; vMod = aMod;');
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + CITY_GLSL)
     .replace('#include <map_fragment>', CITY_MAP)
@@ -3170,10 +3183,19 @@ cityMat.customProgramCacheKey = () => 'city';
    the corridor each): the whole city is a dozen draw calls */
 const cityChunks = new Map();
 let citySeed = 0;
+// a soft dark skirt on the ground along every wall: buildings stand on the pavement instead of hovering over it
+const shadeChunks = new Map();
+function groundShade(P, key) {
+  if (!shadeChunks.has(key)) shadeChunks.set(key, { far: key[0] === 'f', p: [], c: [] }); const C = shadeChunks.get(key), W = 5, n = P.length;
+  const nor = i => { const [ax, az] = P[i], [bx, bz] = P[(i + 1) % n], l = Math.hypot(bx - ax, bz - az) || 1; return [-(bz - az) / l, (bx - ax) / l]; };
+  for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.5) continue; const m = nor(i), k = nor((i + n - 1) % n), l = nor((i + 1) % n), A = [a[0] + (m[0] + k[0]) * W, a[1] + (m[1] + k[1]) * W], B = [b[0] + (m[0] + l[0]) * W, b[1] + (m[1] + l[1]) * W], cl = (q, o) => { const d = Math.hypot(q[0] - o[0], q[1] - o[1]); return d > W * 1.5 ? [o[0] + (q[0] - o[0]) * W * 1.5 / d, o[1] + (q[1] - o[1]) * W * 1.5 / d] : q; }, AA = cl(A, a), BB = cl(B, b);
+    for (const [q, s] of [[a, 1], [b, 1], [BB, 0], [a, 1], [BB, 0], [AA, 0]]) { C.p.push(q[0], 0.205, q[1]); C.c.push(s); } }
+}
 function cityWalls(pts, y0, h, fam, { far = false, seed = (citySeed = (citySeed + 1) % 251), base = y0, cap = true } = {}) {   // pts: ground outline [[x, z], …]
   let S = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; S += a[0] * b[1] - b[0] * a[1]; }
   const P = S > 0 ? pts.slice().reverse() : pts, zc = P.reduce((s, p) => s + p[1], 0) / P.length, key = (far ? 'f' : 'n') + Math.floor(zc / 250);
   if (!cityChunks.has(key)) cityChunks.set(key, { far, p: [], n: [], m: [], b: [] });
+  if (y0 < 0.3 && fam !== FAM.plant) groundShade(P, key);
   const C = cityChunks.get(key), y1 = y0 + h, put = (x, y, z, nx, ny, nz, u, n) => { C.p.push(x, y, z); C.n.push(nx, ny, nz); C.m.push(u, n); C.b.push(fam, seed, y1, base); };
   let u0 = 0;
   for (let i = 0; i < P.length; i++) {
@@ -3196,7 +3218,12 @@ function cityBuild(near, farG) {
     g.setAttribute('aMod', new THREE.Float32BufferAttribute(C.m, 2)); g.setAttribute('aB', new THREE.Float32BufferAttribute(C.b, 4));
     const m = new THREE.Mesh(g, cityMat); m.castShadow = m.receiveShadow = true; m.userData.noFade = true; (C.far ? farG : near).add(m);
   }
-  cityChunks.clear();
+  // dark close to the wall; after dark the shop windows light the pavement in front of them (premultiplied: glow + ground × (1 − shade))
+  const mS = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    uniforms: { uNight: stationU.uNight, uFar: { get value() { return scene.fog.far; } } }, vertexShader: 'attribute float aS; varying float vS, vD; varying vec2 vW; void main() { vS = aS; vec4 q = modelViewMatrix * vec4(position, 1.); vD = -q.z; vW = position.xz; gl_Position = projectionMatrix * q; }',
+    fragmentShader: `varying float vS, vD; varying vec2 vW; uniform float uNight, uFar; void main() { float f = 1. - smoothstep(uFar * .2, uFar, vD), a = .42 * smoothstep(.55, 1., vS), g = vS * vS * uNight * (.6 + .4 * sin(vW.x * .9) * sin(vW.y * .9)); gl_FragColor = vec4(vec3(1., .74, .46) * g * .42 * f, a * f * (1. - .6 * uNight)); }` });
+  for (const C of shadeChunks.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(C.p, 3)); g.setAttribute('aS', new THREE.Float32BufferAttribute(C.c, 1)); const m = new THREE.Mesh(g, mS); m.renderOrder = 1; m.userData.noFade = m.userData.noOcclude = true; (C.far ? farG : near).add(m); }
+  cityChunks.clear(); shadeChunks.clear();
 }
 let traffic = null;            // street vehicles (built with the city)
 const lampHeadMat = new THREE.MeshBasicMaterial({ color: 0x9a9890 });   // street-lamp heads: lit with the city
@@ -4081,6 +4108,23 @@ const cityFar = new THREE.Group();
         }
         if (treeP.length) {
           plantTrees(TREE.ginkgo, treeP.map(([x, z]) => [x, 0.16, z, 0.85 + Math.random() * 0.4]), cityFar, 0.235);
+        }
+        /* kerbside things every Japanese street has: white guard pipes (one textured strip each side) and clipped azaleas
+           in granite-edged beds between the trees */
+        const pipe = [], bed = [], leafy = [], q3 = (list, x, y, z, w, h, d, yaw) => list.push(new THREE.BoxGeometry(w, h, d).rotateY(yaw).translate(x, y + h / 2, z));
+        for (const e of live) {
+          if (e.w < 12 || e.ts || e.paved) continue; const yaw = Math.atan2(e.dx, e.dz);
+          const ok = (d, off) => { const x = e.a.x + e.dx * d + e.dz * off, z = e.a.z + e.dz * d - e.dx * off, ce = corridorEdges(z); return x > ce.left - 2 && x < ce.right + 2 || avoid.some(([a, b, c, f]) => x > a - 1 && x < b + 1 && z > c - 1 && z < f + 1) || (z < -250 && riverDist(x, z) < RIVER_HW + 5) ? null : [x, z]; };
+          for (const sd of [-1, 1]) {
+            for (let d = 14; d + 6 < e.len - 11; d += 6) { const m = ok(d + 3, (e.w / 2 - 1.74) * sd); if (!m || (d / 6 | 0) % 7 === 3) continue; const g = new THREE.PlaneGeometry(6, 0.86); g.attributes.uv.array.forEach((v, i, A) => { if (i % 2 === 0) A[i] = v * 3; }); pipe.push(g.rotateY(yaw + Math.PI / 2).translate(m[0], 0.59, m[1])); }
+            if (Math.abs(e.a.z + e.b.z) < 1300) for (let d = 21; d + 5 < e.len - 12; d += 18) { const m = ok(d, (e.w / 2 + 1.8) * sd); if (!m) continue; q3(bed, m[0], 0.1, m[1], 1.3, 0.28, 8.2, yaw); q3(leafy, m[0], 0.38, m[1], 1.05, 0.42, 7.9, yaw); }
+          }
+        }
+        if (pipe.length) {
+          const tex = canvasTex(256, 110, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = 'rgba(232,232,228,0)'; g.fillRect(0, 0, w, h); const bar = (y, k) => { const q = g.createLinearGradient(0, y, 0, y + k); q.addColorStop(0, '#f4f4f0'); q.addColorStop(0.45, '#dddcd6'); q.addColorStop(1, '#8f8f8a'); g.fillStyle = q; g.fillRect(0, y, w, k); }; bar(8, 9); bar(44, 8); const q = g.createLinearGradient(118, 0, 134, 0); q.addColorStop(0, '#a5a5a0'); q.addColorStop(0.4, '#f6f6f2'); q.addColorStop(1, '#8b8b86'); g.fillStyle = q; g.fillRect(118, 3, 15, h - 3); });
+          const mP = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(pipe), new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.5 })), mB = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(bed), new THREE.MeshStandardMaterial({ color: 0xa9a59b, roughness: 0.85 })), mL = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(leafy), worldMat(grassTex, 1.1, { color: 0x7f9460, roughness: 1 }));
+          for (const m of [mP, mB, mL]) { m.castShadow = m !== mB; m.receiveShadow = true; m.userData.noFade = m.userData.noOcclude = true; }
+          mergeStatic([mP, mB, mL].map(m => { cityFar.add(m); return m; }), cityFar);
         }
       }
       // streets laid over block paving (round KITTE's corner): their own asphalt, kerb to kerb
