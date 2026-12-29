@@ -4859,8 +4859,9 @@ const haloTex = (() => {
   g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 })();
-const haloMat = color => new THREE.MeshBasicMaterial({ map: haloTex, color, transparent: true, fog: false,
-  blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.12, side: THREE.DoubleSide });
+const haloMat = color => Object.assign(new THREE.MeshBasicMaterial({ map: haloTex, color, transparent: true, fog: false,
+  blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.12, side: THREE.DoubleSide }), { onBeforeCompile: sh => {       // tested for depth as if 0.7 m nearer the eye, so the body it glows on doesn't cut it
+  sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n\t{ vec4 q = projectionMatrix * vec4(mvPosition.xyz * (1. - .7 / max(length(mvPosition.xyz), 1.4)), 1.); gl_Position.z = q.z / q.w * gl_Position.w; }'); }, customProgramCacheKey: () => 'halo' });
 const haloMatHead = haloMat(0xfff1c8), haloMatTail = haloMat(0xff3322);
 const haloMats = [haloMatHead, haloMatTail];
 
@@ -5413,8 +5414,8 @@ const smst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))
 const SHINK_WIN = { first: 2.9, pitch: 1.0, ww: 0.46, y0: 2.62, y1: 3.10, r: 0.1, door: 0.85, skirtY: 1.38 };
 const SHINK_LIV = {
   e5: {
-    low: '#eef0f1', top: '#06747f', split: 2.40, lines: [[2.27, 2.40, '#ef4f9e']], skirt: '#c3c7c8', roof: '#0a7880', roofEdge: null, led: 'はやぶさ　新青森', mark: 'falcon', gasket: '#0d5f63',
-    nose(p, set, cov) { const yb = mixn(1.60, 2.40, smst(4.2, 9.6, p.s)), th = 0.13 * smst(6.6, 10.5, p.s); set('#06747f', cov(yb, 9)); if (th > 0.004) set('#ef4f9e', cov(yb - th, yb)); },
+    low: '#eef0f1', top: '#077a86', split: 2.40, lines: [[2.27, 2.40, '#ef4f9e']], skirt: '#c3c7c8', roof: '#0a7880', roofEdge: null, led: 'はやぶさ　新青森', mark: 'falcon', gasket: '#0d5f63',
+    nose(p, set, cov) { const yb = mixn(1.60, 2.40, smst(4.2, 9.6, p.s)), th = 0.13 * smst(6.6, 10.5, p.s); set('#077a86', cov(yb, 9)); if (th > 0.004) set('#ef4f9e', cov(yb - th, yb)); },
   },
   e6: {
     low: '#e6e9eb', top: '#b9122e', split: 3.66, lines: [[2.30, 2.40, '#7c848b'], [3.50, 3.66, '#8f969c']], skirt: '#bfc3c4', roof: '#ae162e', led: 'こまち　秋田', mark: 'komachi', gasket: '#8a9298', w: { first: 2.75, pitch: 0.98, ww: 0.42, y0: 2.52, y1: 3.12 },
@@ -5540,11 +5541,11 @@ function endCap(ring, z, face, col) {
 }
 /* Nose skin: every texel is taken back to its point on the loft and
    painted there, so lines follow the real surface. Second map (half
-   size): R = lamp (0.5 tail, 1 head), G = roughness, B = metal. */
+   size): R = lamp (a tail lamp is told by its red glass), G = roughness, B = metal. */
 const inPoly = (pts, u, v) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [a, b] = pts[i], [p, q] = pts[j]; if ((b > v) !== (q > v) && u < (p - a) * (v - b) / (q - b) + a) c = !c; } return c; };
 // signed distance to a convex outline (positive inside) and the soft edge made from one
 const polyD = (pts, u, v) => { let d = 9; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [a, b] = pts[j], [p, q] = pts[i], ex = p - a, ey = q - b, l = Math.hypot(ex, ey), t = Math.min(1, Math.max(0, ((u - a) * ex + (v - b) * ey) / (l * l))); d = Math.min(d, Math.hypot(u - a - ex * t, v - b - ey * t)); } return inPoly(pts, u, v) ? d : -d; };
-const soft = d => Math.min(1, Math.max(0, d / 0.015 + 0.5));
+const soft = d => Math.min(1, Math.max(0, d / 0.02 + 0.5)), soft2 = d => Math.min(1, Math.max(0, d / 0.05 + 0.5));      // (the second map has half the texels: its edges are twice as wide)
 const leadSkinCache = {};
 /* The fronts are painted texel by texel, a few tenths of a second each. That
    runs in slices while the shaders compile, not in one long freeze: the
@@ -5605,13 +5606,14 @@ function* paintLead(type, map, data) {
         const uy = 2 * (y - gy0) / (gy1 - gy0) - 1;
         const u = Math.max(-1.6, Math.min(1.6, uy)), U = Math.max(Math.abs(u), s > G.s ? (s - G.s) / G.a : 0), wid = G.b * (1 + G.flare * u), e = U ** G.n + (ax / wid) ** G.n;
         const er = e ** (1 / G.n), kr = soft((G.rim ** (1 / G.n) - er) * G.b), kg = soft((1 - er) * G.b); if (kr > 0) { set(FRAME, kr); if (kr > 0.5) { rough = 0.3; metal = 0; } }
+        { const g2 = soft2((1 - er) * G.b); if (g2 > 0) rough = mixn(rough, 0.05, g2); }
         if (kg > 0) {
-          const sky = 0.5 - u * 0.5; set([GLASS[0] + 12 * sky, GLASS[1] + 18 * sky, GLASS[2] + 22 * sky], kg); rough = 0.05;
+          const sky = 0.5 - u * 0.5; set([GLASS[0] + 12 * sky, GLASS[1] + 18 * sky, GLASS[2] + 22 * sky], kg);
           if (u < -0.55) set([24, 28, 30], 0.6);                                    // the desk behind the lower edge
-          for (const px of G.pillars) if (Math.abs(ax - px * (1 + G.flare * u) + 0.05 * u) < 0.026) { set(FRAME); rough = 0.35; }
+          for (const px of G.pillars) { const d = 0.028 - Math.abs(ax - px * (1 + G.flare * u) + 0.05 * u), k = soft(d); if (k > 0) set(FRAME, k * kg); const k2 = soft2(d); if (k2 > 0) rough = mixn(rough, 0.3, k2); }
           if (Math.abs(ax * 0.9 + (u + 0.78) * 0.45 - 0.42) < 0.008 && u < -0.15 && u > -0.82) set([44, 48, 50]);   // wipers
         }
-        for (const [ls, lx, ra, rs, code] of S.lamps) { const r2 = Math.hypot((ax - lx) / ra, (s - ls) / rs), m = Math.min(ra, rs), k1 = soft((1.25 - r2) * m), k0 = soft((1 - r2) * m); if (k1 > 0) { set([70, 76, 80], k1); if (k1 > 0.5) { rough = 0.2; metal = 0.7; } } if (k0 > 0) { set(code < 1 ? [120, 24, 20] : LENS, k0); if (k0 > 0.5) { rough = 0.08; metal = 0; lamp = code; } } }
+        for (const [ls, lx, ra, rs, code] of S.lamps) { const r2 = Math.hypot((ax - lx) / ra, (s - ls) / rs), m = Math.min(ra, rs), k1 = soft((1.25 - r2) * m), k0 = soft((1 - r2) * m); if (k1 > 0) { set([70, 76, 80], k1); if (k1 > 0.5) { rough = 0.2; metal = 0.7; } } if (k0 > 0) { set(code < 1 ? [120, 24, 20] : LENS, k0); if (k0 > 0.5) { rough = 0.08; metal = 0; } } lamp = Math.max(lamp, soft2((1 - r2) * m)); }
       }
       if (HO && ph > 0.02) {
         if (HO.axis === 'x') {
@@ -5619,14 +5621,14 @@ function* paintLead(type, map, data) {
           if (u > 0 && u < 1) {
             const d = w - Math.abs(ax - m), kh = soft(d); if (kh > 0) {
               set(HO.clear ? [16, 17, 19] : [150, 156, 160], kh); set(HO.clear ? [74, 80, 80] : [82, 90, 97], soft(d - w * 0.18)); if (kh > 0.5) { rough = 0.06; metal = HO.clear ? 0.12 : 0.4; }
-              for (const [ls, dx = 0, ra, rs, code] of HO.lens) { const mm = HO.x0 + (HO.x1 - HO.x0) * ((ls - HO.s0) / (HO.s1 - HO.s0)), r2 = Math.hypot((ax - mm - dx) / ra, (s - ls) / rs), q = Math.min(ra, rs), k0 = soft((1 - r2) * q); if (HO.clear) set([96, 104, 110], soft((1.35 - r2) * q)); if (k0 > 0) { set(code < 1 ? [120, 24, 20] : LENS, k0); if (k0 > 0.5) lamp = code; } }
+              for (const [ls, dx = 0, ra, rs, code] of HO.lens) { const mm = HO.x0 + (HO.x1 - HO.x0) * ((ls - HO.s0) / (HO.s1 - HO.s0)), r2 = Math.hypot((ax - mm - dx) / ra, (s - ls) / rs), q = Math.min(ra, rs), k0 = soft((1 - r2) * q); if (HO.clear) set([96, 104, 110], soft((1.35 - r2) * q)); if (k0 > 0) { set(code < 1 ? [120, 24, 20] : LENS, k0); } lamp = Math.max(lamp, soft2((1 - r2) * q)); }
             }
           }
         }
         else if (ax > 0.4 && y > 1.2 && s > HO.pts[0][0] - 0.1 && s < HO.pts[2][0] + 0.6) {
           const d = polyD(HO.pts, s, y), kh = soft(d); if (kh > 0) {
             set(HO.clear ? [14, 15, 17] : [48, 54, 60], kh); if (HO.clear) set([72, 77, 74], soft(d - 0.024)); if (kh > 0.5) { rough = 0.06; metal = HO.clear ? 0.12 : 0.45; }
-            for (const [ls, ly, rs, ry, code] of HO.lens) { const r2 = Math.hypot((s - ls) / rs, (y - ly) / ry), m = Math.min(rs, ry), k1 = soft((1.3 - r2) * m) * kh, k0 = soft((1 - r2) * m) * kh; if (k1 > 0) { set([150, 156, 160], k1); if (k1 > 0.5) metal = 0.8; } if (k0 > 0) { set(code < 1 ? [120, 24, 20] : LENS, k0); if (k0 > 0.5) { metal = 0; lamp = code; } } }
+            for (const [ls, ly, rs, ry, code] of HO.lens) { const r2 = Math.hypot((s - ls) / rs, (y - ly) / ry), m = Math.min(rs, ry), k1 = soft((1.3 - r2) * m) * kh, k0 = soft((1 - r2) * m) * kh; if (k1 > 0) { set([150, 156, 160], k1); if (k1 > 0.5) metal = 0.8; } if (k0 > 0) { set(code < 1 ? [120, 24, 20] : LENS, k0); if (k0 > 0.5) metal = 0; } lamp = Math.max(lamp, soft2((1 - r2) * m)); }
           }
         }
       }
@@ -5643,19 +5645,19 @@ function leadMaterial(type) {
   m.onBeforeCompile = shader => {
     patchStation(shader); shader.uniforms.uLamp = uLamp;
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLamp;')
-      .replace('#include <emissivemap_fragment>', 'float litM = texture2D(roughnessMap, vRoughnessMapUv).r, isHead = step(.3, uLamp.b);\n\ttotalEmissiveRadiance += uLamp * (step(.75, litM) * isHead * (1.0 + 1.6 * uNight) + step(.3, litM) * step(litM, .75) * (1. - isHead) * 1.9);')
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n\tmaterial.specularColor = mix(material.specularColor, vec3(.13), step(roughnessFactor, .07));');       // the windscreen mirrors the sky
+      .replace('#include <emissivemap_fragment>', 'float litM = texture2D(roughnessMap, vRoughnessMapUv).r, isHead = step(.3, uLamp.b);\n\tfloat tailM = smoothstep(.45, .7, diffuseColor.r / (diffuseColor.r + diffuseColor.g + diffuseColor.b + 1e-4)); litM = smoothstep(.3, .75, litM);\n\ttotalEmissiveRadiance += uLamp * litM * mix(isHead * smoothstep(.25, .55, diffuseColor.g) * (1.0 + 1.6 * uNight), (1. - isHead) * 1.9, tailM);')
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n\tmaterial.specularColor = mix(material.specularColor, vec3(.13), smoothstep(.13, .07, roughnessFactor));');       // the windscreen mirrors the sky
   };
   m.customProgramCacheKey = () => 'lead';
   return m;
 }
 // lens centres on the shell (tip at z = +lead/2), for the glow discs
-function leadLampPoints(type) {
+function leadLampPoints(type, want = 1) {
   const S = SHINK[type], H = S.housing, pts = [];
   const yAt = (s, x) => { const { ring } = noseSection(type, s); for (let k = NB + 1 + BL; k < ring.length / 2; k++) if (ring[k][0] >= x && ring[k + 1][0] <= x) return ring[k][1]; return 2; };
   const xAt = (s, y) => { const { ring } = noseSection(type, s); for (let k = NB + 1 + BL; k < ring.length / 2; k++) if (ring[k][1] <= y && ring[k + 1][1] >= y) return ring[k][0]; return 1; };
-  const list = S.lamps.filter(l => l[4] === 1).map(([s, x]) => [x, yAt(s, x), s]);
-  if (H) for (const l of H.lens) if (l[4] === 1) { if (H.axis === 'x') { const x = H.x0 + (H.x1 - H.x0) * ((l[0] - H.s0) / (H.s1 - H.s0)); list.push([x, yAt(l[0], x), l[0]]); } else list.push([xAt(l[0], l[1]), l[1], l[0]]); }
+  const list = S.lamps.filter(l => l[4] === want).map(([s, x]) => [x, yAt(s, x), s]);
+  if (H) for (const l of H.lens) if (l[4] === want) { if (H.axis === 'x') { const x = H.x0 + (H.x1 - H.x0) * ((l[0] - H.s0) / (H.s1 - H.s0)); list.push([x, yAt(l[0], x), l[0]]); } else list.push([xAt(l[0], l[1]), l[1], l[0]]); }
   for (const [x, y, s] of list) for (const q of [-1, 1]) pts.push([q * x, y + 0.04, S.lead / 2 - s + 0.16]);
   return pts;
 }
@@ -6037,24 +6039,25 @@ function buildTrain(typeKey, solo = false) {
     for (const sign of [1, -1]) {
       const car = cars[sign > 0 ? n0 : cars.length - 1], outer = sign > 0 ? ui === 0 : ui === units.length - 1;
       const lamps = !outer ? lampsOff : sign > 0 ? lampsPlus : lampsMinus, halos = sign > 0 ? halosPlus : halosMinus;
-      let meshes, lm, pts, r, z0 = 0;
+      let meshes, lm, pts, back, r, z0 = 0;
       if (isShink) {
         // the whole lead car: lofted nose, then an ordinary cabin
         const lg = leadGeo(prof); lm = leadMaterial(prof);
         const shell = new THREE.Mesh(lg.nose, lm), g = new THREE.Mesh(leadGear(prof), partsMat);
         meshes = [shell, new THREE.Mesh(lg.cabin.geo, lg.cabin.slots.map(q => slotMats[q]))]; pick.push(...meshes); leads.push(shell);
         if (sign < 0) g.rotation.y = Math.PI; car.add(g);
-        pts = leadLampPoints(prof); r = S.lamps.length ? 0.45 : 0.55;
+        pts = leadLampPoints(prof); back = leadLampPoints(prof, 0.5); r = S.lamps.length ? 0.45 : 0.55;
       } else {
         // commuter cab: shell with its painted sheet, then skirt and coupler
         const sh = CAB_SHAPE[prof], hd = LAMPS[prof].head, z = sh.z(hd[0], hd[1]) + 0.07; lm = cabMaterial(key);
         meshes = [new THREE.Mesh(cabShellGeo(prof), lm), new THREE.Mesh(cabGearFor(prof), partsMat)]; z0 = sign * P.len / 2;
-        pts = [[hd[0], hd[1], z], [-hd[0], hd[1], z]]; r = 0.62;
+        pts = [[hd[0], hd[1], z], [-hd[0], hd[1], z]]; back = [-1, 1].map(q => [q * LAMPS[prof].tail[0], hd[1], z]); r = 0.62;
       }
       for (const m of meshes) { m.position.z = z0; if (sign < 0) m.rotation.y = Math.PI; m.castShadow = true; car.userData.bn.add(m); }
       lamps.push({ color: lm.userData.lamp.value });
       if (!outer) { lm.userData.lamp.value.setHex(0); continue; }
       const halo = new THREE.Mesh(glowGeo(pts, r), haloMatHead); halo.position.z = z0; if (sign < 0) halo.rotation.y = Math.PI;
+      halo.userData.geos = [halo.geometry, glowGeo(back, r * 0.7)];                 // white at the head lamps, red at the tail lamps
       car.userData.bn.add(halo); halos.push(halo);
     }
   });
@@ -6093,8 +6096,7 @@ function placeInstances(t) {
 function setTravel(t, fwd) {
   for (const m of t.lampsPlus) m.color.setHex(fwd ? 0xfff6d8 : 0xff2a1a);
   for (const m of t.lampsMinus) m.color.setHex(fwd ? 0xff2a1a : 0xfff6d8);
-  for (const h of t.halosPlus) h.material = fwd ? haloMatHead : haloMatTail;
-  for (const h of t.halosMinus) h.material = fwd ? haloMatTail : haloMatHead;
+  for (const [hs, head] of [[t.halosPlus, fwd], [t.halosMinus, !fwd]]) for (const h of hs) { h.material = head ? haloMatHead : haloMatTail; h.geometry = h.userData.geos[head ? 0 : 1]; }
 }
 
 /* ================================================================
