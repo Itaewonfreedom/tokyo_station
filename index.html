@@ -2629,7 +2629,8 @@ const personGeos = [0, 1, 2].map(lo => {                    // near, across the 
   tube([[0.735, 0.163, 0.118, 0, 0.0], [0.80, 0.164, 0.118, 0, 0.0], [0.90, 0.160, 0.115, 0, 0.0], [1.02, 0.144, 0.103, 0, 0.004], [1.13, 0.148, 0.108, 0, 0.008], [1.25, 0.160, 0.116, 0, 0.008], [1.33, 0.166, 0.106, 0, 0.0], [1.39, 0.158, 0.088, 0, -0.008], [1.425, 0.122, 0.070, 0, -0.012], [1.452, 0.078, 0.060, 0, -0.010], [1.476, 0.056, 0.055, 0, -0.006]], 16, 1, [0, 0], true, 0.88);
   tube([[1.43, 0.047, 0.050, 0, -0.008], [1.52, 0.043, 0.048, 0, -0.004]], 8, 0, [0, 0], false);
   tube([[1.478, 0.026, 0.034, 0, 0.040], [1.498, 0.050, 0.064, 0, 0.022], [1.54, 0.066, 0.083, 0, 0.010], [1.575, 0.071, 0.089, 0, 0.005], [1.61, 0.073, 0.091, 0, 0.003], [1.645, 0.072, 0.092], [1.69, 0.050, 0.066]], 16, 0);
-  tube([[1.553, 0.011, 0.014, 0, 0.094], [1.572, 0.012, 0.020, 0, 0.096], [1.612, 0.006, 0.010, 0, 0.092]], 5, 11);                                     // nose
+  tube([[1.550, 0.009, 0.007, 0, 0.092], [1.557, 0.0135, 0.014, 0, 0.093], [1.568, 0.012, 0.0165, 0, 0.0935], [1.590, 0.008, 0.012, 0, 0.0915], [1.614, 0.006, 0.006, 0, 0.0905]], 7, 11);
+  if (!lo) for (const s of [-1, 1]) tube([[1.545, 0.004, 0.007, s * 0.0725, 0.004], [1.556, 0.007, 0.012, s * 0.0745, 0.002], [1.590, 0.009, 0.017, s * 0.0775, -0.004], [1.606, 0.006, 0.012, s * 0.0770, -0.005]], 6, 11);          // ears                                     // nose
   tube([[1.525, 0.066, 0.040, 0, -0.056], [1.575, 0.078, 0.070, 0, -0.034], [1.63, 0.080, 0.084, 0, -0.022], [1.67, 0.078, 0.092, 0, -0.006], [1.70, 0.066, 0.082, 0, -0.003], [1.726, 0.040, 0.052, 0, -0.004], [1.738, 0.012, 0.018, 0, -0.004]], 14, 3);
   tube([[1.33, 0.066, 0.024, 0, -0.102], [1.42, 0.082, 0.040, 0, -0.084], [1.52, 0.086, 0.060, 0, -0.052], [1.62, 0.084, 0.080, 0, -0.024]], 9, 5);         // long hair
   tube([[0.80, 0.045, 0.135, 0.262, 0.0], [0.84, 0.055, 0.145, 0.262, 0.0], [1.02, 0.050, 0.135, 0.254, 0.0], [1.07, 0.020, 0.10, 0.244, 0.0]], 8, 6);        // shoulder bag
@@ -2663,6 +2664,9 @@ vec3 personPose(vec3 p) {
   if (hide) return vec3(0., 1.2, 0.);
   if (fem) { if (aPart < 2.5 && p.y < 1.45 || aPart > 10.5 && p.y < 1.) p.x *= aPart > 1.5 && aPart < 2.5 ? .95 : .92; if (aPart > .5 && aPart < 1.5 && aLimb.x < 1.) { p.x *= 1. - .10 * exp(-pow((p.y - 1.06) / .09, 2.)) + .06 * smoothstep(.95, .8, p.y); p.z += .020 * exp(-pow((p.y - 1.24) / .06, 2.)) * step(.04, p.z); } }
   if (aPart > 1.5 && aPart < 2.5) { float g = mix(.93, 1.16, hb) * (fem ? .92 : 1.); vec2 c = vec2(sign(p.x) * .086, 0.); p.xz = c + (p.xz - c) * g; }                  // slim or loose trousers
+  if (aPart > 10.5 && p.y > 1.4 && fract(iLook.x * 4.9) < .3 && abs(p.x) < .05) p.z -= .0125;                       // the nose under a mask
+  bool shorn = dr < .5 || dr > 2.5 && dr < 3.5; if (aPart > 10.5 && p.y > 1.4 && abs(p.x) > .05 && !shorn) return vec3(0., 1.55, 0.);         // ears under long hair
+  if (shorn && aPart > 2.5 && aPart < 3.5) { float k = smoothstep(1.655, 1.585, p.y); p.x *= 1. - .15 * k; p.z = mix(p.z, max(p.z, -.093), k); }        // cut close over the ears and at the nape
   if (aPart > 8.5 && aPart < 9.5) p.y = .98 - (.98 - p.y) * (iLook.w > 2.5 ? mix(.85, 1.15, hb) : mix(.80, 1.35, hb));                                      // skirt length
   bool tuck = aPart > .5 && aPart < 1.5 && aLimb.x < 1. && iLook.w > 1.5; if (tuck && p.y < .97) p = vec3(p.xz * .80, max(p.y, .90)).xzy;                      // tucked in, or closed by the coat
   if (aPart > 8.5 && aPart < 9.5 && iLook.w > 2.5) p.xz *= .93;
@@ -2708,7 +2712,7 @@ vec3 personDress(vec3 col) {
     if (h2 < .3) { float m = smoothstep(1.496, 1.500, p.y) * (1. - smoothstep(1.572, 1.576, p.y - .010 * (1. - abs(p.x) * 14.))) * step(-.005, p.z); col = mix(col, vec3(.78, .79, .80) * (.93 + .07 * sin(p.y * 520.)), m); }      // mask
     // the hair as it falls over the forehead and in front of the ears
     { float ax = abs(p.x), st = sin(p.x * 310. + h * 20.) * .0035 + sin(p.x * 130. + h * 40.) * .004, hl = vDr > .5 && vDr < 2.5 || vDr > 3.5 ? mix(1.632, 1.658, h) : mix(1.652, 1.688, h) + (h2 - .5) * p.x * 1.1; hl = mix(hl + st, 1.555, smoothstep(.054, .068, ax)); if (p.z < .02) hl = min(hl, 1.60); float k = smoothstep(hl - px, hl + px, p.y) * step(-.02, p.z); col = mix(col, vHair * (.75 + .5 * abs(sin(p.x * 220. + p.y * 60.))), k); col *= 1. - .22 * smoothstep(hl - .016, hl, p.y) * (1. - k); }
-  } else if (vPt > 10.5) { col *= .93; if (p.y > 1. && h2 < .3) col = vec3(.78, .79, .80); }
+  } else if (vPt > 10.5) { col *= .93; if (p.y > 1. && h2 < .3 && abs(p.x) < .05) col = vec3(.73, .74, .75); }
   else if (vPt > .5 && vPt < 1.5) {
     bool arm = abs(p.x) > .166 && p.y < 1.36; float f = p.z > .0 ? 1. : 0., w = smoothstep(0., px + .001, 1.);
     if (suit) {
@@ -5852,12 +5856,20 @@ void cBody(inout vec3 col, inout float tb, vec3 o, vec3 d, vec3 c, float h, floa
   float x = q.y * dh.x - q.x * dh.y, y = o.y + d.y * t - c.y, ax = abs(x); if (ax > .3 || y > .2) return;
   float hd = length(vec2(x * 1.16, y * .84)) - .100, sd = abs(dot(face, dh)), sh = mix(.13, .215, sd);         // narrower from the side
   float sl = smoothstep(-.155, -.27, y), wd = mix(.052, sh, sl * sl * (3. - 2. * sl) * .35 + sl * .65) * (1. - .10 * smoothstep(-.5, -.75, y));
+  float low = len > 1.2 ? smoothstep(-.80 - w, -.80, y) : 1.; wd *= mix(mix(.80, .70, smoothstep(-.8, -1.5, y)), 1., low);      // standing: trousers under the hem
   float b = cSoft(max(max(ax - wd, y + .13), -len - y), w), n = cSoft(max(ax - .048, max(y, -.18 - y)), w), f = cSoft(hd, w); if (b + f + n <= 0.) return;
   vec3 cloth = h < .3 ? vec3(.035, .038, .045) : h < .45 ? vec3(.34, .34, .33) : h < .62 ? vec3(.05, .07, .125) : h < .76 ? vec3(.22, .185, .14) : h < .88 ? vec3(.12, .14, .13) : vec3(.27, .10, .10);
   float k = sqrt(max(0., 1. - x * x * 115.)), front = dot(face, vec2(-dh.y, dh.x) * -x - dh * .092 * k);      // how far round toward the face this point is
   float bald = min(front - .012 - .02 * fract(h * 5.), .040 + .02 * fract(h * 7.) - y - 3. * x * x * sd);
   vec3 hair = fract(h * 29.) > .85 ? vec3(.30, .29, .28) : vec3(.035, .027, .023), hc = mix(hair, vec3(.50, .355, .27), cSoft(-bald, w)) * (.55 + .45 * k);
-  col = mix(col, cloth * lit * (.5 + .5 * sqrt(max(0., 1. - x * x / (wd * wd * 1.1)))) * (.6 + .4 * smoothstep(-.8, -.2, y)), b);
+  if (len > 1.2) b *= 1. - (1. - low) * cSoft(ax - .010 - .030 * smoothstep(-.9, -1.4, y), w) * smoothstep(.35, .7, sd);      // light between the legs
+  vec2 sp = vec2(-dh.y, dh.x) * -x - dh * .092 * k; float side = dot(vec2(-face.y, face.x), sp), fine = 1. - smoothstep(.006, .016, w);       // place on the face: sideways, and how far round to the front
+  vec3 leg = fract(h * 11.) > .6 ? vec3(.030, .036, .055) : fract(h * 11.) > .3 ? vec3(.10, .095, .085) : vec3(.022, .023, .026);
+  float sh2 = (.5 + .5 * sqrt(max(0., 1. - x * x / (wd * wd * 1.1)))) * (.6 + .4 * smoothstep(-.8, -.2, y)), arm = ax - wd + .062, below = smoothstep(-.20, -.28, y);
+  vec3 bc = cloth * (1. - .55 * cSoft(abs(arm) - .004, w) * below * low * smoothstep(.3, .6, sd)); if (h > .3) bc = mix(bc, cloth * .55, .6 * cSoft(abs(side) - .004, w) * step(0., front) * step(y, -.18) * low);      // sleeves, a placket
+  if (len > 1.2) { bc = mix(leg * (1. - .3 * smoothstep(.03, .0, abs(ax - wd * .5))), bc, low); bc = mix(bc, vec3(.36, .25, .19), cSoft(max(-arm + .008, abs(y + .775) - .050), w) * smoothstep(.3, .6, sd)); bc = mix(bc, vec3(.012), cSoft(y + len - .06, w)); }
+  hc *= 1. - fine * step(0., front) * step(0., bald) * (.75 * cSoft(max(abs(abs(side) - .031) - .013, abs(y - .004) - .005), w) + .45 * cSoft(max(abs(abs(side) - .033) - .017, abs(y - .024) - .003), w)); hc = mix(hc, vec3(.34, .15, .13), fine * step(.03, front) * .6 * cSoft(max(abs(side) - .020, abs(y + .060) - .004), w));
+  col = mix(col, bc * lit * sh2, b);
   col = mix(col, vec3(.36, .25, .19) * lit * (front > 0. ? .9 : .8), n * (1. - step(y, -.15))); col = mix(col, hc * lit, f); if (b + f > .5) tb = t;
 }
 // the car as seen through its glass. o.x along the car, o.y above the window
@@ -6226,6 +6238,9 @@ vec3 commuterRoom(vec3 d, vec2 q, float wd, float dep, float id, float px) {
   k = (.45 - o.y) / d.y; if (k > 0. && k < tb) { g = o + d * k; u = abs((fract(g.x / 4.94 + .5) - .5) * 4.94); if (u > .94 && (g.z < -(D - S) || g.z > -S)) { c = vec3(.045, .20, .105) * (.85 + .3 * step(.5, fract(g.x / .47))); tb = k; } }
   for (int i = 0; i < 4; i++) { float sx = i < 2 ? .92 : 4.02; if (mod(float(i), 2.) > .5) sx = -sx; k = (sx - o.x) / d.x; if (k > 0. && k < tb) { g = o + d * k; float m = max(abs(g.y - .78) - .70, min(abs(g.z + D - .27) - .28, abs(g.z + .30) - .26)); a = cSoft(m, w); c = mix(c, vec3(.46, .47, .47), a * .82); if (a > .5) tb = k; } }
   // passengers: along the benches, a few standing further in
+  { float zk = D - S - .06; k = (zk - dep) * iz; if (k > 0. && k < tb + .1) { g = o + d * k; float n = floor(g.x / .47), x = (n + .5) * .47, uu = abs((fract(x / 4.94 + .5) - .5) * 4.94), h1 = cHash(vec2(n, id)), sx = abs(g.x - x);
+      if (uu > 1.12 && h1 > .40 && k < tb + .02) { a = cSoft(max(abs(sx - .082) - .058, abs(g.y - .30) - .285), w); float hh2 = fract(fract(h1 * 57.) * 11.); vec3 lg = hh2 > .6 ? vec3(.030, .036, .055) : hh2 > .3 ? vec3(.10, .095, .085) : vec3(.022, .023, .026);
+        lg *= .55 + .9 * smoothstep(.40, .56, g.y); lg = mix(lg, vec3(.012), step(g.y, .10)); c = mix(c, lg, a); if (a > .5) tb = k; } } }
   float sg = d.x < 0. ? -1. : 1.; for (int i = 0; i < 3; i++) { float pz = -(D - .32), hx = o.x + d.x * (-pz - dep) * iz, n = floor(hx / .47) + float(i - 1), x = (n + .5) * .47, uu = abs((fract(x / 4.94 + .5) - .5) * 4.94), h1 = cHash(vec2(n, id)); if (uu > 1.12 && h1 > .40) cBody(c, tb, o, d, vec3(x, 1.18 + .06 * h1, pz), fract(h1 * 57.), w, .9, vec2(0., 1.), .72); }
   for (int i = 0; i < 3; i++) { float n = float(i) + 1., h1 = cHash(vec2(n * sg, id + 3.)); if (h1 > .45) cBody(c, tb, o, d, vec3(sg * (.75 + .62 * n), 1.52 + .14 * h1, -1.05 - .5 * fract(h1 * 9.)), fract(h1 * 83.), w, .82, normalize(vec2(h1 - .7, h1 > .7 ? 1. : -1.)), 1.6); }
   for (int i = 0; i < 2; i++) { float zz = i == 0 ? -(D - .62) : -.62; k = (-zz - dep) * iz; if (k > 0. && k < tb) { g = o + d * k; u = abs((fract(g.x / 4.94 + .5) - .5) * 4.94); float sx = (fract(g.x / .23) - .5) * .23; a = max(cSoft(abs(length(vec2(sx, g.y - 1.60)) - .042) - .008, w), cSoft(max(abs(sx) - .009, abs(g.y - 1.76) - .12), w)) * step(1.0, u); a = max(a, cSoft(abs(g.y - 1.90) - .013, w)); a = max(a, cSoft(abs(u - .93) - .016, w)); c = mix(c, vec3(.60, .61, .60), min(a, 1.)); } }
