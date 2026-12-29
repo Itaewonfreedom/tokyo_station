@@ -2299,10 +2299,10 @@ const VEH_MAP = `
     float wd = length(vec2(cp.z - (cp.z > .3 * (w1 + w2) ? w1 : w2), cp.y - r)); float arch = (1. - cEdge(wd - r - .045)) * step(ax, 9.) * smoothstep(.3, .5, abs(cn.x)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.008), arch); diffuseColor.rgb *= 1. - .35 * (1. - smoothstep(.04, .07, abs(wd - r - .06))) * sd * step(cp.y, r * 2.4);
     if (cp.y < ys) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), cEdge(ys - cp.y)); cR = .5; }
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012), clamp(trim, 0., 1.)); gl = clamp(gl, 0., 1.);
-    if (gl > .01) { float sd1 = floor(vSeed * 64. + .5) / 64., px = fwidth(cp.x) + fwidth(cp.y) + fwidth(cp.z), nr = 1. - smoothstep(.035, .07, px); vec3 sky = mix(vec3(.50, .54, .58), vec3(.012, .013, .018), uNight), d = normalize(vCD), room = mix(vec3(.10, .105, .11), sky, kd == 3 ? .30 : .22);
+    if (gl > .01) { float sd1 = floor(vSeed * 64. + .5) / 64., px = fwidth(cp.x) + fwidth(cp.y) + fwidth(cp.z), nr = 1. - smoothstep(.035, .07, px); vec3 sky = mix(vec3(.50, .54, .58), vec3(.012, .013, .018), uNight), d = normalize(vCD), room = mix(vec3(.10, .105, .11), sky, kd == 3 ? .30 : .22); if (kd == 3) room = mix(room, vec3(.27, .265, .24), uDark);
       if (nr > 0.) room = mix(room, kd == 3 ? busRoom(cp, d, sky, sd1) : carRoom(cp, d, yb, yt, hw, B - .06, C + .45, A + .12, sky, sd1), nr);
       float tint = kd == 3 ? .85 : kd == 2 && cp.z < B ? .22 : cp.z < B - .1 && fract(sd1 * 3.) > .4 ? .30 : .80;            // dark glass at the back of many cars
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55, .60, .62), gl); cM = mix(cM, .13, gl); cR = mix(cR, .04, gl); glassK = gl; lampE += room * tint * gl * (kd == 3 ? .20 * (1. - uNight) + .55 * uDark : .34 * (1. - uNight) + .02); } cR = mix(cR, .7, arch);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55, .60, .62), gl); cM = mix(cM, .13, gl); cR = mix(cR, .04, gl); glassK = gl; lampE += room * tint * gl * (kd == 3 ? .20 * (1. - uNight) + uDark * (cn.z > .7 ? .2 : 1.25) * vec3(1., .96, .86) : vec3(1.) * ( .34 * (1. - uNight) + .02)); } cR = mix(cR, .7, arch);
   }`;
 const vehMat = (() => {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
@@ -5021,7 +5021,7 @@ const partsMat = new THREE.MeshStandardMaterial({ map: partsTex, vertexColors: t
 // everything under a car's floor wears a coat of brown brake dust, thicker low down (heights in car metres; the lineside pieces stand far above that)
 partsMat.onBeforeCompile = sh => { patchStation(sh);
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vPy;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvPy = position.y;');
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPy;').replace('#include <color_fragment>', '#include <color_fragment>\n\t{ float dirt = (1. - smoothstep(.95, 1.45, vPy)) * step(vPy, 6.); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(.3, .5, .2)) * vec3(.74, .55, .42) + vec3(.006, .004, .002), dirt * .72 * (1. - .75 * smoothstep(.45, .8, diffuseColor.g))); }'); };
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPy;').replace('#include <color_fragment>', '#include <color_fragment>\n\t{ float dirt = (1. - smoothstep(.95, 1.45, vPy)) * step(vPy, 6.); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(.3, .5, .2)) * vec3(.74, .55, .42) + vec3(.006, .004, .002), dirt * .72 * (1. - .90 * smoothstep(.28, .5, diffuseColor.g))); }'); };
 partsMat.customProgramCacheKey = () => 'parts';
 
 // a tiny geometry writer: position, normal, uv (into the atlas), colour
@@ -5267,7 +5267,26 @@ const SIG_COL = { R: new THREE.Color(1.9, 0.015, 0.012), Y: new THREE.Color(2.0,
         for (let k = 2.0; k < L - 0.7; k += 1.25) K.box(x + 1.06, base + 1.75, z + k + 0.3, 0.04, 0.55, 0.85, door, { x: PART_UV.louvre }); K.box(x + 1.12, base + h - 0.22, z + L * 0.55, 0.10, 0.10, 0.5, K0.pale); if (rr() < 0.6) K.box(x + 1.35, base + 0.42, z + L - 0.6, 0.42, 0.74, 0.86, K0.pale, { x: PART_UV.acPanel }); }
       else if (kind < 0.86) for (let k = 0.7; k < L; k += 1.3) { const h = 1.25 + Math.floor(rr() * 3) * 0.25; K.box(x - 0.2, base + h / 2 + 0.12, z + k, 0.8, h, 1.14, rr() < 0.7 ? K0.grey : K0.pale, { x: rr() < 0.5 ? PART_UV.door2 : PART_UV.hatch }); K.box(x - 0.2, base + h + 0.15, z + k, 0.9, 0.06, 1.2, K0.grey); }
       else for (let k = 0; k < 3; k++) K.box(x - 0.5 + rr() * 0.4, base + 0.2 + k * 0.17, z + L / 2, 0.9 - k * 0.14, 0.15, L - 0.8, k & 1 ? K0.dark : K0.conc);           // spare sleepers, stacked
-      z += L + 0.9 + (rr() < 0.3 ? 2.6 : 0); } }
+      z += L + 0.9 + (rr() < 0.3 ? 2.6 : 0); }
+    // the wide strip between the piers and the first track: a concrete way for the maintenance gangs, trough lids along it, and what they leave there
+    const side = z => Math.min(12.4, lineXAt('KA', z) - corridorEdges(z).left - 3.3), blue = lin(0x3f6c9c), bag = lin(0xc9c7bd), wood = lin(0x9a7b56), rust = lin(0x7a4a34), yel = lin(0xd8a520);
+    for (let z = -73; z < 53; z += 2) { const w = side(z); if (w < 10.2) continue; run(z, 9.55, w, base - 0.1, base + 0.05, K0.conc); run(z, 8.55, 8.95, base - 0.1, base + 0.10, K0.pale); const K = kitAt(z), x = corridorEdges(z).left;
+      K.box(x + (9.55 + w) / 2, base + 0.055, z + 0.99, w - 9.85, 0.012, 0.03, K0.dark); K.box(x + 8.75, base + 0.105, z + 0.99, 0.4, 0.012, 0.03, K0.dark); if ((z & 15) === 5) K.box(x + 9.25, base - 0.04, z, 0.42, 0.05, 0.62, K0.black, { y: PART_UV.louvre }); }
+    for (let z = -66; z < 46;) { const x = corridorEdges(z).left + 10.25, K = kitAt(z), kind = rr(), y = base + 0.05; if (side(z) < 11.4) { z += 4; continue; }
+      if (kind < 0.24) { for (let k = 0; k < 4; k++) for (let j = 0; j < 3; j++) K.box(x - 0.34 + j * 0.30 + rr() * 0.03, y + 0.10 + k * 0.20, z + rr() * 0.08, 0.24, 0.18, 2.1, k % 2 ? K0.conc : wood); z += 3.4; }                        // sleepers
+      else if (kind < 0.46) { for (let j = 0; j < 4; j++) { K.box(x - 0.45 + j * 0.24, y + 0.25, z + 2.6, 0.07, 0.15, 5.6, rust); K.box(x - 0.45 + j * 0.24, y + 0.18, z + 2.6, 0.13, 0.025, 5.6, rust); } for (const q of [0.4, 2.6, 4.8]) K.box(x - 0.1, y + 0.08, z + q, 1.15, 0.16, 0.2, wood); z += 7.2; }                      // short rails on timbers
+      else if (kind < 0.68) { for (let j = 0; j < 2 + rr() * 2; j++) { const h = 0.72 + rr() * 0.16, c = rr() < 0.3 ? blue : bag; K.box(x - 0.1 + rr() * 0.1, y + h / 2, z + j * 1.12, 0.92, h, 0.94, c); K.box(x - 0.08, y + h + 0.05, z + j * 1.12, 0.5, 0.14, 0.46, c); } z += 4.6; }                                             // bags of ballast
+      else if (kind < 0.84) { K.rev(0, x - 0.45, y + 0.62, z, [[0, 0.62], [0.08, 0.62]], 16, wood); K.rev(0, x + 0.35, y + 0.62, z, [[0, 0.62], [0.08, 0.62]], 16, wood); K.rev(0, x - 0.37, y + 0.62, z, [[0, 0.44], [0.72, 0.44]], 14, K0.black); z += 2.8; }                                                                                        // a drum of cable
+      else { K.box(x, y + 0.30, z + 0.9, 1.0, 0.10, 1.7, yel); for (const q of [0.35, 1.45]) for (const e of [-0.45, 0.45]) K.rev(0, x + e, y + 0.14, z + q, [[0, 0.14], [0.06, 0.14]], 10, K0.black); K.box(x, y + 0.72, z + 0.08, 0.9, 0.05, 0.05, yel); for (const e of [-0.42, 0.42]) K.box(x + e, y + 0.52, z + 0.08, 0.05, 0.45, 0.05, yel); K.box(x + 0.1, y + 0.47, z + 1.0, 0.6, 0.24, 0.8, K0.grey); z += 3.6; }                       // the trolley
+      z += 1.5 + rr() * 9; }
+    // the broad concrete between the Shinkansen tracks: a drain with gratings down the middle, a cable duct, chamber lids, now and then a box
+    for (const [A, B] of [['TLS', 'THS1'], ['THS2', 'THS3'], ['THS4', 'TKS1'], ['TKS2', 'TKS3'], ['TKS4', 'TKS5']]) {
+      const mid = z => (lineXAt(A, z) + lineXAt(B, z)) / 2, Y = DECK + 0.05, za = Math.max(-150, lineSpan(A)[0], lineSpan(B)[0]), zb = Math.min(150, lineSpan(A)[1], lineSpan(B)[1]);
+      for (let z = za + 2; z < zb - 2; z += 2) { const g = Math.abs(lineXAt(B, z) - lineXAt(A, z)); if (g < 5.1) continue; const K = kitAt(z), a = mid(z - 1), b = mid(z + 1), P = (e, o, y, d) => [e + o, Y + y, z + d], c = mid(z), k = Math.round(z / 2);
+        const flat = (o0, o1, y, col) => K.quad(P(a, o0, y, -1), P(b, o0, y, 1), P(b, o1, y, 1), P(a, o1, y, -1), [0, 1, 0], null, col), up = (o, y, s, col) => s > 0 ? K.quad(P(b, o, 0, 1), P(a, o, 0, -1), P(a, o, y, -1), P(b, o, y, 1), [1, 0, 0], null, col) : K.quad(P(a, o, 0, -1), P(b, o, 0, 1), P(b, o, y, 1), P(a, o, y, -1), [-1, 0, 0], null, col);
+        flat(-0.24, 0.24, 0.012, K0.conc); flat(-0.15, 0.15, 0.018, k % 4 ? K0.black : K0.grey); if (k % 4 === 0) for (let j = -4; j < 5; j++) K.box(c, Y + 0.022, z + j * 0.21, 0.27, 0.012, 0.06, K0.black);
+        if (g > 5.6) { flat(0.75, 1.17, 0.15, K0.pale); up(0.75, 0.15, -1, K0.conc); up(1.17, 0.15, 1, K0.conc); for (const q of [-0.5, 0.5]) K.box(c + 0.96, Y + 0.152, z + q, 0.42, 0.008, 0.025, K0.dark); }
+        if (g > 6 && k % 11 === 3) { K.box(c - 1.0, Y + 0.02, z, 0.95, 0.03, 1.25, K0.grey, { y: PART_UV.hatch }); } if (g > 6 && k % 23 === 9) { K.box(c - 0.95, Y + 0.3, z, 0.42, 0.6, 0.7, K0.grey, { x: PART_UV.door2 }); K.box(c - 0.95, Y + 0.62, z, 0.5, 0.05, 0.78, K0.pale); } } } }
 
   // between the rails: balises before every signal and along the platforms, impedance bonds where the track circuits meet
   for (const l in LINES) {
@@ -5487,7 +5506,7 @@ function cabMaterial(key) {
 const cabGearCache = {};
 function cabGearFor(pk) {
   if (cabGearCache[pk]) return cabGearCache[pk];
-  const K = new Kit(), R = RAIL_Y, e233 = pk === 'e233', f = e233 ? 0.38 : 0.2, col = e233 ? lin(0xe8e8e6) : lin(0x4a5058);
+  const K = new Kit(), R = RAIL_Y, e233 = pk === 'e233', f = e233 ? 0.38 : 0.2, col = e233 ? lin(0xffffff) : lin(0x4a5058);
   const plate = (pts, z, th, c) => {                         // outline in (x, y), facing +z with a little thickness
     const v = pts.map(([x, y]) => new THREE.Vector2(x, y)); if (THREE.ShapeUtils.isClockWise(v)) v.reverse();
     const uv = [0.03, 0.95];
@@ -6082,10 +6101,13 @@ const SIDE_SHINK = `
     float st = cIn(sBox(vec2(x, y - uA[2].z + .09), vec2(.46, .028), .008)); sc = mix(sc, vec3(.38, .39, .40) * (.7 + .3 * step(.5, fract(x * 30.))), st); sM = mix(sM, .6, st); }`;
 // a commuter side: A0 door y0 y1, window y0 y1 · A1 door light y0 y1, header y0 y1 · A2 coloured doors?, header?, window split, gutter y · A4–6 bands
 const SIDE_COMM = `
-  vec2 M = vMapUv * uWin.xy; float L = uWin.x, y = M.y, px = fwidth(M.x), sR = .34, sM = .90, winM = 0.; const float DP = 4.94; float x = M.x - L * .5;
+  vec2 M = vMapUv * uWin.xy; float L = uWin.x, y = M.y, px = fwidth(M.x), sR = .34, sM = .90, winM = 0., bend = 0.; const float DP = 4.94; float x = M.x - L * .5;
   vec3 sc = uC[0] * (.965 + .07 * sHash(floor(M.x / L * 9.) + 3.)); float paint = 0.;
   for (int i = 0; i < 3; i++) { float b = cIn(uA[4 + i].x - y) * cIn(y - uA[4 + i].y); sc = mix(sc, uC[4 + i], b); paint = max(paint, b); }
   sc *= 1. - .42 * max(cLn(y - uA[0].y - .02, .004), cLn(y - uA[0].z + .10, .003)) * (1. - paint); sc *= 1. - .45 * cIn(uWin.y - .035 - y); sc = mix(sc, vec3(.24, .25, .27), cIn(y - .045)); sc *= 1. - .3 * cLn(y - .05, .004);
+  // polished by the brushes and tucked in below: the lower half mirrors the ballast, the shoulder the sky
+  sc *= mix(vec3(.80, .73, .65), vec3(1.05, 1.06, 1.08), smoothstep(.05, 1.25, y) * (1. - .35 * paint) + .35 * paint);
+  float gl = 1. - abs(dot(normalize(vNormal), normalize(vViewPosition))); sc *= 1. - .40 * smoothstep(.45, .95, gl) * (1. - .8 * paint);      // seen along its length the panels mirror the dark side of the street
   // small covers and speaker grilles
   { float g = 0.; vec4 sp = vec4(-2.0, 3.6, -6.6, 8.3); for (int i = 0; i < 4; i++) { vec2 q = vec2(x + sp[i], y - uA[1].z - .13); g = max(g, cIn(sBox(q, vec2(.085, .06), .01)) * mix(.5, step(.5, fract(q.y * 38.)), 1. - smoothstep(.006, .014, px))); } sc *= 1. - .62 * g; vec4 cv = vec4(5.6, -.9, -5.4, .8); for (int i = 0; i < 4; i++) sc *= 1. - .45 * cLn(sBox(vec2(x + cv[i], y - uA[0].x - .17), vec2(.17 - .03 * float(i % 2), .095), .01), .003); }
   // windows: three wide ones between the doors, a narrow one at each end
@@ -6095,13 +6117,14 @@ const SIDE_COMM = `
   // doors
   { float n = clamp(floor(x / DP), -2., 1.) + .5, xx = x - n * DP, ax = abs(xx), hy = (uA[0].y - uA[0].x) * .5, my = (uA[0].x + uA[0].y) * .5; float fr = cIn(sBox(vec2(xx, y - my - .02), vec2(.76, hy + .045), .06));
     if (uA[2].y > .5) { float hd = cIn(sBox(vec2(xx, y - (uA[1].z + uA[1].w) * .5), vec2(.76, (uA[1].w - uA[1].z) * .5), .0)); sc = mix(sc, uC[2], hd); paint = max(paint, hd); }
-    sc = mix(sc, vec3(.62, .64, .67), fr); paint *= 1. - fr; sc *= 1. - .4 * cLn(sBox(vec2(xx, y - my - .02), vec2(.76, hy + .045), .06), .004); float gp = cIn(sBox(vec2(xx, y - my), vec2(.68, hy), .03)); sc = mix(sc, vec3(.022, .024, .027), gp);
+    sc = mix(sc, vec3(.62, .64, .67) + .38 * smoothstep(.030, .0, abs(ax - .722)), fr); paint *= 1. - fr; sc *= 1. - .4 * cLn(sBox(vec2(xx, y - my - .02), vec2(.76, hy + .045), .06), .004); float gp = cIn(sBox(vec2(xx, y - my), vec2(.68, hy), .03)); sc = mix(sc, vec3(.022, .024, .027), gp);
     vec2 q = vec2(ax - .335, y - my); float lf = cIn(sBox(q, vec2(.3225, hy - .012), .01)); vec3 lc = uA[2].x > .5 ? uC[1] : uC[0] * .95; float lp = step(.5, uA[2].x); if (uA[2].x < .5) for (int i = 0; i < 3; i++) if (uA[4 + i].y < uA[0].z + .2) { float b = cIn(uA[4 + i].x - y) * cIn(y - uA[4 + i].y); lc = mix(lc, uC[4 + i], b); lp = max(lp, b); }
-    lc *= .93 + .07 * smoothstep(.0, .04, .3225 - abs(q.x)); sc = mix(sc, lc, lf); paint = mix(paint, lp, lf); sR = mix(sR, .33, fr); winM *= 1. - fr; sc += .55 * (1. - sc) * cLn(ax - .735, .011) * step(uA[0].x, y) * step(y, uA[0].y);
+    lc *= .93 + .07 * smoothstep(.0, .04, .3225 - abs(q.x)); { float e = ax - .335, sh = exp(-pow((e + .245) * 14., 2.)) + .8 * exp(-pow((e - .262) * 17., 2.)); lc *= mix(1., .86 + .62 * sh, 1. - lp * .7); }      // pressed leaves: a soft upright sheen down both edges
+    bend = fr * sign(xx) * (.55 * smoothstep(.665, .76, ax) * step(ax, .765) - .30 * smoothstep(.26, .32, q.x) * lf + .30 * smoothstep(-.26, -.32, q.x) * lf); sc = mix(sc, lc, lf); paint = mix(paint, lp, lf); sR = mix(sR, .33, fr); winM *= 1. - fr; 
     float w = sBox(vec2(q.x, y - (uA[1].x + uA[1].y) * .5), vec2(.195, (uA[1].y - uA[1].x) * .5), .055); sc *= 1. - .3 * cLn(w - .028, .004); sc = mix(sc, vec3(.009), cIn(w - .025)); winM = max(winM, cIn(w) * lf);
     float rb = cLn(xx, .014) * gp; sc = mix(sc, vec3(.006), rb); sc = mix(sc, vec3(.05), cIn(sBox(vec2(ax - .05, y - uA[0].z + .13), vec2(.017, .055), .008)) * lf);
     float stk = cIn(sBox(vec2(q.x, y - uA[1].x - .13), vec2(.048, .048), .008)) * lf; sc = mix(sc, vec3(.80), stk); sc = mix(sc, xx > 0. ? vec3(.02, .16, .47) : vec3(.55, .04, .02), stk * cIn(sBox(vec2(q.x, y - uA[1].x - .142), vec2(.038, .022), .004))); winM *= 1. - stk;
-    sc = mix(sc, vec3(.42, .39, .32), cIn(sBox(vec2(xx, y - uA[0].x), vec2(.70, .014), .004))); float lam = length(vec2(xx + .92, y - uA[1].z - .06)); sc = mix(sc, vec3(.20, .012, .008), cIn(lam - .028)); }
+    { float st = cIn(sBox(vec2(xx, y - uA[0].x + .004), vec2(.70, .024), .004)); sc = mix(sc, mix(vec3(.86, .85, .82), vec3(.30, .29, .27), smoothstep(.0, -.03, y - uA[0].x)), st); paint *= 1. - st; sc *= 1. - .5 * cIn(sBox(vec2(xx, y - uA[0].x + .045), vec2(.70, .014), .004)); } float lam = length(vec2(xx + .92, y - uA[1].z - .06)); sc = mix(sc, vec3(.20, .012, .008), cIn(lam - .028)); }
   sM *= 1. - paint; sR = mix(sR, .28, paint);`;
 function sideMaterial(key, prof, shink) {
   const p = profileOf(prof), at = arcOf(p.side), al = arcLens(p.side), arc = al[al.length - 1], L = p.P.len, C = h => new THREE.Color(h), V4 = (a, b, c, d) => new THREE.Vector4(a, b, c, d), none = V4(-9, -9, 0, 0);
@@ -6132,7 +6155,7 @@ function sideMaterial(key, prof, shink) {
       // no sheet of that size is flat: the welds and frames behind it pull the skin about by a hair, and a glancing reflection shows it
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   { float k = (1. - winM) * (1. - smoothstep(.15, .6, px)) * smoothstep(0., .2, vRun) * ${shink ? '.0062' : '.006'}, a = sin(M.x * 4.1 + sin(y * 3.1 + vInst) * 1.3) * .5 + sin(M.x * 1.7 + vInst * 1.7) * .5, b = sin(y * 7.3 + M.x * 1.7) * .5 + sin(M.x * 3.9 + y * 2.1 + vInst) * .5;
-    vec3 T = normalize(vAlong); normal = normalize(normal + (T * a + cross(normal, T) * b) * k); }`)
+    vec3 T = normalize(vAlong); normal = normalize(normal + (T * a + cross(normal, T) * b) * k${shink ? '' : ' + T * bend * (1. - winM) * (1. - smoothstep(.02, .10, px))'}); }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(sR, 0.05, winM);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(sM, 0.0, winM);')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n\tmaterial.specularColor = mix(material.specularColor, vec3(.10), winM); material.specularF90 = mix(material.specularF90, .5, winM);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = winM * room * (totalEmissiveRadiance * 1.5 + ' + CAB_DAY + ' * (1. - uNight));');
@@ -8323,6 +8346,7 @@ const cine = (() => {
     const e = corridorEdges(p.z); if (p.y < 34 && (p.x < e.left - 0.5 || p.x > e.right + 0.5)) return false;
     if (Math.abs(p.z) > Z_END - 330 || p.y < DECK + 0.5) return false;
     if (p.z > -48 && p.z < 90 && p.x < e.left + 3.6 && p.y < DECK + 3.6) return false;       // the sheds under the Chuo deck
+    if (p.z > -74 && p.z < 54 && p.y < DECK + 1.9 && p.x > e.left + 9 && p.x < e.left + 11.2) return false;       // what the gangs leave there
     if (inBrick(p)) return false;
     if (p.y < DECK + 2.2 && Math.abs(p.z) > 190 && (p.x < e.left + 1.5 || p.x > e.right - 1.5)) return false;// parapet and cable trough
     if (p.y < DECK + 9.6) for (const [x, z] of GANTRY_LEGS) if (Math.abs(p.z - z) < 1.7 && (Math.abs(p.x - x) < 1.9 || (p.y > DECK + 7.2 && Math.abs(p.x - x) < 60))) return false;        // a mast, or the beam it carries
@@ -8361,6 +8385,15 @@ const cine = (() => {
   function pillar(P, T, fov) {
     const dx = T.x - P.x, dz = T.z - P.z, L = Math.hypot(dx, dz) || 1, hf = 2 * Math.atan(Math.tan(fov * RAD / 2) * Math.max(1, camera.aspect));
     return POSTS.some(([x, z, rad, y0, y1]) => { const a = ((x - P.x) * dx + (z - P.z) * dz) / L; if (a < 0.2 || a > 14 || P.y < y0 - 1 || P.y > y1 + 1) return false; const w = 2 * rad / a / hf; return w > 0.2 && Math.abs(Math.atan2(((x - P.x) * dz - (z - P.z) * dx) / L, a)) / hf < 0.42 + w / 2; });
+  }
+  // on a platform: does the wall of a stair, a kiosk or a waiting room close off the picture right in front?
+  function screened(P, T, fov) {
+    const i = PLATFORMS.findIndex(q => P.z > q.z0 && P.z < q.z1 && Math.abs(P.x - platX(q, P.z)) < 5 && P.y > platY(q) + PLAT_Y && P.y < platY(q) + PLAT_Y + 3.5); if (i < 0) return false;
+    const q = PLATFORMS[i], y0 = platY(q) + PLAT_Y, dx = T.x - P.x, dz = T.z - P.z, L = Math.hypot(dx, dz) || 1, hf = 2 * Math.atan(Math.tan(fov * RAD / 2) * Math.max(1, camera.aspect));
+    const W = STAIRS[i].map(s => [s.z, STAIR_LEN / 2 + 0.1, STAIR_HW + 0.18, 1.12]).concat(furniture[i].filter(f => f[2] > 1).map(f => [f[0], f[1], 1.0, 2.5])).filter(w => Math.abs(w[0] - P.z) < w[1] + 9); let n = 0;
+    for (const k of [0, -0.25, 0.25]) { const c = Math.cos(k * hf), s = Math.sin(k * hf), vx = (dx * c + dz * s) / L, vz = (dz * c - dx * s) / L, far = Math.min(L - 1.2, 7);
+      if (W.some(([z, hl, hw, h]) => { const X = P.x - platX(q, P.z), sx = vx - (platX(q, P.z + 1) - platX(q, P.z)) * vz, ax = (-hw - X) / (sx || 1e-6), bx = (hw - X) / (sx || 1e-6), az = (z - hl - P.z) / (vz || 1e-6), bz = (z + hl - P.z) / (vz || 1e-6), a = Math.max(Math.min(ax, bx), Math.min(az, bz), 0), b = Math.min(Math.max(ax, bx), Math.max(az, bz)); return a < b && a < far && P.y + (T.y - P.y) * a / L < y0 + h; })) n += k ? 1 : 2; }
+    return n > 1;
   }
   // room to run alongside for the whole take: a lane well clear of the car side, no track, platform, roof or mast in it
   function lane(t, back, dur, h, near, far) {
@@ -8510,7 +8543,7 @@ const cine = (() => {
         const k = u * c.dur, s = t && t.group.visible ? ahead(t, k + 0.6) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p);
         if (!c.any && !free(_p) || inBrick(_p)) { bad = true; break; }
         if (c.away) { ok++; continue; }
-        { const fv = c.fov(k, _t.distanceTo(_p)); if (!c.ride && (walled(_p, _t, c.kind === 'bird' ? 0 : fv) || c.kind !== 'bird' && roofed(_p, _t)) || (!c.ride || u > 0.8) && pillar(_p, _t, fv)) { bad = true; break; } }
+        { const fv = c.fov(k, _t.distanceTo(_p)); if (!c.ride && (walled(_p, _t, c.kind === 'bird' ? 0 : fv) || c.kind !== 'bird' && roofed(_p, _t) || screened(_p, _t, fv)) || (!c.ride || u > 0.8) && pillar(_p, _t, fv)) { bad = true; break; } }
         if (!c.ride && noseBlocked(t, [_p.x, _p.y, _p.z], _t.x, _t.y, _t.z)) { if (u < 0.1) { bad = true; break; } continue; }
         if (!lineBlocked(_t, _p) && !(!c.ride && c.kind !== 'roadside' && (veiled(_p, _t, c.fov(k, _t.distanceTo(_p)), c.onDeck ? 0.45 : 1) || masted(_p, _t) || (frameAt(t, s, G), masted(_p, G))))) ok++; else if (u < 0.1 || c.where === 'stand') { bad = true; }
         yield; if (bad) break;
@@ -8534,7 +8567,7 @@ const cine = (() => {
     S.yaw += R(-0.02, 0.02) * S.fov * RAD; S.pitch += R(-0.015, 0.015) * S.fov * RAD; S.lean = c.hand ? R(-0.4, 0.4) : 0; S.cx = R(-0.07, 0.07); S.cyo = R(-0.02, 0.06); S.lx = 0; S.fresh = true;
   }
   return {
-    get on() { return prefs.cine !== false; }, S, dealt, sit, tests: { walled, roofed, pillar, veiled, HOUSES },
+    get on() { return prefs.cine !== false; }, S, dealt, sit, tests: { walled, roofed, pillar, veiled, screened, HOUSES },
     get take() { return S.take; },
     // a slow drift for the plain shots of the yard
     breathe(now, k) { if (!k) return; const a = 0.32 * RAD * k * calm * clamp(camera.fov / 40, 0.4, 1.2); camera.rotateY(a * (n1(now * 0.4, 3) + n1(now * 1.4, 5) * 0.35)); camera.rotateX(a * (n1(now * 0.36, 7) + n1(now * 1.6, 9) * 0.35)); camera.rotateZ(a * n1(now * 0.28, 11)); },
