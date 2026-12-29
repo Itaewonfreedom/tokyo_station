@@ -598,15 +598,15 @@ const asphaltTex = canvasTex(512, 512, (g, w, h) => {
 });
 const paverTex = canvasTex(512, 512, (g, w, h) => {
   const R = (a, b) => a + Math.random() * (b - a);
-  g.fillStyle = '#6d6a64'; g.fillRect(0, 0, w, h);                 // grout
+  g.fillStyle = '#93908a'; g.fillRect(0, 0, w, h);                 // grout
   const rows = 8, rh = h / rows;                                     // 8 courses per tile
   for (let r = 0; r < rows; r++) {
     const off = (r % 2) * 0.5, n = 4;
     for (let k = -1; k < n; k++) {
       const x0 = (k + off) * w / n, x1 = x0 + w / n;
-      const t = R(0.86, 1.08), base = [190, 184, 172].map(c => c * t | 0);
+      const t = R(0.92, 1.05), base = [198, 194, 186].map(c => c * t | 0);
       g.fillStyle = `rgb(${base[0]},${base[1]},${base[2]})`;
-      g.fillRect(x0 + 2, r * rh + 2, x1 - x0 - 4, rh - 4);
+      g.fillRect(x0 + 1.4, r * rh + 1.4, x1 - x0 - 2.8, rh - 2.8);
       for (let i = 0; i < 220; i++) {                              // granite grain
         const v = R(-1, 1); g.fillStyle = v > 0 ? `rgba(255,255,255,${0.12 * v})` : `rgba(0,0,0,${-0.14 * v})`;
         g.fillRect(R(x0 + 2, x1 - 2), R(r * rh + 2, (r + 1) * rh - 2), R(1, 2.4), R(1, 2.4));
@@ -1785,7 +1785,7 @@ const [deckTex, deckBump] = (() => {
     const q = w / DECK_W; g.scale(1, 1); sd = 5;
     g.fillStyle = bump ? '#808080' : '#8e897f'; g.fillRect(0, 0, w, h);
     const T = 0.4;
-    for (let y = 0; y < DECK_V - 0.01; y += T) for (let x = 1.35; x < DECK_W; x += T) { const v = rnd(); if (!bump) { g.fillStyle = `rgba(${v > 0.5 ? '255,250,238' : '48,45,42'},${0.03 + rnd() * 0.10})`; g.fillRect(x * q, y * q, T * q, T * q); } }
+    for (let y = 0; y < DECK_V - 0.01; y += T) for (let x = 1.35; x < DECK_W; x += T) { const v = rnd(); if (!bump) { g.fillStyle = `rgba(${v > 0.5 ? '255,250,238' : '48,45,42'},${0.012 + rnd() * 0.042})`; g.fillRect(x * q, y * q, T * q, T * q); } }
     g.fillStyle = bump ? '#5c5c5c' : 'rgba(66,64,60,.55)';
     for (let y = 0; y < DECK_V; y += T) g.fillRect(1.35 * q, y * q, w, Math.max(1, 0.006 * q)); for (let x = 1.35; x < DECK_W; x += T) g.fillRect(x * q, 0, Math.max(1, 0.006 * q), h);
     // the strip between tactile row and edge: broom-finished concrete slabs, 1.3 m long
@@ -1795,12 +1795,12 @@ const [deckTex, deckBump] = (() => {
     // tactile blocks
     for (let y = 0; y < DECK_V - 0.01; y += 0.325) {
       const x0 = 0.95 * q, s = 0.3 * q, y0 = y * q, sh = 0.325 * q;
-      if (!bump) { const v = 214 + rnd() * 16; g.fillStyle = `rgb(${v | 0},${(v * 0.80) | 0},${(v * 0.20) | 0})`; g.fillRect(x0, y0, s, sh - 1.5); g.fillStyle = 'rgba(70,56,20,.55)'; g.fillRect(x0, y0 + sh - 1.5, s, 1.5); }
+      if (!bump) { const v = 192 + rnd() * 26; g.fillStyle = `rgb(${v | 0},${(v * 0.785) | 0},${(v * (0.24 + rnd() * 0.06)) | 0})`; g.fillRect(x0, y0, s, sh - 1.5); g.fillStyle = 'rgba(70,56,20,.55)'; g.fillRect(x0, y0 + sh - 1.5, s, 1.5); }
       for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) { g.beginPath(); g.arc(x0 + (a + 0.5) * s / 5, y0 + (b + 0.5) * sh / 5, 0.017 * q, 0, 7); g.fillStyle = bump ? '#dedede' : 'rgba(255,238,150,.5)'; g.fill(); if (!bump) { g.beginPath(); g.arc(x0 + (a + 0.5) * s / 5 + 0.8, y0 + (b + 0.5) * sh / 5 + 1.2, 0.017 * q, 0.2, 2.4); g.strokeStyle = 'rgba(90,70,10,.5)'; g.lineWidth = 1; g.stroke(); } }
-      if (!bump) { g.fillStyle = '#d2ab2c'; g.fillRect(x0 + s + 0.02 * q, y0, 0.1 * q, sh - 1.5); } g.fillStyle = bump ? '#d0d0d0' : 'rgba(255,240,160,.5)'; g.fillRect(x0 + s + 0.05 * q, y0 + 2, 0.035 * q, sh - 6);
+      if (!bump) { g.fillStyle = '#c0a03a'; g.fillRect(x0 + s + 0.02 * q, y0, 0.1 * q, sh - 1.5); } g.fillStyle = bump ? '#d0d0d0' : 'rgba(255,240,160,.5)'; g.fillRect(x0 + s + 0.05 * q, y0 + 2, 0.035 * q, sh - 6);
     }
-    if (!bump) { for (let i = 0; i < 46; i++) { const x = (1.4 + rnd() * 1.2) * q, y = rnd() * h, r = 1 + rnd() * 2.6; g.fillStyle = `rgba(40,38,36,${0.12 + rnd() * 0.2})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }   // gum, scuffs, traffic wear
-      for (let i = 0; i < 26; i++) { const x = rnd() * w, y = rnd() * h, r = 30 + rnd() * 90, z = g.createRadialGradient(x, y, 0, x, y, r); z.addColorStop(0, `rgba(60,56,50,${0.04 + rnd() * 0.07})`); z.addColorStop(1, 'rgba(60,56,50,0)'); g.fillStyle = z; g.fillRect(x - r, y - r, 2 * r, 2 * r); } }
+    if (!bump) { for (let i = 0; i < 70; i++) { const x = (1.0 + rnd() * 1.2) * q, y = rnd() * h, r = 1 + rnd() * 2.6; g.fillStyle = `rgba(40,38,36,${0.12 + rnd() * 0.2})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }   // gum, scuffs, traffic wear
+      for (let i = 0; i < 44; i++) { const x = rnd() * w, y = rnd() * h, r = 24 + rnd() * 80, z = g.createRadialGradient(x, y, 0, x, y, r); z.addColorStop(0, `rgba(60,56,50,${0.04 + rnd() * 0.07})`); z.addColorStop(1, 'rgba(60,56,50,0)'); g.fillStyle = z; g.fillRect(x - r, y - r, 2 * r, 2 * r); } }
   };
   void k;
   const a = canvasTex(W, H, paint(false)), b = canvasTex(W / 2, H / 2, paint(true)); b.colorSpace = THREE.NoColorSpace; return [a, b];
@@ -2250,7 +2250,7 @@ function plantTrees(kind, list, parent, hue, rnd = Math.random) {       // list:
   for (const q of list) { const k = list.length > 60 ? Math.floor(q[0] / 240) + ',' + Math.floor(q[2] / 240) : ''; (blocks.get(k) || blocks.set(k, []).get(k)).push(q); }
   for (const L of blocks.values()) {
     const im = new THREE.InstancedMesh(geo, leafMat, L.length);
-    L.forEach(([x, y, z, k], i) => { m.makeRotationY(rnd() * 6.283).scale(S.set(k * (0.88 + rnd() * 0.24), k * (0.88 + rnd() * 0.26), k * (0.88 + rnd() * 0.24))).setPosition(x, y, z); im.setMatrixAt(i, m); im.setColorAt(i, c.setHSL(hue + (rnd() - 0.5) * 0.045, 0.22 + rnd() * 0.12, 0.40 + rnd() * 0.12)); });
+    L.forEach(([x, y, z, k], i) => { m.makeRotationY(rnd() * 6.283).scale(S.set(k * (0.88 + rnd() * 0.24), k * (0.88 + rnd() * 0.26), k * (0.88 + rnd() * 0.24))).setPosition(x, y, z); im.setMatrixAt(i, m); im.setColorAt(i, c.setHSL(hue + (rnd() - 0.5) * 0.045, 0.22 + rnd() * 0.12, (kind === TREE.pine ? 0.25 : 0.40) + rnd() * 0.12)); });
     im.computeBoundingSphere(); im.castShadow = im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; parent.add(im); lodList.push([im, geo, low, far]);
   }
 }
@@ -2472,13 +2472,13 @@ const plazaRects = TPLAZAS.map(P => [P.x0, P.x1, P.z0, P.z1]), lawnRects = [-1, 
   const park = new THREE.Group();
   const lawnMat = worldMat(grassTex, 2.4, { color: 0xc8d0b0, roughness: 1 });
   const paveMat = worldMat(paverTex, 4.8, { color: 0xe6e1d6, roughness: 0.9 });       // large granite slabs
-  const axisMat = worldMat(paverTex, 6, { color: 0xffffff, roughness: 0.85 });
+  const axisMat = worldMat(paverTex, 3.6, { color: 0xffffff, roughness: 0.85 });
   const roadMat = worldMat(asphaltTex, 5, { color: 0xc6c1b8, roughness: 0.95 });
   const islandMat = worldMat(paverTex, 2.4, { color: 0xbfbbb2, roughness: 0.92 });
   const canopyMat = new THREE.MeshStandardMaterial({ color: 0x3e4247, roughness: 0.6, metalness: 0.3 });
   const flat = (w, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, d), mat); m.position.set(x, y, z); m.receiveShadow = true; park.add(m); };
   const { x0, x1, z0, z1 } = PLAZA;
-  flat(x1 - x0, z1 - z0, paveMat, (x0 + x1) / 2, 0.02, (z0 + z1) / 2);
+  flat(x1 - x0 + 6, z1 - z0, paveMat, (x0 + x1) / 2 + 3, 0.02, (z0 + z1) / 2);        // (right up to the walls)
   flat(x1 - x0 + 120, 14, axisMat, (x0 + x1) / 2 - 60, 0.05, 0);           // the axis runs on west
   const lawn2 = worldMat(grassTex, 2.4, { color: 0xa9b78e, roughness: 1 });                 // mown in alternating stripes
   for (const s of [-1, 1]) for (let k = 0; k < 8; k++) flat(29, 1.5, k % 2 ? lawnMat : lawn2, -122, 0.06, s * 15 - 5.25 + k * 1.5);
@@ -2873,7 +2873,11 @@ vec3 personDress(vec3 col) {
       if (arm && p.y < .872) col = vec3(.72);
     } else if (!arm) {
       if (puff) col *= .62 + .38 * smoothstep(.0, .35, abs(sin((p.y - .02) * 34.)));
-      if (h < .5) col *= 1. - .5 * f * (1. - smoothstep(.002, .005 + px, abs(p.x)));                              // zip
+      if (!puff && h > .40 && h < .90) {                                          // a jacket or cardigan worn open over something lighter
+        float ax = abs(p.x + .006 * sin(h * 50.)), o = .026 + .034 * smoothstep(1.42, .84, p.y) + .005 * sin(p.y * 19. + h * 40.), q = fract(vHab * 6.1), sh = f * (1. - smoothstep(o - px, o + px, ax));
+        vec3 inn = q < .38 ? vec3(.72, .72, .70) : q < .55 ? vec3(.30, .31, .33) : q < .72 ? vec3(.035, .036, .04) : q < .86 ? vec3(.52, .45, .35) : mix(vec3(.70, .70, .68), vec3(.05, .07, .13), step(.5, fract(p.y * 26.)));
+        col = mix(col, inn * (.88 + .12 * sin(p.y * 40. + p.x * 60.)), sh); col *= 1. - .55 * f * (1. - smoothstep(0., .010 + px, abs(ax - o - .004))); col *= 1. + .10 * f * (1. - smoothstep(0., .006 + px, abs(ax - o - .022))); }
+      else if (h < .5) col *= 1. - .5 * f * (1. - smoothstep(.002, .005 + px, abs(p.x)));                              // zip
       else if (h > .90) col = mix(col, lum > .3 ? vec3(.10, .12, .18) : vec3(.62, .61, .57), step(.5, fract(p.y * 17.)) * step(1.08, p.y) * step(p.y, 1.36) * .8);     // stripes
       else if (h > .74 && f > 0.) col = mix(col, vec3(.70, .69, .65), (1. - smoothstep(.012, .014 + px, length(vec2(p.x - .062, (p.y - 1.27) * 1.4)))) * .8);     // a small badge
       col *= 1. - .28 * (1. - smoothstep(.735, .742 + px, p.y)); if (h > .3 && h < .5) col = mix(col, vec3(.68), (1. - smoothstep(.0, .035, abs(p.x) - (p.y - 1.40))) * f * step(1.40, p.y));
@@ -3015,8 +3019,8 @@ function facadeMaterial(windows, bay = STATION_BAY, banded = false) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FACADE_GLSL)
       .replace('#include <map_fragment>', `#include <map_fragment>
-  const vec3 BRICK = vec3(0.385, 0.088, 0.046), STONE = vec3(0.640, 0.585, 0.480),
-             GRANITE = vec3(0.60, 0.56, 0.49), MORTAR = vec3(0.52, 0.49, 0.44), GLASS = vec3(0.045, 0.052, 0.06);
+  const vec3 BRICK = vec3(0.325, 0.090, 0.058), STONE = vec3(0.600, 0.575, 0.520),
+             GRANITE = vec3(0.55, 0.53, 0.49), MORTAR = vec3(0.52, 0.49, 0.44), GLASS = vec3(0.045, 0.052, 0.06);
   const float P = ${bay.toFixed(4)};
   vec3 on = normalize(vON);
   float fu = abs(on.x) > abs(on.z) ? vOP.z : vOP.x, fy = vOP.y;
@@ -3062,14 +3066,17 @@ function facadeMaterial(windows, bay = STATION_BAY, banded = false) {
   float glass = fcP(fu + P * .5, P, P * .5 - hw1, P * .5 + hw1, wu) * fcL(ly, y0, y1, wy);
   float frame = max(fcP(fu + P * .5, P, P * .5 - hw2, P * .5 + hw2, wu) * fcL(ly, y0 - fb, fl < 0.5 ? y1 + fb : y1 + 0.38, wy) - glass, 0.);
   // glazing bars: a centre mullion, quarter bars and two transoms, plus the sash itself
-  float bu2 = fcP(fu + P * .5, P, P * .5 - .045, P * .5 + .045, wu) + fcP(fu + P * .5, P, P * .5 - hw * .5 - .03, P * .5 - hw * .5 + .03, wu) + fcP(fu + P * .5, P, P * .5 + hw * .5 - .03, P * .5 + hw * .5 + .03, wu)
-            + fcP(fu + P * .5, P, P * .5 - hw, P * .5 - hw + .09, wu) + fcP(fu + P * .5, P, P * .5 + hw - .09, P * .5 + hw, wu);
-  float t1 = mix(y0, y1, .64), t2 = mix(y0, y1, .32), bv = fcL(ly, t1 - .045, t1 + .045, wy) + fcL(ly, t2 - .03, t2 + .03, wy) + fcL(ly, y0, y0 + .09, wy);
-  float sash = clamp(1. - (1. - min(bu2, 1.)) * (1. - min(bv, 1.)), 0., 1.) * vert; if (wu > .5) sash = mix(sash, .26, smoothstep(.5, 1.2, wu)) * vert;
+  float cb = fcP(fu + P * .5, P, P * .5 - .065, P * .5 + .065, wu) + fcP(fu + P * .5, P, P * .5 - hw, P * .5 - hw + .085, wu) + fcP(fu + P * .5, P, P * .5 + hw - .085, P * .5 + hw, wu);
+  float t1 = mix(y0, y1, fl > .5 && fl < 1.5 ? .76 : .70), bv = (fl > 1.5 ? 0. : fcL(ly, t1 - .055, t1 + .055, wy)) + fcL(ly, y0, y0 + .11, wy) + (fl > .5 ? fcL(ly, y1 - .08, y1, wy) : 0.);
+  float thin = max(fcP(fu + P * .5, P, P * .5 - hw * .5 - .016, P * .5 - hw * .5 + .016, wu) + fcP(fu + P * .5, P, P * .5 + hw * .5 - .016, P * .5 + hw * .5 + .016, wu), fcP(ly - y0, (y1 - y0) / 6., (y1 - y0) / 12. - .015, (y1 - y0) / 12. + .015, wy));
+  float sash = clamp(max(1. - (1. - min(cb, 1.)) * (1. - min(bv, 1.)), thin * .62), 0., 1.) * vert; if (wu > .5) sash = mix(sash, .30, smoothstep(.5, 1.2, wu)) * vert;
   // the sash sits 25 cm back in the wall: the reveal shades its top and one side
   float nr = 1. - smoothstep(.10, .5, wu), reveal = smoothstep(0.42, 0.0, (fl < 0.5 ? y1 - hw + sqrt(max(hw * hw - du * du, 0.)) : y1) - ly) * 0.75 + mix(.16, smoothstep(0.2, 0.0, du + hw) * 0.5, nr);
   glass *= vert; frame *= vert;
   col = mix(col, STONE, frame);
+  if (fl > .5) { float yh = y1 + .38, hood = fcP(fu + P * .5, P, P * .5 - hw2 - .14, P * .5 + hw2 + .14, wu) * vert, sill = fcP(fu + P * .5, P, P * .5 - hw2 - .10, P * .5 + hw2 + .10, wu) * fcL(ly, y0 - fb - .10, y0 - fb, wy) * vert;
+    float led = hood * fcL(ly, yh, yh + .15, wy); col = mix(col, STONE * 1.05, max(led, sill));                    // a moulded hood over the window and a sill under it, each with its shadow
+    col *= 1. - .42 * hood * fcL(ly, yh - .16, yh, wy) - .30 * fcP(fu + P * .5, P, P * .5 - hw2 - .10, P * .5 + hw2 + .10, wu) * fcL(ly, y0 - fb - .24, y0 - fb - .10, wy) * vert; }
   // each window's own habits, blending to the average once windows are smaller than a few pixels
   vec2 pane = vec2(floor(fu / P + 0.5), fl); float one = 1. - smoothstep(.30, .9, wu);
   float drawn = smoothstep(0.38 * hw - .04, 0.38 * hw + .04, ax);
@@ -3102,7 +3109,7 @@ const station = new THREE.Group();
   station.userData.glowMats = glowMats;
   const facW = facadeMaterial(true), facB = facadeMaterial(true, STATION_BAY, true), facP = facadeMaterial(false);
   glowMats.push(facW, facB);
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd2c9b5, roughness: 0.8 });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0xcbc7bc, roughness: 0.8 });
   // stone and copper join in the evening light
   const upBy = (m, k) => { m.onBeforeCompile = sh => { patchStation(sh);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP;\nvarying vec3 vON;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvOP = position; vON = normal;');
@@ -4696,15 +4703,19 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
       const avoid = [...plazaRects, ...lawnRects, [CARPARK.x0, CARPARK.x1, CARPARK.z0, CARPARK.z1]];
       const segOK = (a, b) => avoid.every(R => !segHitsRect(a, b, R, 2.6));
       const pickTo = (from, list) => { for (let k = 0; k < 12; k++) { const c = list[(Math.random() * list.length) | 0]; if (c !== from && segOK(from, c)) return c; } return null; };
-      for (let i = 0; i < 90; i++) {
+      for (let i = 0; i < 150; i++) {
         const a = ents[(Math.random() * ents.length) | 0], b = pickTo(a, outs);
         if (!b) continue;
         peds.push({ mode: 'plaza', a, b, k: Math.random(), v: 1.1 + Math.random() * 0.4, look: makeLook(), ph: Math.random() * 6, dir: Math.random() < 0.5 ? 1 : -1, j: (Math.random() - 0.5) * 4 });
       }
+      for (let g = 0; g < 26; g++) {
+        const cx = -138 + Math.random() * 56, cz = (Math.random() < 0.6 ? 6.2 : 30) * (Math.random() * 2 - 1), n = 1 + (Math.random() * 3.6 | 0); if (avoid.some(R => inRect(cx, cz, R, 2.4)) || PLAZA_LAMPS.some(([x, z]) => Math.hypot(x - cx, z - cz) < 1.6)) continue;
+        for (let k = 0; k < n; k++) { const a = k / n * 6.283 + Math.random() * 0.7, d = n > 1 ? 0.55 + Math.random() * 0.25 : 0; peds.push({ mode: 'stand', x: cx + Math.sin(a) * d, z: cz + Math.cos(a) * d, yaw: g % 3 ? a + Math.PI + (Math.random() - 0.5) * 0.9 : 1.571 + (Math.random() - 0.5) * 0.7, look: makeLook(), ph: Math.random() * 6 }); }
+      }
       // the Yaesu pavement: along the shops, to and from the taxi rank; and on the bus island
       for (let i = 0; i < 74; i++) { const on = i < 10 ? YF.docks[i % 2] : null, at = z => on ? YF.x(YF.dock[0] + 0.5 + Math.random() * 0.4, z) : i % 3 ? lerp(hugX(z) + GR.w * 0.72 + 1.6, YF.x(YF.kerb - 2.2, z), Math.random()) : YF.x(YF.kerb - 2.2 - Math.random() * 2, z), z0 = on ? on[0] + 2 : GR.z0 + 4, z1 = on ? on[1] - 2 : GR.z1 - 4, a = z0 + Math.random() * (z1 - z0), b = i % 4 || on ? z0 + Math.random() * (z1 - z0) : a + (Math.random() - 0.5) * 12, end = Math.min(z1, Math.max(z0, b)), roam = () => { const z = z0 + Math.random() * (z1 - z0); return i % 4 || on ? [at(z), z] : [hugX(z) + GR.w * 0.72 + 1.2, z]; };
         peds.push({ mode: 'plaza', a: [at(a), a], b: i % 4 || on ? [at(end), end] : [hugX(end) + GR.w * 0.72 + 1.2, end], y0: 0.17, roam, k: Math.random(), v: 1.0 + Math.random() * 0.4, look: makeLook(), ph: Math.random() * 6, dir: Math.random() < 0.5 ? 1 : -1, j: on ? 0 : (Math.random() - 0.5) * 2 }); }
-      const figs = makePeople(260, cityNear);
+      const figs = makePeople(380, cityNear);
       // where a sidewalk walker is: edge, along-distance, side → world x/z and unit vectors
       const latOf = (E, l) => E.ts || E.paved ? 0.6 + l * 1.4 : E.a.x < 0 ? 0.1 + l * 2.2 : 0.1 + l * 0.55;
       const pedPos = (E, fwd, s, side, lat) => {
@@ -4747,6 +4758,7 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
         figs.begin();
         peds.forEach((p, i) => {
           let x, z, y = 0.16;
+          if (p.mode === 'stand') { figs.put(p.x, 0.08, p.z, p.yaw, p.ph, 0, p.look); return; }
           if (p.mode === 'walk' && p.q) {
             // corner / crosswalk waypoints: wait at the kerb for the walk phase
             const w = p.q[0];
@@ -6696,7 +6708,7 @@ function doorWorld(t, i, out, off = 0.6) {
    pops in or out: they surface from / sink into a stairwell. */
 const furniture = PLATFORMS.map(() => []);      // per platform: [z, half length, half width] of what stands in the middle
 const crowd = (() => {
-  const N = 1300;
+  const N = 1700, pickPl = () => Math.random() < 0.72 ? (Math.random() * 5) | 0 : 5 + ((Math.random() * (PLATFORMS.length - 5)) | 0);      // the commuter platforms are far busier
   const figs = makePeople(N, scene);
   const people = [];   // { pl, t, pts:[[x,y,z]], i, speed, delay, board, wait, ph, col, sink }
   // platform frame at z: centre x, usable half-width
@@ -6822,11 +6834,11 @@ const crowd = (() => {
     if (p && here) { [p.x, p.y, p.z] = p.pts[p.pauseAt]; p.i = p.pauseAt + 1; p.delay = p.linger * Math.random(); p.yaw = p.face; }
   }
   function wander(dt) {
-    if (!seeded) { seeded = true; for (let n = 0; n < 460; n++) { const pi = (Math.random() * PLATFORMS.length) | 0, pl = PLATFORMS[pi]; loiter(pi, pl.off + (Math.random() - 0.5) * (pl.len - 60), true); } }
+    if (!seeded) { seeded = true; for (let n = 0; n < 760; n++) { const pi = pickPl(), pl = PLATFORMS[pi]; loiter(pi, pl.off + (Math.random() - 0.5) * (pl.len - 60), true); } }
     wanderT -= dt; if (wanderT > 0) return;
-    wanderT = 0.10 + Math.random() * 0.2; amb = 0; for (const p of people) if (p.amb) amb++;
-    if (amb > 520) return;
-    const pi = (Math.random() * PLATFORMS.length) | 0, pl = PLATFORMS[pi], near = camera.position.z + (Math.random() - 0.5) * 90, zz = Math.random() < 0.55 && near > pl.z0 + 30 && near < pl.z1 - 30 ? near : pl.off + (Math.random() - 0.5) * (pl.len - 60);      // (rather where someone is looking)
+    wanderT = 0.07 + Math.random() * 0.13; amb = 0; for (const p of people) if (p.amb) amb++;
+    if (amb > 840) return;
+    const pi = pickPl(), pl = PLATFORMS[pi], near = camera.position.z + (Math.random() - 0.5) * 90, zz = Math.random() < 0.55 && near > pl.z0 + 30 && near < pl.z1 - 30 ? near : pl.off + (Math.random() - 0.5) * (pl.len - 60);      // (rather where someone is looking)
     if (Math.hypot(camera.position.x - platX(pl, zz), camera.position.z - zz) < 260) loiter(pi, zz, false);
   }
   function update(dt) {
