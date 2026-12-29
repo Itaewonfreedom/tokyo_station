@@ -841,6 +841,20 @@ vec3 lampLine(int i, vec3 p, vec3 n) {
   float pool = (0.64 + 0.36 * cos(6.2831853 * p.z / 7.)) * smoothstep(-.35, .8, L.y);
   return vec3(b + zin * ndl * pool * (1. - d2 / 130.) / (1. + d2 / 6.));
 }
+// the brick station by night, as it is really lit: small floods at the foot of the wall
+// and on every ledge graze the storey above them, the hall fronts brighter than the
+// wings, and the drums and domes glow from lights hidden on the roof round them
+vec3 facadeGlow(vec3 p, vec3 n) {
+  float zd = abs(abs(p.z) - 85.0), hall = 1. - smoothstep(13., 16., zd), mid = 1. - smoothstep(9., 13., abs(p.z)), end = 1. - smoothstep(126., 136., abs(p.z)), g = 0.;
+  for (int k = 0; k < 3; k++) { float y0 = k == 0 ? .2 : k == 1 ? 6.2 : 11.2, h = p.y - y0; if (h < 0.) continue;
+    float w = .22 + h * .32, u = (fract(p.z / 3.6 + .5 * float(k)) - .5) * 3.6;          // a cone from every lamp, 3.6 m apart
+    g += (.35 + 1.15 * exp(-u * u / (w * w) * .5) * (.55 + .45 * exp(-h))) * exp(-h / 4.2) * (1. - smoothstep(6.5, 9., h)); }
+  float side = max(-n.x, 0.) + .35 * abs(n.z) + .25 * max(-n.y, 0.);
+  vec3 c = mix(vec3(1., .74, .29), vec3(1., .68, .22), smoothstep(2., 16., p.y)) * (g * 1.25 + .10) * side * end * (.60 + 1.25 * hall + .45 * mid) * (1. - smoothstep(19., 21., p.y));
+  float rd = length(vec2(p.x + 64.4, zd));
+  if (p.y > 17.5 && rd < 13.) c += vec3(1., .84, .58) * (4.6 * exp(-max(p.y - 20., 0.) / 3.0) + .5) * (1. - .6 * max(n.y, 0.)) * (1. - smoothstep(31., 36., p.y));
+  return c;
+}
 // x = open sky left (1 outside), rgb light of the lamps in yzw
 vec4 stationLight(vec3 pv, vec3 nv) {
   mat3 R = transpose(mat3(viewMatrix));
@@ -862,10 +876,6 @@ vec4 stationLight(vec3 pv, vec3 nv) {
       a += (1. - smoothstep(130., 180., abs(p.z))) * (1. - .55 * smoothstep(LAMP_Y - .4, LAMP_Y + .8, p.y)) * step(p.y, LAMP_Y + 4.) * 0.07 * (0.55 + 0.45 * max(n.y, 0.));
       c = vec3(1.0, 0.91, 0.78) * a * 5.4 * k;
     }
-  } else if (uNight > 0.01 && p.x > -78. && p.x < -54.) {
-    // floodlit Marunouchi facade (west faces of the brick station)
-    vec3 n = normalize(R * nv);
-    c = vec3(1.0, 0.74, 0.46) * (1. - smoothstep(126., 136., abs(p.z))) * max(-n.x, 0.) * (0.5 + 0.5 * clamp(1. - p.y / 26., 0., 1.)) * 1.6 * uNight;
   }
   if (uNight > 0.01 && p.y < 9. && (p.x < -76. || p.x > 150. || p.y < 7.2)) {
     // street level: the lit facade spills over the plaza, lamps and shop fronts fill the streets
@@ -873,7 +883,7 @@ vec4 stationLight(vec3 pv, vec3 nv) {
     c += (vec3(1.0, 0.78, 0.50) * spill * 0.75 + vec3(1.0, 0.86, 0.68) * 0.19 * (1. - smoothstep(4., 9., p.y))) * up * uNight;
     vec2 sv = (p.xz + ${STREET_R}.) / ${2 * STREET_R}.; if (sv.x > 0. && sv.x < 1. && sv.y > 0. && sv.y < 1.) c += vec3(1.0, 0.85, 0.64) * texture2D(uStreet, sv).r * 3.9 * up * (1. - smoothstep(5., 8.5, p.y)) * uNight;
   }
-  if (uNight > 0.01 && p.x > -78. && p.x < -54. && p.y > ${(DECK - 1).toFixed(1)}) c += vec3(1.0, 0.74, 0.46) * (1. - smoothstep(126., 136., abs(p.z))) * max(-(R * nv).x, 0.) * (0.5 + 0.5 * clamp(1. - p.y / 26., 0., 1.)) * 1.6 * uNight;
+  if (uNight > .01 && p.x > -79. && p.x < -53. && abs(p.z) < 138.) c += facadeGlow(p, normalize(R * nv)) * uNight;
   return vec4(sky, c);
 }
 /* What a glossy surface under a canopy sees above it: not the sky but the
@@ -3158,7 +3168,7 @@ vec3 cityLamp(vec2 cell, float s, float face) {
   float zw = 3. + floor(hsh(vec3(s, face, cell.y + .5)) * 4.), zone = floor((cell.x + floor(hsh(vec3(s, cell.y, 9.1)) * zw)) / zw);
   float on = step(hsh(vec3(s, face + 11., band)), pF) * step(hsh(vec3(s + face * 7., cell.y, zone)), pZ) * step(.08, hsh(vec3(cell, s + face)));
   float temp = clamp(hsh(vec3(s, 2.2, 7.7)) * .8 + (hsh(vec3(s, zone, cell.y * .37)) - .5) * .25, 0., 1.);
-  vec3 c = temp < .5 ? mix(vec3(1., .72, .42), vec3(1., .88, .70), temp * 2.) : mix(vec3(1., .88, .70), vec3(.84, .9, 1.), temp * 2. - 1.);
+  vec3 c = temp < .5 ? mix(vec3(1., .72, .42), vec3(1., .88, .70), temp * 2.) : mix(vec3(1., .88, .70), vec3(.90, .94, .92), temp * 2. - 1.);
   return c * on * (.5 + .5 * hsh(vec3(zone, s, cell.y + face)));
 }
 `;
@@ -3211,7 +3221,7 @@ const CITY_MAP = `
       room = mix(room, vec3(.40, .39, .36), bl); li = mix(li, .55, bl * nf);
       float sh = nf * (smoothstep(.16, 0., q.w - fp.y) * .55) * step(.1, D);                       // the head of the opening keeps the top of the pane in shade
       ctCol = mix(ctCol, tint * (1. - sh), glass); ctMetal = mix(ctMetal, .93, glass); ctRough = mix(ctRough, .07, glass); ctGlass = glass; ctJit = nf * glass * (ph - .5);
-      ctGlow = room * glass * .20 * (1. - uDark) * (1. - .7 * sh) + cityLamp(cell, seed, face) * li * glass * (.98 - .5 * bl) * uNight;
+      ctGlow = room * glass * .20 * (1. - uDark) * (1. - .7 * sh) + cityLamp(cell, seed, face) * li * glass * (.70 - .34 * bl) * uNight;
     }
     // the first 4.4 m: shop fronts — glass bays between piers under a sign band, lit from inside after dark
     if (ctW.y < 4.4 && vB.w < .5) {
@@ -3281,6 +3291,7 @@ function cityWalls(pts, y0, h, fam, { far = false, seed = (citySeed = (citySeed 
   }
   const box4 = P.length === 4, m0 = [(P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2], cc = box4 ? [(P[0][0] + P[2][0]) / 2, (P[0][1] + P[2][1]) / 2] : [P.reduce((s, p) => s + p[0], 0) / P.length, zc], L0 = Math.hypot(P[1][0] - P[0][0], P[1][1] - P[0][1]) || 1, ex = (P[1][0] - P[0][0]) / L0, ez = (P[1][1] - P[0][1]) / L0;
   const loc = q => [(q[0] - cc[0]) * ex + (q[1] - cc[1]) * ez, -(q[0] - cc[0]) * ez + (q[1] - cc[1]) * ex], H2 = box4 ? [L0 / 2, Math.hypot(m0[0] - cc[0], m0[1] - cc[1])] : [400, 400];
+  if (cap && y1 > 62 && P.length < 13 && P.every((p, i) => Math.hypot(p[0] - P[(i + 1) % P.length][0], p[1] - P[(i + 1) % P.length][1]) > 9)) for (const [x, z] of P) redLights.push(x, y1 + 0.9, z);
   if (cap) for (const f of THREE.ShapeUtils.triangulateShape(P.map(([x, z]) => new THREE.Vector2(x, z)), [])) {
     const [a, b, c] = f.map(i => P[i]), up = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) > 0;
     for (const q of up ? [a, b, c] : [a, c, b]) { const [lx, lz] = loc(q); C.p.push(q[0], y1, q[1]); C.n.push(0, 1, 0); C.m.push(lx, lz); C.b.push(fam, seed, H2[0], H2[1]); }        // roofs carry their own plan instead: place on it, half length and half width
@@ -3288,7 +3299,13 @@ function cityWalls(pts, y0, h, fam, { far = false, seed = (citySeed = (citySeed 
   return seed;
 }
 const cityBox = (x, z, w, d, y0, h, fam, o) => cityWalls([[x - w / 2, z - d / 2], [x + w / 2, z - d / 2], [x + w / 2, z + d / 2], [x - w / 2, z + d / 2]], y0, h, fam, o);
+// obstruction lights: red, at the corners of every roof above 60 m, slowly breathing together tower by tower
+const redLights = [];
+const redMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uN: stationU.uNight, uT: skyUniforms.uCloudT, uFar: { get value() { return scene.fog.far; } }, uPx: { get value() { return renderer.getPixelRatio(); } } },
+  vertexShader: 'uniform float uN, uT, uFar, uPx; varying float vK; void main() { vec4 q = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * q; float d = -q.z, ph = floor(position.y * 7.) * 1.7; vK = uN * (.25 + .75 * pow(.5 + .5 * sin(uT / .0012 * 2.1 + ph), 1.6)) * (1. - .7 * smoothstep(uFar * .5, uFar * 1.1, d)); gl_PointSize = uPx * clamp(620. / d, 2.4, 9.); if (uN < .02 || d > uFar * 1.1) gl_Position = vec4(2., 2., 2., 1.); }',
+  fragmentShader: 'varying float vK; void main() { float r = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(vec3(3.2, .10, .05) * vK * (1. - smoothstep(.35, 1., r)), 1.); }' });
 function cityBuild(near, farG) {
+  if (redLights.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(redLights, 3)); const m = new THREE.Points(g, redMat); m.frustumCulled = false; m.renderOrder = 10; m.userData.noFade = m.userData.noOcclude = true; near.add(m); redLights.length = 0; }
   for (const C of cityChunks.values()) {
     const g = new THREE.BufferGeometry(), n = C.p.length / 3, N = new Int8Array(n * 4); for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) N[i * 4 + k] = Math.round(C.n[i * 3 + k] * 127);
     g.setAttribute('position', new THREE.Float32BufferAttribute(C.p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 4, true));
