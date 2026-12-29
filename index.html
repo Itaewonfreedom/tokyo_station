@@ -255,6 +255,12 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+/* three.js uploads an instanced mesh's matrices once per value of this counter,
+   but counts up only after it has gathered the scene: whatever the shadow pass
+   touched last time is taken for done in the next picture and drawn where it was
+   a frame ago. With the shadow map drawn every other frame the trains stepped
+   back and forth by a frame's travel. Counting before each picture cures it. */
+{ const draw = renderer.render; renderer.render = function (s, c) { renderer.info.render.frame++; draw.call(renderer, s, c); }; }
 document.getElementById('app').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();

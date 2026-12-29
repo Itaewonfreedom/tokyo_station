@@ -1,0 +1,6 @@
+// are moving things drawn where they are now? Shadows every other picture, as in the app; each picture is drawn twice — if the first one showed an old position the two differ
+const log = { views: [] }; const R = S.renderer, gl = R.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight; S.run(6, 20); R.shadowMap.autoUpdate = false;
+const grab = () => { R.render(S.scene, S.camera); const a = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; }, diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) n++; return n; };
+let sum = 0; for (let k = 0; k < 10; k++) { S.run(1.5, 20); const t = S.trains.filter(q => q.group.visible && Math.abs(q.cars[2].position.z) < 500).sort((a, b) => b.speed - a.speed)[0], c = t.cars[2].position; cam([c.x - 5, c.y + 9, c.z + 22], [c.x, c.y + 2, c.z], 60);
+  R.shadowMap.needsUpdate = true; R.render(S.scene, S.camera); S.run(1 / 30, 30); R.shadowMap.needsUpdate = false; const a = grab(), b = grab(), d = diff(a, b); sum += d; log.views.push([t.typeKey, +t.speed.toFixed(0), d]); }
+log.total = sum; const img = { v: shot(.8) }; return { img, log };
