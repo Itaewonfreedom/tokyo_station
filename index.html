@@ -7707,7 +7707,7 @@ const cine = (() => {
       }
       if (S.next && (!c || (S.cutIn && S.k >= S.cutIn))) cut(t);
       const q = S.take; if (!q || (!q.away && !(q.train && q.train.group.visible))) return false; if (S.k > q.dur + 6) { S.take = null; return false; }
-      S.k += dt; const k = S.k, tr = q.away ? null : q.train, s = tr ? (S.sg > 0 ? tr.sHead : tr.sHead - tr.len) : 0; if (tr && runSign(tr) !== S.sg) S.cutIn = S.cutIn || S.k;      // it is leaving the other way: hold this end until the cut, don't whip round q.pos(k, s, _P); q.aim(k, s, _T, _P);
+      S.k += dt; const k = S.k, tr = q.away ? null : q.train, s = tr ? (S.sg > 0 ? tr.sHead : tr.sHead - tr.len) : 0; if (tr && runSign(tr) !== S.sg) S.cutIn = S.cutIn || S.k;      /* leaving the other way: hold this end until the cut, don't whip round */ q.pos(k, s, _P); q.aim(k, s, _T, _P);
       _d.copy(_T).sub(_P); const dist = Math.max(1, _d.length()); let yw = Math.atan2(_d.x, _d.z), pt = Math.asin(clamp(_d.y / dist, -1, 1));
       // zoom late; never let the picture fill completely
       const want = q.fov(k, dist); S.fov += (want - S.fov) * (1 - Math.exp(-dt * (want > S.fov ? 2.6 : 1.1)));
