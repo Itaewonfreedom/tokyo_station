@@ -1,0 +1,2 @@
+const log={t:[]};const C=S.traffic.cars.filter(c=>c.mode==='grid'||c.mode==='plz');for(let m=0;m<8;m++){let mv=0,sp=0,n=0;for(let i=0;i<50*20;i++){S.traffic.update(1/20);if(i%100===0)for(const c of C)if(c.mode!=='park'){n++;if(c.v>.3)mv++;sp+=c.v;}}log.t.push([+(mv/n).toFixed(2),+(sp/n).toFixed(1)]);}
+const stuck=C.filter(c=>c.mode==='grid'&&c.v<.1);log.stop=stuck.length;log.of=C.length;return {log};

@@ -2387,7 +2387,7 @@ const plazaRects = TPLAZAS.map(P => [P.x0, P.x1, P.z0, P.z1]), lawnRects = [-1, 
     }
     if (P.shelter) {
       const [a0, a1, b0, b1] = P.shelter;
-      const cw = (a0 + a1) / 2, cd = (b0 + b1) / 2, gl = new THREE.Mesh(new THREE.BoxGeometry(a1 - a0 - 5, 3.4, b1 - b0 - 4), new THREE.MeshStandardMaterial({ color: 0x223038, roughness: 0.08, metalness: 0.3 }));
+      const cw = (a0 + a1) / 2, cd = (b0 + b1) / 2, gl = new THREE.Mesh(new THREE.BoxGeometry(a1 - a0 - 5, 3.4, b1 - b0 - 4), new THREE.MeshStandardMaterial({ color: 0x6f8088, roughness: 0.07, metalness: 0.9 }));
       gl.position.set(cw, 1.9, cd); const bl = new THREE.Mesh(new THREE.BoxGeometry(a1 - a0, 0.35, b1 - b0), new THREE.MeshStandardMaterial({ color: 0xc9cbc9, roughness: 0.6 })); bl.position.set(cw, 3.75, cd);
       const pg = []; for (let x = a0 + 1; x <= a1 - 0.9; x += (a1 - a0 - 2) / 5) for (const z of [b0 + 0.8, b1 - 0.8]) pg.push(new THREE.CylinderGeometry(0.11, 0.11, 3.5, 8).translate(x, 1.9, z));
       for (let x = a0 + 2.5; x <= a1 - 2.4; x += 1.5) for (const z of [b0 + 1.98, b1 - 1.98]) pg.push(new THREE.BoxGeometry(0.06, 3.4, 0.06).translate(x, 1.9, z));
@@ -2526,7 +2526,8 @@ const WIRE_CONTACT = DECK + 6.0; // contact wire (what the pantograph touches)
     detailGroup.add(gantry);
     // concrete footings
     for (const x of [xL, xR]) {
-      const f = new THREE.Mesh(footGeo, footMat);
+      const e = x < left ? left - x : x > right ? right - x : 0;        // outside the parapet it stands on a bracket out of the wall
+      const f = new THREE.Mesh(e ? new THREE.ExtrudeGeometry(new THREE.Shape([[-0.5 * Math.sign(e), 0.4], [-0.5 * Math.sign(e), -0.35], [e, -2.2], [e, 0.4]].map(([a, b]) => new THREE.Vector2(a, b))), { depth: 1.0, bevelEnabled: false }).translate(0, 0, -0.5) : footGeo, footMat);
       f.position.set(x, DECK + 0.1, z);
       detailGroup.add(f);
     }
@@ -2926,6 +2927,14 @@ const station = new THREE.Group();
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x2a2d32, roughness: 0.6, metalness: 0.3 });
   const winGlass = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.12, emissive: 0xffc680, emissiveIntensity: 0 });
   glowMats.push(winGlass);
+  // the concourse behind the entrance doors: ceiling lights, a row of ticket gates, people, a pale floor
+  const hallMat = (() => { const t = canvasTex(256, 284, (g, w, h) => { const F = (c, x, y, a, b) => { g.fillStyle = c; g.fillRect(x, y, a, b); }, v = g.createLinearGradient(0, 0, 0, h); v.addColorStop(0, '#8d7a5c'); v.addColorStop(.34, '#a8946e'); v.addColorStop(.62, '#7d6c52'); v.addColorStop(.64, '#8f8775'); v.addColorStop(1, '#5c564b'); F(v, 0, 0, w, h);
+      for (let i = 0; i < 5; i++) { const y = 10 + i * 13, k = 1 - i * .16; for (let j = -3; j < 4; j++) F('#fff2cf', w / 2 + j * 44 * k - 9 * k, y, 18 * k, 3.5); }
+      F('#3c5a46', 24, 84, 90, 15); F('#2d3440', 142, 84, 92, 15); F('#e8e6da', 32, 89, 54, 5); F('#e8e6da', 150, 89, 60, 5); for (const x of [30, 86, 170, 226]) F('#c9b994', x - 5, 66, 10, 116);
+      for (let i = 0; i < 7; i++) { const x = 14 + i * 36; F('#c4c8c8', x, 158, 12, 26); F('#4bb0e0', x + 1, 157, 10, 3); }
+      let q = 9; const r = () => (q = q * 16807 % 2147483647) / 2147483647; for (let i = 0; i < 9; i++) { const x = r() * w, z = .7 + r() * .7, y = 182 + z * 18; F(['#22252c', '#2e3644', '#4a3a30', '#5d5b55'][r() * 4 | 0], x - 7 * z, y - 50 * z, 14 * z, 50 * z); g.fillStyle = '#5a4436'; g.beginPath(); g.arc(x, y - 55 * z, 5.5 * z, 0, 7); g.fill(); } });
+    return new THREE.MeshStandardMaterial({ color: 0x8a8a8a, map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.22, roughness: 0.25 }); })();
+  glowMats.push({ set emissiveIntensity(v) { hallMat.emissiveIntensity = 0.22 + v * 0.75; } });
 
   const add = (geo, mat, x, y, z, cast = true) => {
     const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z);
@@ -3121,7 +3130,7 @@ const station = new THREE.Group();
       for (const y of [6.7, 11.6]) { for (const u of [-1.75, 0, 1.75]) sashWin(M, u, y, 1.1, y < 9 ? 2.7 : 3.1, 1); onBox(M, 5.6, 0.22, 0.6, stoneMat, 0, y - 0.32, 0.25); for (let u = -2.6; u <= 2.61; u += 0.26) onBox(M, 0.03, 0.7, 0.03, ironMat, u, y + 0.15, 0.52); onBox(M, 5.3, 0.05, 0.05, ironMat, 0, y + 0.5, 0.52); }
       if (front) for (const u of [-5.0, 5.0]) { sashWin(M, u, 6.7, 1.25, 2.6, 2); sashWin(M, u, 11.8, 1.25, 2.4, 2); }
       const e = w / 2 - 0.75; for (let y = 0.95; y < H - 0.6; y += 0.86) for (const q of front ? [-e, e, -3.6, 3.6] : [-e, e]) onBox(M, Math.abs(q) < 3.7 ? 0.7 : 1.3, 0.24, 0.12, stoneMat, q, y, 0.02);
-      for (const u of front ? [-4.4, 0, 4.4] : [0]) { onBox(M, 3.5, 3.9, 0.1, winGlass, u, 2.0, 0.06); for (const q of [-1.75, -0.6, 0.6, 1.75]) onBox(M, 0.14, 3.9, 0.2, ironMat, u + q, 2.0, 0.1); onBox(M, 4.0, 0.3, 0.3, stoneMat, u, 4.1, 0.1); }
+      for (const u of front ? [-4.4, 0, 4.4] : [0]) { onBox(M, 3.5, 3.9, 0.1, hallMat, u, 2.0, 0.06); for (const q of [-1.75, -0.6, 0.6, 1.75]) onBox(M, 0.14, 3.9, 0.2, ironMat, u + q, 2.0, 0.1); onBox(M, 4.0, 0.3, 0.3, stoneMat, u, 4.1, 0.1); }
     }
     // hood, tympanum, clock
     {
@@ -3273,7 +3282,7 @@ const CITY_MAP = `
         float hx = P.x * fw + rd.x * t, lines = smoothstep(.36, .4, abs(fract(t / 2.4) - .5)) * step(.12, fract(hx / 1.6));
         vec3 rm = t > 6.99 ? vec3(.12, .115, .105) * (.7 + .5 * ctH(floor(vec2(hx / 1.1, seed)))) : rd.y > 0. ? vec3(.13) + lines * vec3(.55, .55, .5) : vec3(.05, .045, .04); rm *= 1. - .06 * t; li = mix(1., dot(rm, vec3(2.6)), nf); room = mix(room, rm, nf); }
       float bh = 1. - (hsh(vec3(cell, seed + 3.)) < .30 ? .25 + .6 * hsh(vec3(cell, seed + 5.)) : 0.), bl = mix(.12, step(mix(q.z, q.w, bh), fp.y), nf);
-      room = mix(room, vec3(.40, .39, .36), bl); li = mix(li, .55, bl * nf);
+      room = mix(room, vec3(.25, .245, .23), bl); li = mix(li, .55, bl * nf);
       float sh = nf * (smoothstep(.16, 0., q.w - fp.y) * .55) * step(.1, D);                       // the head of the opening keeps the top of the pane in shade
       ctCol = mix(ctCol, tint * (1. - sh), glass); ctMetal = mix(ctMetal, .93, glass); ctRough = mix(ctRough, .07, glass); ctGlass = glass; ctJit = nf * glass * (ph - .5);
       ctGlow = room * glass * .20 * (1. - uDark) * (1. - .7 * sh) + cityLamp(cell, seed, face) * li * glass * (.70 - .34 * bl) * uNight;
@@ -4061,6 +4070,11 @@ const cityFar = new THREE.Group();
     const _fw = new THREE.Vector3();
     const green = (n, axis, t) => (Math.floor((t + n.ph) / 20) % 2 === 0) === (axis === 'ns');
     const laneKey = (E, fwd, v) => (E.id * 2 + (fwd ? 1 : 0)) * 4 + (v.ln * lanesOf(E) | 0), none = [], claims = new Map(), phase = (n, t) => ((t + n.ph) % 20 + 20) % 20;
+    // who is inside a junction, from which street and turning which way (0 straight on, 1 left, 2 right): nobody drives into a path that crosses one still being driven
+    const turnOf = (v, n) => { const e = v.e, q = v.nx; if (!q || q === e) return 2; const sg = v.fwd ? 1 : -1, dx = e.dx * sg, dz = e.dz * sg, k = q.a === n ? 1 : -1, nx = q.dx * k, nz = q.dz * k; return nx * dx + nz * dz > 0.7 ? 0 : dz * nx - dx * nz > 0 ? 1 : 2; };
+    const enter = (v, n) => { v.jn = n; v.je = v.e; v.jl = v.ln * lanesOf(v.e) | 0; v.jt = turnOf(v, n); (n.inn || (n.inn = [])).push(v); };
+    const clearFor = (v, n) => { if (!n.inn) return true; n.inn = n.inn.filter(o => o.jn === n && o.mode === 'grid' && (o.e === o.je || (o.e.a === n || o.e.b === n) && o.s < n.cut * 0.45 + o.K.L / 2)); const t = turnOf(v, n), l = v.ln * lanesOf(v.e) | 0;
+      return n.inn.every(o => { if (o === v) return true; if (o.je === v.e) return o.jl === l || t === o.jt || t + o.jt < 2 && (t === 1) === (l > o.jl); if (o.je.axis !== v.e.axis) return false; return t === 2 ? o.jt === 2 : o.jt !== 2; }); };
     for (const n of nodes) n.cut = Math.max(...n.e.map(q => q.w), 0) / 2 + 5.4;
     const laneAt = (E, v) => { const n = lanesOf(E); return E.w > 30 ? E.w / 4 : ((v.ln * n | 0) + 0.5) * halfRoad(E) / n; };       // from the middle of the street
     let clock = 0, frame = 0, sigUpdate = null;
@@ -4087,15 +4101,15 @@ const cityFar = new THREE.Group();
           // where to go next: mostly straight on, sometimes left, seldom right (across the oncoming lane)
           if (!v.nx && v.s > e.len - 45) {
             const opts = end.e.filter(q => q !== e); v.nx = e;
-            if (opts.length) { const sg = v.fwd ? 1 : -1, dx = e.dx * sg, dz = e.dz * sg; let sum = 0; const W = opts.map(q => { const k = q.a === end ? 1 : -1, nx = q.dx * k, nz = q.dz * k, w = nx * dx + nz * dz > 0.7 ? 1 : dz * nx - dx * nz > 0 ? 0.35 : 0.1; sum += w; return w; }); let u = Math.random() * sum; v.nx = opts[opts.length - 1]; for (let i = 0; i < opts.length; i++) if ((u -= W[i]) <= 0) { v.nx = opts[i]; break; } }
+            if (opts.length) { const sg = v.fwd ? 1 : -1, dx = e.dx * sg, dz = e.dz * sg; let sum = 0; const W = opts.map(q => { const k = q.a === end ? 1 : -1, nx = q.dx * k, nz = q.dz * k, w = nx * dx + nz * dz > 0.7 ? 1 : dz * nx - dx * nz > 0 ? 0.35 : 0.035; sum += w; return w; }); let u = Math.random() * sum; v.nx = opts[opts.length - 1]; for (let i = 0; i < opts.length; i++) if ((u -= W[i]) <= 0) { v.nx = opts[i]; break; } }
           }
           const nk = v.nx && v.nx !== e ? laneKey(v.nx, v.nx.a === end, v) : -1, tail = nk >= 0 ? (lanes.get(nk) || none)[0] : null, room = !tail || tail.s > tail.K.L / 2 + v.K.L + 4;
-          if (v.s > hold + 0.5) v.go = true;                                   // over the line already: clear the junction
+          if (v.s > hold + 0.5) { v.go = true; if (cross && v.jn !== end) enter(v, end); }                                   // over the line already: clear the junction
           let limit = e.len + 50;
           if (!v.go && cross) {
             // over the line only on green, and only when there is space beyond it that nobody else is making for
             const Z0 = PZ.find(q => q.mouth === end), c = claims.get(nk), free = !c || c === v || !(c.go || c.e === v.nx) || (c.e === v.nx && c.s > c.K.L / 2 + v.K.L + 4) || c.mode !== 'grid';
-            if (v.nx && green(end, e.axis, clock) && phase(end, clock) > 1.6 && phase(end, clock) < 17 && room && free && !(Z0 && cars.some(o => o.mode === 'plz' && o.Z === Z0 && Math.hypot(o.px - end.x, o.pz - end.z) < 9))) { if (v.s > hold - 1.2 && !(v.lead && v.lead.s < e.len)) { v.go = true; claims.set(nk, v); } else limit = hold + 0.6; } else limit = hold;
+            if (v.nx && green(end, e.axis, clock) && phase(end, clock) > 1.6 && phase(end, clock) < 17 && room && free && clearFor(v, end) && !(Z0 && cars.some(o => o.mode === 'plz' && o.Z === Z0 && Math.hypot(o.px - end.x, o.pz - end.z) < 9))) { if (v.s > hold - 1.2 && !(v.lead && v.lead.s < e.len)) { v.go = true; claims.set(nk, v); enter(v, end); } else limit = hold + 0.6; } else limit = hold;
           }
           if (tail && (v.go || !cross)) limit = Math.min(limit, e.len + tail.s - tail.K.L / 2 - half - 2.5);
           if (v.lead) limit = Math.min(limit, v.lead.s - v.lead.K.L / 2 - half - 2.5);
@@ -5391,8 +5405,8 @@ const smst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))
 const SHINK_WIN = { first: 2.9, pitch: 1.0, ww: 0.46, y0: 2.62, y1: 3.10, r: 0.1, door: 0.85, skirtY: 1.38 };
 const SHINK_LIV = {
   e5: {
-    low: '#eef0f1', top: '#07838c', split: 2.40, lines: [[2.27, 2.40, '#ef4f9e']], skirt: '#c3c7c8', roof: '#0a7880', roofEdge: null, led: 'はやぶさ　新青森', mark: 'falcon', gasket: '#0d5f63',
-    nose(p, set, cov) { const yb = mixn(1.60, 2.40, smst(4.2, 9.6, p.s)), th = 0.13 * smst(6.6, 10.5, p.s); set('#07838c', cov(yb, 9)); if (th > 0.004) set('#ef4f9e', cov(yb - th, yb)); },
+    low: '#eef0f1', top: '#06747f', split: 2.40, lines: [[2.27, 2.40, '#ef4f9e']], skirt: '#c3c7c8', roof: '#0a7880', roofEdge: null, led: 'はやぶさ　新青森', mark: 'falcon', gasket: '#0d5f63',
+    nose(p, set, cov) { const yb = mixn(1.60, 2.40, smst(4.2, 9.6, p.s)), th = 0.13 * smst(6.6, 10.5, p.s); set('#06747f', cov(yb, 9)); if (th > 0.004) set('#ef4f9e', cov(yb - th, yb)); },
   },
   e6: {
     low: '#e6e9eb', top: '#b9122e', split: 3.66, lines: [[2.30, 2.40, '#7c848b'], [3.50, 3.66, '#8f969c']], skirt: '#bfc3c4', roof: '#ae162e', led: 'こまち　秋田', mark: 'komachi', gasket: '#8a9298', w: { first: 2.75, pitch: 0.98, ww: 0.42, y0: 2.52, y1: 3.12 },
@@ -7513,7 +7527,7 @@ const sound = (() => {
    Day / Night
 ================================================================ */
 const dayTop = new THREE.Color(0x4f86cc), dayBot = new THREE.Color(0xcfe4f7);
-const nightTop = new THREE.Color(0x0a1229), nightBot = new THREE.Color(0x343a56);
+const nightTop = new THREE.Color().setRGB(0.045, 0.075, 0.175, THREE.LinearSRGBColorSpace), nightBot = new THREE.Color().setRGB(0.125, 0.145, 0.215, THREE.LinearSRGBColorSpace);      // (the sky shader takes these as display values)
 const dayFog = new THREE.Color(0xcfe4f7), nightFog = new THREE.Color(0x24232d);
 
 // late afternoon: warm only where the sun actually falls; the sky fill,
