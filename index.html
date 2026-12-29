@@ -2725,6 +2725,15 @@ const WEAR_BOT = [0x17191d, 0x20242c, 0x2b3140, 0x2e4058, 0x465a74, 0x3a3a3c, 0x
 // trolley: the share pulling a wheeled case
 const makeLook = (trolley = 0.05, r = Math.random) => { const f = r() < 0.48, b = r(), coat = r() < 0.16, kid = r() < 0.03;
   return { top: WEAR_TOP[(r() * WEAR_TOP.length) | 0], bot: WEAR_BOT[(r() * WEAR_BOT.length) | 0], skin: r(), hair: r() * (r() < 0.12 ? 1 : 0.6), bag: b < trolley ? 3 : b < 0.36 ? 1 : b < 0.56 ? 2 : 0, long: f ? (coat ? 4 : r() < 0.4 ? 2 : r() < 0.75 ? 1 : 0) : coat ? 3 : 0, size: kid ? 0.72 : (f ? 0.90 : 0.96) + r() * 0.10 }; };
+/* what can be seen from here? A cone round the picture, and, from up on the tracks, the
+   viaduct's parapet: down in the street behind it things of a given height are out of sight.
+   Set once a frame, asked for every vehicle and pedestrian */
+const sight = { cos: 0, zoom: 1, up: false, fx: 0, fy: 0, fz: 0, x: 0, y: 0, z: 0,
+  aim() { const c = camera, tv = Math.tan(c.fov * Math.PI / 360), th = tv * c.aspect; this.cos = Math.cos(Math.atan(Math.hypot(tv, th))); this.zoom = Math.max(1, Math.min(9, (0.466 / tv) ** 2));
+    c.getWorldDirection(_sg); this.fx = _sg.x; this.fy = _sg.y; this.fz = _sg.z; this.x = c.position.x; this.y = c.position.y; this.z = c.position.z; const e = corridorEdges(this.z); this.up = this.y > DECK + 0.5 && this.y < DECK + 9 && this.x > e.left && this.x < e.right; },
+  sees(dx, dy, dz, d, r) { return dx * this.fx + dy * this.fy + dz * this.fz > d * this.cos - r; },
+  below(x, z, h) { if (!this.up) return false; let t = 0.5; for (let i = 0; i < 3; i++) { const e = corridorEdges(this.z + (z - this.z) * t), X = x < this.x ? e.left : e.right; if (x < this.x ? x > X : x < X) return false; t = Math.min(1, (X - this.x) / (x - this.x)); } return this.y + (h - this.y) * t < DECK + 1.1; } };
+const _sg = new THREE.Vector3();
 let crowdReach = 72900;                   // squared distance beyond which nobody is drawn (shorter on the low preset)
 function makePeople(N, parent) {
   // three meshes: the full figure near by, a coarse one across the platform, a few dozen triangles for everybody further off
@@ -2735,17 +2744,17 @@ function makePeople(N, parent) {
   };
   const near = mk(personGeos[0], Math.min(N, 100)), mid = mk(personGeos[1], Math.min(N, 260)), far = mk(personGeos[2], N), blob = new THREE.InstancedMesh(personBlobGeo, personBlobMat, N), B = blob.instanceMatrix.array, c = new THREE.Color();
   blob.frustumCulled = false; blob.renderOrder = 1; blob.userData.noFade = blob.userData.noOcclude = true; parent.add(blob);
-  let nb = 0, reach = 72900; const fw = new THREE.Vector3(), cp = new THREE.Vector3();
+  let nb = 0, reach = 72900, kn = 0, km = 0; const cp = new THREE.Vector3();
   const flush = (a, n) => { a.clearUpdateRanges && a.clearUpdateRanges(); a.addUpdateRange && a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; };
   return {
     near: near.im, mid: mid.im, far: far.im,
-    begin() { near.n = mid.n = far.n = nb = 0; reach = crowdReach; camera.getWorldDirection(fw); cp.copy(camera.position); },
+    begin() { near.n = mid.n = far.n = nb = 0; reach = crowdReach; sight.aim(); cp.copy(camera.position); kn = 430 * sight.zoom; km = 2600 * sight.zoom; },
     // ground position, heading, stride phase, 0 standing … 1 walking
     put(x, y, z, yaw, ph, amp, L) {
       const dx = x - cp.x, dy = y - cp.y, dz = z - cp.z, d2 = dx * dx + dy * dy + dz * dz;
       if (dx * dx + dz * dz < 4.4 && dy > -2.6 && dy < 1 && !rig.manual && !rig.free) return;                                                  // nobody walks through the lens
-      if (d2 > reach || (d2 > 400 && dx * fw.x + dy * fw.y + dz * fw.z < 0)) return;                 // behind us, or too far to make out
-      const T = d2 < (L.nr === 2 ? 1600 : 1150) && near.n < near.max ? near : d2 < (L.nr ? 5200 : 4200) && mid.n < mid.max ? mid : far; L.nr = T === near ? 2 : T === mid ? 1 : 0; if (T.n >= T.max) return;
+      if (d2 > reach || d2 > 400 && !sight.sees(dx, dy, dz, Math.sqrt(d2), 3) || y < 3 && sight.below(x, z, 1.8)) return;                 // behind us, or too far to make out
+      const T = d2 < (L.nr === 2 ? kn * 1.3 : kn) && near.n < near.max ? near : d2 < (L.nr ? km * 1.25 : km) && mid.n < mid.max ? mid : far; L.nr = T === near ? 2 : T === mid ? 1 : 0; if (T.n >= T.max) return;
       const n = T.n++, M = T.M, A = T.at, s = L.size, co = Math.cos(yaw) * s, si = Math.sin(yaw) * s, o = n * 16;
       M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 12] = x; M[o + 13] = y; M[o + 14] = z; M[o + 15] = 1;
       if (!L.t) { L.t = c.setHex(L.top).toArray(); L.b = c.setHex(L.bot).toArray(); }
@@ -4067,7 +4076,6 @@ const cityFar = new THREE.Group();
     const under = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.62, depthWrite: false, alphaMap: once(canvasTex(48, 96, (g, w, h) => {
       g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.filter = 'blur(5px)'; g.fillStyle = '#fff'; g.fillRect(9, 9, w - 18, h - 18); })) }), cars.length); under.frustumCulled = false; under.renderOrder = 1; under.userData.noFade = under.userData.noOcclude = true; cityNear.add(under);
     for (const v of cars) v.rgb = c.setHex(v.col).toArray();
-    const _fw = new THREE.Vector3();
     const green = (n, axis, t) => (Math.floor((t + n.ph) / 20) % 2 === 0) === (axis === 'ns');
     const laneKey = (E, fwd, v) => (E.id * 2 + (fwd ? 1 : 0)) * 4 + (v.ln * lanesOf(E) | 0), none = [], claims = new Map(), phase = (n, t) => ((t + n.ph) % 20 + 20) % 20;
     // who is inside a junction, from which street and turning which way (0 straight on, 1 left, 2 right): nobody drives into a path that crosses one still being driven
@@ -4192,12 +4200,12 @@ const cityFar = new THREE.Group();
       const lit = 0.25 + 0.75 * Math.min(1, lightK() * 1.6), ls = 1 + 0.8 * Math.min(1, lightK() * 1.6);
       vehU.uLampK.value = lit * ls * 0.6;
       const lk = Math.min(1, lightK() * 1.4); lampHeadMat.color.setRGB(0.6 + 0.4 * lk, 0.6 + 0.32 * lk, 0.56 + 0.12 * lk);
-      const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z; camera.getWorldDirection(_fw);
+      const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z; sight.aim();
       for (const k in fleet) fleet[k].count = 0; beamMat.opacity = 0.85 * nightBlend; const bm = beams.instanceMatrix.array, um = under.instanceMatrix.array; let nb = 0, nu = 0;
       for (const v of cars) {
         const dx = v.px - cx, dz = v.pz - cz, d2 = dx * dx + dz * dz + cy * cy;
-        if (d2 > 490000 || (d2 > 900 && dx * _fw.x - cy * _fw.y + dz * _fw.z < 0)) continue;
-        const m = fleet[v.kind + (d2 > 3600)], o = m.count * 16, M = m.instanceMatrix.array, co = Math.cos(v.yaw), si = Math.sin(v.yaw);
+        if (d2 > 490000 || d2 > 3600 && !sight.sees(dx, v.py - cy, dz, Math.sqrt(dx * dx + dz * dz + (v.py - cy) ** 2), 9) || v.py < 3 && sight.below(v.px, v.pz, 3.4)) continue;
+        const m = fleet[v.kind + (d2 > 3600 * sight.zoom)], o = m.count * 16, M = m.instanceMatrix.array, co = Math.cos(v.yaw), si = Math.sin(v.yaw);
         M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 3] = 0; M[o + 4] = 0; M[o + 5] = 1; M[o + 6] = 0; M[o + 7] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 11] = 0; M[o + 12] = v.px; M[o + 13] = v.py - 0.29; M[o + 14] = v.pz; M[o + 15] = 1;
         m.instanceColor.setXYZ(m.count++, ...v.rgb);
         if (d2 < 22500) { const q = nu++ * 16, w = VEH[v.kind].W * 1.32, l = VEH[v.kind].L * 1.12; um[q] = co * w; um[q + 2] = -si * w; um[q + 5] = 1; um[q + 8] = si * l; um[q + 10] = co * l; um[q + 12] = v.px; um[q + 13] = v.py - 0.255; um[q + 14] = v.pz; um[q + 15] = 1; }
