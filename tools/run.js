@@ -13,7 +13,7 @@ const T = process.env.THREE_DIR || path.join(process.cwd(), 'node_modules/three'
 const [,, scene, out = 'out', size = '960x540', quality = 'high', html = path.join(__dirname, '../index.html')] = process.argv;
 const [W, H] = size.split('x').map(Number);
 (async () => {
-  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const b = await chromium.launch({ args: ['--js-flags=--expose-gc', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const pg = await b.newPage({ viewport: { width: W, height: H } });
   const errs = [];
   pg.on('pageerror', e => errs.push(e.message + ' ' + (e.stack || '').split('\n')[1]));
@@ -36,7 +36,7 @@ const [W, H] = size.split('x').map(Number);
     const shot = (q = .88) => { S.present ? S.present(0) : S.renderer.render(S.scene, S.camera); return S.renderer.domElement.toDataURL('image/jpeg', q); };
     const cam = (P, Q, fov = 50) => { S.rig.manual = true; S.rig.lastTouch = S.now; S.rig.hasCarry = false; S.camera.position.set(...P); S.controls.target.set(...Q); S.camera.fov = fov; S.camera.lookAt(...Q); S.camera.updateProjectionMatrix(); S.camera.updateMatrixWorld(); };
     const settle = (P, Q, fov) => { cam(P, Q, fov); for (let i = 0; i < 30; i++) { S.run(1 / 30, 30); cam(P, Q, fov); } };
-    const stats = () => { S.renderer.render(S.scene, S.camera); const i = S.renderer.info; let tex = 0; const seen = new Set();
+    const stats = () => { S.renderer.render(S.scene, S.camera); if (window.gc) { gc(); gc(); } const i = S.renderer.info; let tex = 0; const seen = new Set();
       const add = t => { if (!t || !t.isTexture || seen.has(t.source)) return; seen.add(t.source); const im = t.userData.size ? { width: t.userData.size[0], height: t.userData.size[1] } : t.image; if (im && im.width) tex += im.width * im.height * 4 * (t.generateMipmaps ? 1.333 : 1); };
       let geo = 0; const gs = new Set();
       S.scene.traverse(o => { if (o.geometry && !gs.has(o.geometry)) { gs.add(o.geometry); for (const k in o.geometry.attributes) geo += (o.geometry.attributes[k].array || { byteLength: 0 }).byteLength; if (o.geometry.index) geo += o.geometry.index.array.byteLength; }
