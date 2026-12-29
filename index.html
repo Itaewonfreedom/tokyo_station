@@ -272,7 +272,7 @@ let tod = 0, nightBlend = 0, duskBlend = 0;
 const lightK = () => Math.max(nightBlend, 0.55 * duskBlend);
 let trainProbe = null;          // station reflection probe for the trains (built at boot)
 const TRAIN_GLOW = 0.5;        // lit car windows: warm, never blown out
-const HEMI_DAY = 0.42, HEMI_NIGHT = 1.35;
+const HEMI_DAY = 0.42, HEMI_NIGHT = 1.9;
 const SUN_DAY = new THREE.Color(0xfff7ec), SUN_MOON = new THREE.Color(0x9ab4f0);
 // the hemisphere fill goes cool-sky over warm-city-ground at night
 const HEMI_SKY_D = new THREE.Color(0xdde2e8), HEMI_SKY_N = new THREE.Color(0x918d8c);
@@ -905,6 +905,13 @@ vec4 stationLight(vec3 pv, vec3 nv) {
 /* What a glossy surface under a canopy sees above it: not the sky but the
    soffit and the two rows of tubes. One ray against the lamp plane of the
    nearest platform; the streaks widen with roughness and distance. */
+#ifdef LEAD_SKIN
+#define LINE_W .20
+#define LINE_K 13.
+#else
+#define LINE_W .06
+#define LINE_K 9.
+#endif
 vec3 canopyMirror(vec3 rad, vec3 ceil, float under, vec3 pv, vec3 nv, float rough) {
   if (under < .02 || rough > .75) return rad;
   mat3 R = transpose(mat3(viewMatrix)); vec3 p = cameraPosition + R * pv, d = R * reflect(normalize(pv), nv);
@@ -919,9 +926,9 @@ vec3 canopyMirror(vec3 rad, vec3 ceil, float under, vec3 pv, vec3 nv, float roug
     if (abs(dx) < abs(best)) { best = dx; at = t; hit = 1. - smoothstep(B.y - 10., B.y - 6., abs(z - B.x)); }
   }
   if (best > 900.) return rad;
-  float in_ = 1. - smoothstep(6., 8., abs(best + d.x * 1.8 / d.y)), w = .06 + rough * rough * at * .9, a = (abs(best) - 1.62) / w;
+  float in_ = 1. - smoothstep(6., 8., abs(best + d.x * 1.8 / d.y)), w = LINE_W + rough * rough * at * .9, a = (abs(best) - 1.62) / w;
   vec3 c = mix(rad, ceil, in_ * under);
-  return c + vec3(1.0, .93, .80) * hit * 9. * (.06 / w) * exp(-a * a) * mix(.55, 1., uNight);
+  return c + vec3(1.0, .93, .80) * hit * LINE_K * (.06 / w) * exp(-a * a) * mix(.55, 1., uNight);
 }
 `;
 function patchStation(shader) {
@@ -1135,9 +1142,17 @@ function packColor(g) {
 }
 const lodList = [];             // [instanced chunk, full geometry, reduced geometry]
 let farList = null, farTick = 0; const farAt = new THREE.Vector3(1e6, 0, 0);
+/* poles thinner than a pixel from afar, a thousand of them over the whole map: only those within sight are handed over, also to the shadows */
+const thin = [];
+function thinPack() {
+  const c = camera.position, r = 260 * Math.min(4, Math.max(1, 55 / camera.fov)), r2 = r * r;
+  for (const T of thin) { const { im, all } = T, out = im.instanceMatrix.array; let n = 0; for (let i = 0; i < all.length; i += 16) { const a = all[i + 12] - c.x, b = all[i + 14] - c.z; if (a * a + b * b < r2) { for (let k = 0; k < 16; k++) out[n + k] = all[i + k]; n += 16; } }
+    im.count = n / 16; im.visible = n > 0; im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, n); im.instanceMatrix.needsUpdate = true; }
+}
+const thinOut = im => { im.computeBoundingSphere(); im.frustumCulled = false; thin.push({ im, all: im.instanceMatrix.array.slice() }); };
 function cullFar() {
   if (!farList) { farList = []; const skip = new Set(trains.map(t => t.group)); const walk = o => { if (skip.has(o) || o === skyGroup) return; if (o.isMesh && o.frustumCulled && o.geometry.attributes.position && o.geometry.attributes.position.count > 60) { if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); } else if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const s = (o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere).clone().applyMatrix4(o.matrixWorld); if (s.radius > 0 && s.radius < 700) farList.push([o, s]); } o.children.forEach(walk); }; walk(scene); }
-  if (farTick-- > 0 && farAt.distanceToSquared(camera.position) < 144) return; farTick = 14; farAt.copy(camera.position); const far = scene.fog.far + 15;      // (at once after a cut)
+  if (farTick-- > 0 && farAt.distanceToSquared(camera.position) < 144) return; farTick = 14; farAt.copy(camera.position); thinPack(); const far = scene.fog.far + 15;      // (at once after a cut)
   for (const [im, near, low, far2 = low] of lodList) { const s = im.boundingSphere, d = camera.position.distanceTo(s.center) - s.radius; im.layers.mask = d < far ? 1 : 0; im.geometry = d < 24 ? near : d < 110 ? low : far2; }
   for (const [o, s] of farList) o.layers.mask = camera.position.distanceTo(s.center) - s.radius < far ? 1 : 0;
 }
@@ -1944,7 +1959,7 @@ const STAIRS = PLATFORMS.map(p => {
 #else
  mix(vec3(.190, .140, .084), vec3(.44, .335, .205), rb)
 #endif
- ) * (.92 + .08 * step(.03, fract(rz / 20.))); }`); };
+ ) * (.92 + .08 * step(.03, fract(rz / 20.))); float gu = vMapUv.x * 6.28, gv = vMapUv.y; diffuseColor.rgb *= .90 - .20 * smoothstep(.0, .9, sin(gv * 1.7 + sin(gu * 2.3) * 1.3) * sin(gv * .61 + gu * 1.7) + .25 * sin(gv * 7.3 + gu * 5.) * sin(gu * 11. - gv * 2.1)); }`); };
   const skins = { steel: roofSkin('steel'), solar: roofSkin('solar'), shink: roofSkin('shink') };
   const roofKind = p => p.solar ? 'solar' : p.c >= 6 ? 'shink' : 'steel';
   const pillarFeet = [];
@@ -1959,6 +1974,7 @@ const STAIRS = PLATFORMS.map(p => {
   const tubeMat = new THREE.MeshStandardMaterial({ color: 0xe6e6e0, roughness: 0.6, side: THREE.DoubleSide });
   const lampRows = (cx, z0, z1, tp, Y) => [-1.62, 1.62].flatMap(x => { const y = PLAT_Y + 3.5, k = z => Math.max(0.4, tp(z));
     return [sweepProfile(cx, z0, z1, [[x - 0.05, y], [x + 0.05, y]], roofLightMat, 0.25, k, Y), sweepProfile(cx, z0, z1, [[x - 0.09, y + 0.01], [x - 0.06, y + 0.09], [x + 0.06, y + 0.09], [x + 0.09, y + 0.01]], tubeMat, 0.25, k, Y)]; });
+  const hung = [[], [], []], trayMat = new THREE.MeshStandardMaterial({ color: 0x8b8f8e, roughness: 0.55, metalness: 0.4, side: THREE.DoubleSide }), pipeMat = new THREE.MeshStandardMaterial({ color: 0x3c3d3c, roughness: 0.7, side: THREE.DoubleSide });
   const purlinMat = [0xcfc7ad, 0xc2c7c8].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, side: THREE.DoubleSide }));
   PLATFORMS.forEach((P, i) => {
     const { len, off } = P, zP0 = off - len / 2, zP1 = off + len / 2, Y = platY(P);
@@ -1989,8 +2005,19 @@ const STAIRS = PLATFORMS.map(p => {
       ...lampRows(cx, zP0 + 8, zP1 - 8, taper, Y));
     // purlins and a cable tray under the roof sheet; the feet of the two column rows
     for (const x of [-5.4, -2.0, 2.0, 5.4]) { const y = (Math.abs(x) < 3.6 ? RIDGE - (RIDGE - EAVE - 0.43) * 0 - 0.27 * Math.abs(x) / 3.6 : EAVE + 0.43 * (7.2 - Math.abs(x)) / 3.6) - 0.02; platBits.push(sweepProfile(cx, zP0, zP1, [[x - 0.05, y], [x - 0.05, y - 0.16], [x + 0.05, y - 0.16], [x + 0.05, y]], purlinMat[P.c >= 4 ? 1 : 0], 0.25, roofTaper, Y)); }
+    // what hangs under every old roof: a cable tray, a bundle of conduits, a drain, loudspeakers and cameras
+    { const y = PLAT_Y + 3.86, k = z => Math.max(0.5, taper(z)), R4 = (x, Y0, r) => [[x - r, Y0 + r * 0.6], [x, Y0 - r], [x + r, Y0 + r * 0.6], [x - r, Y0 + r * 0.6]];
+      platBits.push(sweepProfile(cx, zP0 + 9, zP1 - 9, [[0.44, y + 0.10], [0.44, y], [0.80, y], [0.80, y + 0.10]], trayMat, 0.25, k, Y));
+      for (const [x, Y0, r] of [[-0.46, y + 0.06, 0.035], [-0.56, y + 0.05, 0.028], [-0.64, y + 0.07, 0.022], [-0.86, y + 0.02, 0.055]]) platBits.push(sweepProfile(cx, zP0 + 9 + r * 60, zP1 - 9 - r * 40, R4(x, Y0, r), r > 0.05 ? tubeMat : r > 0.03 ? purlinMat[1] : pipeMat, 0.25, k, Y));
+      for (let z = zP0 + 12, n = 0; z < zP1 - 12; z += 4.7, n++) { const m = new THREE.Matrix4().makeScale(k(z), 1, 1).setPosition(cx(z), Y, z); hung[0].push(m); if (n % 4 === 1) hung[1].push(m); if (n % 6 === 3) hung[2].push(m); } }
     for (let k = 0; k < Math.floor(len / 14); k++) { const z = zP0 + 7 + k * 14; for (const s of [-1, 1]) pillarFeet.push(new THREE.Matrix4().makeTranslation(cx(z) + s * 1.25 * (0.25 + 0.75 * taper(z)), Y + PLAT_Y + 0.006, z)); }
   });
+  { // hangers, loudspeakers, cameras: one small mesh each, stood wherever one hangs
+    const y = PLAT_Y + 3.86, at = (g, x, q) => g.toNonIndexed().translate(x, q, 0), B = (w, h, d) => new THREE.BoxGeometry(w, h, d), G = [
+      [at(B(0.42, 0.025, 0.04), 0.62, y - 0.015), at(B(0.02, 0.62, 0.02), 0.62, y + 0.32), at(B(0.52, 0.025, 0.04), -0.66, y - 0.045), at(B(0.02, 0.62, 0.02), -0.66, y + 0.28)],
+      [-1, 1].flatMap(s => [at(B(0.14, 0.20, 0.30), s * 1.30, PLAT_Y + 3.34), at(B(0.02, 0.5, 0.02), s * 1.30, PLAT_Y + 3.66)]),
+      [at(new THREE.CylinderGeometry(0.075, 0.085, 0.07, 10), 0.1, PLAT_Y + 3.26), at(new THREE.SphereGeometry(0.06, 8, 5), 0.1, PLAT_Y + 3.22), at(B(0.03, 0.7, 0.03), 0.1, PLAT_Y + 3.62)]];
+    G.forEach((l, i) => { const q = new THREE.InstancedMesh(BufferGeometryUtils.mergeGeometries(l), i === 1 ? tubeMat : pipeMat, hung[i].length); hung[i].forEach((m, j) => q.setMatrixAt(j, m)); q.receiveShadow = true; scene.add(q); }); }
   // stairwells: a dark stepped opening with glass-and-steel balustrades
   {
     // granite panels with a dark coping, as round every stairwell of the older platforms
@@ -2057,7 +2084,7 @@ const STAIRS = PLATFORMS.map(p => {
   }
   buildShadeMap(canopies);
   // canopy edges and their lamp strips open up together with the roofs
-  markOccluder({ traverse: f => [fasciaMat, roofLightMat, tubeMat, ...purlinMat].forEach(material => f({ material })) });
+  markOccluder({ traverse: f => [fasciaMat, roofLightMat, tubeMat, trayMat, pipeMat, ...purlinMat].forEach(material => f({ material })) });
   // soft contact shade where each pillar meets the platform
   const feet = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false, alphaMap: radialShade }), pillarFeet.length);
@@ -4509,6 +4536,7 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
               lamps.setMatrixAt(i * 3 + k, o.matrix);
             }
           });
+          thinOut(pole); thinOut(arm);
           const ON = [new THREE.Color(0x14e3b0), new THREE.Color(0xffb020), new THREE.Color(0xff2a1e)];
           const OFF = [new THREE.Color(0x0e2a26), new THREE.Color(0x2e2410), new THREE.Color(0x2e1210)];
           let acc = 1;
@@ -4603,7 +4631,7 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
       const mm = new THREE.Matrix4();
       lampP.forEach(([x, z, yaw], i) => { mm.makeRotationY(yaw + Math.PI / 2).setPosition(x, 0.15, z); pm.setMatrixAt(i, mm); hm.setMatrixAt(i, mm); });
       for (const m of [pm, hm]) { m.userData.noFade = m.userData.noOcclude = true; cityFar.add(m); }
-      pm.castShadow = true;
+      pm.castShadow = true; thinOut(pm);
     }
 
     /* ---- pedestrians: on the sidewalks of the same street graph, and
@@ -5438,10 +5466,10 @@ const SIG_COL = { R: new THREE.Color(1.9, 0.015, 0.012), Y: new THREE.Color(2.0,
 const arcOf = side => { const al = arcLens(side); return y => { let i = 1; while (i < side.length - 1 && side[i][1] < y) i++; const f = (y - side[i - 1][1]) / (side[i][1] - side[i - 1][1]); return al[i - 1] + (al[i] - al[i - 1]) * f; }; };
 const DOOR_PITCH = 4.94, DOOR_Z = [-1.5, -0.5, 0.5, 1.5].map(k => k * DOOR_PITCH);       // four doors a side, JR East's standard
 const COMMUTER = {
-  yamanote: { body: [160, 162, 166], door: '#86c32a', header: '#86c32a', bands: [], led: '山手線　渋谷・品川方面', no: 'モハ E235-13', winY: [2.36, 3.27], split: 0.36, jr: true },
-  keihin: { body: [158, 160, 164], bands: [[1.98, 2.26, '#1590c0'], [3.52, 3.66, '#1590c0']], led: '各駅停車　大宮', no: 'モハ E233-1013', winY: [2.38, 3.27], split: 0.5 },
-  chuo: { body: [158, 160, 164], bands: [[1.98, 2.26, '#ec7426'], [3.52, 3.66, '#ec7426']], led: '快速　高尾', no: 'モハ E233-13', winY: [2.38, 3.27], split: 0.5 },
-  ueno: { body: [158, 160, 164], bands: [[2.20, 2.27, '#f08a1c'], [1.98, 2.20, '#1f9f57'], [3.52, 3.66, '#1f9f57']], led: '普通　宇都宮', no: 'モハ E233-3013', winY: [2.38, 3.27], split: 0.5 },
+  yamanote: { body: [186, 188, 191], door: '#86c32a', header: '#86c32a', bands: [], led: '山手線　渋谷・品川方面', no: 'モハ E235-13', winY: [2.36, 3.27], split: 0.36, jr: true },
+  keihin: { body: [186, 188, 191], bands: [[1.98, 2.26, '#1590c0'], [3.52, 3.66, '#1590c0']], led: '各駅停車　大宮', no: 'モハ E233-1013', winY: [2.38, 3.27], split: 0.5 },
+  chuo: { body: [186, 188, 191], bands: [[1.98, 2.26, '#ec7426'], [3.52, 3.66, '#ec7426']], led: '快速　高尾', no: 'モハ E233-13', winY: [2.38, 3.27], split: 0.5 },
+  ueno: { body: [186, 188, 191], bands: [[2.20, 2.27, '#f08a1c'], [1.98, 2.20, '#1f9f57'], [3.52, 3.66, '#1f9f57']], led: '普通　宇都宮', no: 'モハ E233-3013', winY: [2.38, 3.27], split: 0.5 },
 };
 // painted roof: ribs along the car, walkway strip, soot toward the pantograph
 let commuterRoofTex = null;
@@ -5696,9 +5724,9 @@ const SHINK_LIV = {
     nose(p, set, cov) { const yb = mixn(1.80, 2.40, smst(4.2, 9.6, p.s)), th = 0.13 * smst(6.6, 10.5, p.s); set('#077a86', cov(yb, 9)); if (th > 0.004) set('#ef4f9e', cov(yb - th, yb)); },
   },
   e6: {
-    low: '#e6e9eb', top: '#b9122e', split: 3.66, lines: [[2.30, 2.40, '#7c848b'], [3.50, 3.66, '#8f969c']], skirt: '#bfc3c4', roof: '#ae162e', led: 'こまち　秋田', mark: 'komachi', gasket: '#8a9298', w: { first: 2.75, pitch: 0.98, ww: 0.42, y0: 2.52, y1: 3.12 },
+    low: '#e6e9eb', top: '#b50f3a', split: 3.66, lines: [[2.30, 2.40, '#7c848b'], [3.50, 3.66, '#8f969c']], skirt: '#bfc3c4', roof: '#ab1238', led: 'こまち　秋田', mark: 'komachi', gasket: '#8a9298', w: { first: 2.75, pitch: 0.98, ww: 0.42, y0: 2.52, y1: 3.12 },
     nose(p, set, cov) {
-      const s = p.s, R = '#b9122e', G = '#969da3', yl = mixn(1.66, 2.36, smst(4.0, 9.9, s)), k = Math.min(1, Math.max(0, (s - 5.9) / 4.6));   // k: from the foot of the lamp back to the shoulder
+      const s = p.s, R = '#b50f3a', G = '#969da3', yl = mixn(1.66, 2.36, smst(4.0, 9.9, s)), k = Math.min(1, Math.max(0, (s - 5.9) / 4.6));   // k: from the foot of the lamp back to the shoulder
       const g0 = s < 7 ? mixn(2.02, 2.74, k / 0.239) : mixn(2.74, 3.50, (Math.min(s, 10.5) - 7) / 3.5), w = mixn(0.10, 0.22, smst(0, 0.35, k)) + mixn(0, -0.06, smst(0.7, 1, k)), yu = mixn(2.04, 2.38, Math.min(1, k * 1.15));   // white wedge between the grey sweep and the red horn
       set(R, cov(yl, 9)); if (k > 0) { set('#e6e9eb', cov(yu, g0)); const fd = smst(9.1, 9.85, s); if (fd > 0) set('#e6e9eb', cov(yl - 0.05, g0) * fd); if (s < 9.9) set(G, cov(yu - 0.05 * (1 - k), yu + 0.03) * smst(0, 0.05, k) * (1 - fd)); set(G, cov(g0, g0 + w) * smst(0, 0.04, k)); if (s >= 9.9) set('#e6e9eb', cov(-9, Math.max(yu, 2.4))); }
       if (s < 9.9) set(G, cov(yl - 0.035, yl) * 0.8 * (1 - smst(9.1, 9.85, s)));
@@ -5721,7 +5749,7 @@ const SHINK_LIV = {
     },
   },
   e2: {
-    low: '#29286f', top: '#f1f2f3', split: 2.40, lines: [[2.30, 2.40, '#cf2f86']], skirt: '#34324f', roof: '#d9dbdc', led: 'やまびこ　仙台', mark: 'e2', gasket: '#9aa0a5', w: { y0: 2.50, y1: 3.12, ww: 0.68, pitch: 0.98 },
+    low: '#34367f', top: '#f1f2f3', split: 2.40, lines: [[2.30, 2.40, '#cf2f86']], skirt: '#34324f', roof: '#d9dbdc', led: 'やまびこ　仙台', mark: 'e2', gasket: '#9aa0a5', w: { y0: 2.50, y1: 3.12, ww: 0.68, pitch: 0.98 },
     nose(p, set, cov) { const yb = mixn(1.40, 2.40, smst(1.4, 9.0, p.s)), th = mixn(0.075, 0.10, smst(2, 8, p.s)); set('#f1f2f3', cov(yb, 9)); set('#cf2f86', cov(yb - th, yb)); },
   },
   n700: {
@@ -5861,9 +5889,10 @@ function* paintLead(type, map, data) {
   let y = 0; const cov = (lo, hi) => Math.max(0, Math.min(1, (y - lo) / 0.014 + 0.5)) * Math.max(0, Math.min(1, (hi - y) / 0.014 + 0.5));
   const st = noseStations(S), rings = st.map(s => noseSection(type, s).ring), U = noseU(type, rings); let sti = 0;
   const colK = new Uint16Array(W), colF = new Float32Array(W); for (let c = 0, k = 0; c < W; c++) { const u = (c + 0.5) / W; while (k < U.length - 2 && U[k + 1] < u) k++; colK[c] = k; colF[c] = (u - U[k]) / (U[k + 1] - U[k]); }   // the loft as it is built: paint the facets, not the ideal surface
+  const EYE = { e5: [1.09, 1.80, 0.43, 0.58, 0], e2: [1.12, 1.46, 0.60, 0.36, 0], e6: [1.14, 1.68, 0.48, 0.62, 0.30], e8: [1.17, 1.62, 0.60, 0.58, 0.34] }[type], eyeF = new Float32Array(W).fill(9), eyeX = new Float32Array(W), eyeY = new Float32Array(W); let eyeS = 0, lastF = 9, lastX = 0, lastY = 0, rowS = 0;
   for (let row = 0; row < H; row++) {
     if ((row & 15) === 15) yield;
-    const s = skinS(S, (row + 0.5) / H), { Q, ring } = noseSection(type, s), N = ring.length, aaS = S.cabin / H, back = smst(S.cabin - 1.6, S.cabin, s);
+    eyeS = rowS; lastF = 9; const s = skinS(S, (row + 0.5) / H); rowS = s; const { Q, ring } = noseSection(type, s), N = ring.length, aaS = S.cabin / H, back = smst(S.cabin - 1.6, S.cabin, s);
     const roofY = ring[NB + 1 + BL + 12][1], hasSkirt = S.noseSkirt || s > S.noseLen - 1.2, sk = S.noseSkirt ? mixn(1.34, sk0, smst(1, 7, s)) : sk0;
     p.s = s; p.Q = Q; let wide = 0, yWide = 0; for (const q of ring) if (q[0] > wide) { wide = q[0]; yWide = q[1]; }
     while (sti < st.length - 2 && st[sti + 1] < s) sti++;
@@ -5881,8 +5910,14 @@ function* paintLead(type, map, data) {
       if (!S.noseSkirt && s < S.cap + 0.4 && ax < 0.62 && y < Q.zb + 0.17 * Math.sqrt(1 - (ax / 0.62) ** 2)) set([16, 18, 20], 1);
       if (ax < 0.9 && y < Q.zb + 0.015) set(INK, 0.8);
       // coupler cover seam round the tip, split down the middle; body joint
-      const cc = S.cover, cd = s > cc[1] + 0.05 ? 9 : Math.hypot((y < yWide ? wide : ax) / cc[0], s / cc[1], Math.max(0, yWide - 0.1 - y) / 0.5); const cw = Math.max(0.012, 1.7 * aaS / cc[1]); if (Math.abs(cd - 1) < cw) set(INK, (type === 'e7' ? 0.32 : 0.60) * (1 - Math.abs(cd - 1) / cw) * smst(yWide - 0.52, yWide - 0.26, y));
-      if (cd < 1 && ax < 0.006 && !S.noseSkirt) set(INK, 0.24);
+      if (EYE) {                                              // E2, E5, E6, E8: one crisp black line, the shape of an eye seen from the front, its corners on the colour boundary
+        let F = 9; if (s < 4) { const dy = y - EYE[1]; F = (ax / EYE[0]) ** 2.5 + Math.abs(dy / (dy > 0 ? EYE[2] : EYE[3])) ** 1.6; const Fs = eyeF[col], Fc = lastF;
+          if (Fs < 9 && Fc < 9 && col) { const gs = (F - Fs) / Math.max(1e-4, Math.hypot(s - eyeS, y - eyeY[col], ax - eyeX[col])), gc = (F - Fc) / Math.max(1e-4, Math.hypot(y - lastY, ax - lastX)), d = Math.abs(F - 1) / Math.max(0.2, Math.hypot(gs, gc)); if (d < 0.03) set([10, 12, 14], 0.94 * Math.min(1, Math.max(0, (0.0185 - d) / 0.012))); }
+          if (F < 1 && EYE[4] && ax < 0.007) set(INK, EYE[4]); }
+        eyeF[col] = F; eyeX[col] = ax; eyeY[col] = y; lastF = F; lastX = ax; lastY = y;
+      }
+      const cc = S.cover, cd = EYE || s > cc[1] + 0.05 ? 9 : Math.hypot((y < yWide ? wide : ax) / cc[0], s / cc[1], Math.max(0, yWide - 0.1 - y) / 0.5); const cw = Math.max(0.012, 1.7 * aaS / cc[1]); if (Math.abs(cd - 1) < cw) set(INK, (type === 'e7' ? 0.32 : 0.60) * (1 - Math.abs(cd - 1) / cw) * smst(yWide - 0.52, yWide - 0.26, y));
+      if (!EYE && cd < 1 && ax < 0.006 && !S.noseSkirt) set(INK, 0.24);
       if (Math.abs(s - S.joint) < aaS) set(INK, 0.3);
       // crew door (and the passenger door next to it on the N700)
       if (ax > 1 && y > 1.58 && y < 3.64) for (const [ds, dw, ww] of doors) {
@@ -5929,7 +5964,7 @@ function* paintLead(type, map, data) {
 // one material per cab end: the lamp colour (head/tail, or off when coupled) is a uniform
 function leadMaterial(type) {
   const sk = leadSkin(type), m = new THREE.MeshStandardMaterial({ map: sk.map, roughnessMap: sk.data, metalnessMap: sk.data, roughness: 1, metalness: 1 }), uLamp = { value: new THREE.Color(0xfff6d8) };
-  m.userData.lamp = uLamp;
+  m.userData.lamp = uLamp; m.defines.LEAD_SKIN = '';                // a doubly curved shell spreads the reflection of the tubes: soft streaks, not wires
   m.onBeforeCompile = shader => {
     patchStation(shader); shader.uniforms.uLamp = uLamp;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vFl;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvFl = vec2(position.y, abs(normal.x));');
@@ -6242,13 +6277,13 @@ const SIDE_SHINK = `
   sc *= mix(flankTint(y + .82), vec3(1.), winM);`;
 // a commuter side: A0 door y0 y1, window y0 y1 · A1 door light y0 y1, header y0 y1 · A2 coloured doors?, header?, window split, gutter y · A4–6 bands
 const SIDE_COMM = `
-  vec2 M = vMapUv * uWin.xy; float L = uWin.x, y = M.y, px = fwidth(M.x), sR = .34, sM = .90, winM = 0., bend = 0.; const float DP = 4.94; float x = M.x - L * .5;
+  vec2 M = vMapUv * uWin.xy; float L = uWin.x, y = M.y, px = fwidth(M.x), sR = .36, sM = .62, winM = 0., bend = 0.; const float DP = 4.94; float x = M.x - L * .5;
   vec3 sc = uC[0] * (.965 + .07 * sHash(floor(M.x / L * 9.) + 3.)); float paint = 0.;
   for (int i = 0; i < 3; i++) { float b = cIn(uA[4 + i].x - y) * cIn(y - uA[4 + i].y); sc = mix(sc, uC[4 + i], b); paint = max(paint, b); }
   sc *= 1. - .42 * max(cLn(y - uA[0].y - .02, .004), cLn(y - uA[0].z + .10, .003)) * (1. - paint); sc *= 1. - .45 * cIn(uWin.y - .035 - y); sc = mix(sc, vec3(.24, .25, .27), cIn(y - .045)); sc *= 1. - .3 * cLn(y - .05, .004);
   // polished by the brushes and tucked in below: the lower half mirrors the ballast, the shoulder the sky
   sc *= mix(vec3(.80, .73, .65), vec3(1.05, 1.06, 1.08), smoothstep(.05, 1.25, y) * (1. - .35 * paint) + .35 * paint);
-  float gl = 1. - abs(dot(normalize(vNormal), normalize(vViewPosition))); sc *= 1. - .40 * smoothstep(.45, .95, gl) * (1. - .8 * paint);      // seen along its length the panels mirror the dark side of the street
+  float gl = 1. - abs(dot(normalize(vNormal), normalize(vViewPosition))); sc *= 1. - .24 * smoothstep(.45, .95, gl) * (1. - .8 * paint);      // seen along its length the panels mirror the dark side of the street
   // small covers and speaker grilles
   { float g = 0.; vec4 sp = vec4(-2.0, 3.6, -6.6, 8.3); for (int i = 0; i < 4; i++) { vec2 q = vec2(x + sp[i], y - uA[1].z - .13); g = max(g, cIn(sBox(q, vec2(.085, .06), .01)) * mix(.5, step(.5, fract(q.y * 38.)), 1. - smoothstep(.006, .014, px))); } sc *= 1. - .62 * g; vec4 cv = vec4(5.6, -.9, -5.4, .8); for (int i = 0; i < 4; i++) sc *= 1. - .45 * cLn(sBox(vec2(x + cv[i], y - uA[0].x - .17), vec2(.17 - .03 * float(i % 2), .095), .01), .003); }
   // windows: three wide ones between the doors, a narrow one at each end
