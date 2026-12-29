@@ -4033,7 +4033,9 @@ const cityFar = new THREE.Group();
     for (const n of nodes) n.cut = Math.max(...n.e.map(q => q.w), 0) / 2 + 5.4;
     const laneAt = (E, v) => { const n = lanesOf(E); return E.w > 30 ? E.w / 4 : ((v.ln * n | 0) + 0.5) * halfRoad(E) / n; };       // from the middle of the street
     let clock = 0, frame = 0, sigUpdate = null;
-    function update(dt) {
+    let turn = 0;
+    function update(DT) {
+      const dt = DT; turn++;
       clock += dt;
       // followers: per edge+direction, sorted
       const lanes = new Map();                                                 // (key → its cars, last one first)
@@ -4043,7 +4045,11 @@ const cityFar = new THREE.Group();
         P.timer -= dt;
         if (P.timer <= 0 && P.q.length && P.q[0].v < 0.2) { const f = P.q.shift(); f.leaving = true; P.timer = (P.bus ? 14 : 8) + Math.random() * 8; }
       }
+      let vi = 0; const px0 = camera.position.x, pz0 = camera.position.z;
       for (const v of cars) {
+        // far from the camera a vehicle is moved on every fourth frame, by four frames' worth
+        v.due = (v.due || 0) + DT; if (v.init && (vi++ + turn) % 4 && (v.px - px0) ** 2 + (v.pz - pz0) ** 2 > 62500) continue; if (v.mode === 'park' && v.init) continue;
+        const dt = Math.min(v.due, 0.25); v.due = 0;
         let x, z, y = 0.3, dx, dz, lane = 2.4;
         if (v.mode === 'grid') {
           const e = v.e, end = v.fwd ? e.b : e.a, cross = end.e.length > 2, half = v.K.L / 2, hold = e.len - (cross ? end.cut + half : 0.5 + half);
