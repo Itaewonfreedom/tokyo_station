@@ -2080,13 +2080,37 @@ function vehicleGeo(kind, lo = false) {                      // parts: 0 hull 1 
 }
 const vehU = { uLampK: { value: 0.3 } };
 const VEH_GLSL = `
-varying float vPart; varying vec3 vCP, vCN; uniform float uLampK;
+varying float vPart, vSeed; varying vec3 vCP, vCN, vCD; uniform float uLampK;
+// what stands behind the glass: seats, a driver, now and then somebody beside them, and the street through the windows opposite
+void rBox(vec3 o, vec3 iv, vec3 c, vec3 h, vec3 k, inout float t, inout vec3 col) { vec3 a = (c - o) * iv, b = abs(iv) * h, n = a - b, f = a + b; float t0 = max(max(n.x, n.y), n.z), t1 = min(min(f.x, f.y), f.z); if (t0 > 0. && t0 < t1 && t0 < t) { t = t0; col = k * (n.y == t0 ? 1.5 : n.x == t0 ? .8 : 1.); } }
+void rBall(vec3 o, vec3 d, vec3 c, vec3 r, vec3 k, inout float t, inout vec3 col) { vec3 q = (o - c) / r, e = d / r; float A = dot(e, e), B = dot(q, e), D = B * B - A * (dot(q, q) - 1.); if (D < 0.) return; float u = (-B - sqrt(D)) / A; if (u > 0. && u < t) { t = u; col = k * (.7 + .5 * (q.y + e.y * u)); } }
+vec3 carRoom(vec3 o, vec3 d, float yb, float yt, float hw, float zs, float zr, float zd, vec3 sky, float h) {
+  vec3 iv = 1. / (d + vec3(1e-4)), col; float tx = (sign(d.x) * hw * .82 - o.x) * iv.x, ty = ((d.y > 0. ? yt + .02 : .45) - o.y) * iv.y, tz = ((d.z > 0. ? zd + .9 : zr - .5) - o.z) * iv.z, t = min(tx, min(ty, tz)); vec3 p = o + d * t;
+  if (t == ty) col = d.y > 0. ? vec3(.30, .295, .28) : vec3(.03); else col = t == tz ? sky * .9 : p.y > yb + .02 ? sky : vec3(.05, .05, .055);
+  vec3 seat = h > .6 ? vec3(.17, .155, .135) : vec3(.045, .046, .05);
+  rBox(o, iv, vec3(0., yb - .16, zd), vec3(hw * .84, .15, .16), vec3(.035), t, col); rBox(o, iv, vec3(0., yb - .20, zr), vec3(hw * .74, .24, .09), seat, t, col);
+  for (float s = -1.; s < 2.; s += 2.) { rBox(o, iv, vec3(s * .36, yb - .10, zs), vec3(.235, .30, .065), seat, t, col); rBox(o, iv, vec3(s * .36, yb + .275, zs - .03), vec3(.13, .075, .045), seat, t, col); }
+  vec3 cloth = h < .4 ? vec3(.05, .055, .07) : h < .7 ? vec3(.42, .42, .41) : vec3(.12, .14, .20);
+  for (int i = 0; i < (fract(h * 7.) > .62 ? 2 : 1); i++) { float x = i == 0 ? -.36 : .36; vec3 cl = i == 0 ? cloth : cloth.zxy; rBall(o, d, vec3(x, yb - .10, zs + .16), vec3(.225, .31, .13), cl, t, col); rBall(o, d, vec3(x, yb + .30, zs + .16), vec3(.076, .108, .092), vec3(.42, .30, .23), t, col); rBall(o, d, vec3(x, yb + .325, zs + .145), vec3(.084, .104, .096), vec3(.03, .025, .022), t, col); }
+  rBox(o, iv, vec3(-.36, yb - .02, zd - .22), vec3(.17, .15, .015), vec3(.02), t, col);
+  return col;
+}
+vec3 busRoom(vec3 o, vec3 d, vec3 sky, float h) {
+  vec3 iv = 1. / (d + vec3(1e-4)), col; float tx = (sign(d.x) * 1.2 - o.x) * iv.x, ty = ((d.y > 0. ? 2.62 : .75) - o.y) * iv.y, tz = (sign(d.z) * 5.1 - o.z) * iv.z, t = min(tx, min(ty, tz)); vec3 p = o + d * t;
+  if (t == ty) col = d.y > 0. ? vec3(.55, .55, .53) + 1.3 * step(abs(abs(p.x) - .55), .06) : vec3(.10); else col = t == tz ? vec3(.3) : (p.y > 1.34 && p.y < 2.42 && abs(fract((p.z + .15) / 1.32 + .5) - .5) > .03) ? sky : vec3(.42, .42, .40);
+  float th = min(t, 8.);
+  for (int s = 0; s < 2; s++) { float X = (s == 0 ? -sign(d.x) : sign(d.x)) * .80, u = (X - o.x) * iv.x; if (u < 0. || u > th) continue; vec3 q = o + d * u; float n = floor(q.z / .84), f = q.z - (n + .5) * .84, hs = fract(sin(n * 37.7 + X * 9. + h * 50.) * 4375.5); if (abs(q.z) > 4.6) continue;
+    vec3 c = col; float a = 0.; if (abs(f + .22 - (q.y - 1.2) * -.12) < .05 && q.y < 1.72) { a = 1.; c = vec3(.06, .11, .22); } if (hs > .45) { float hd = length(vec2(f + .02, (q.y - 1.83) * .82)), bd = max(abs(f + .02) - .17 * smoothstep(1.72, 1.60, q.y), q.y - 1.70); if (bd < 0.) { a = 1.; c = fract(hs * 17.) > .5 ? vec3(.06, .07, .09) : vec3(.33, .30, .26); } if (hd < .095) { a = 1.; c = q.y > 1.85 + (fract(hs * 7.) - .5) * f * 2. ? vec3(.03, .025, .022) : vec3(.45, .32, .25); } }
+    if (a > 0.) { col = c; th = u; } }
+  float r0 = (0. - o.x) * iv.x; if (r0 > 0. && r0 < th) { vec3 q = o + d * r0; col = mix(col, vec3(.75, .60, .12), step(abs(fract(q.z / 1.68) - .5) * 1.68, .018) * step(q.y, 2.6)); }
+  return col;
+}
 float cBox(vec2 p, vec2 c, vec2 r, float rad) { vec2 q = abs(p - c) - r + rad; float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - rad, f = fwidth(p.x) + fwidth(p.y) + 1e-4; return 1. - smoothstep(-.5 * f, .5 * f, d); }
 float cLine(float d, float w) { float f = fwidth(d) + 1e-4; return (1. - smoothstep(w, w + f, abs(d))) * min(1., w * 2.5 / f + .15); }
 float cEdge(float d) { float f = fwidth(d) + 1e-4; return smoothstep(-.5 * f, .5 * f, d); }
 `;
 const VEH_MAP = `
-  int kd = int(vPart * .1 + .01), pt = int(vPart - float(kd) * 10. + .5); vec3 lampE = vec3(0.); float cR = .24, cM = 0.;
+  int kd = int(vPart * .1 + .01), pt = int(vPart - float(kd) * 10. + .5); vec3 lampE = vec3(0.); float cR = .24, cM = 0., glassK = 0.;
   vec3 cp = vCP, cn = normalize(vCN); float ax = abs(cp.x);
   if (pt == 1) { diffuseColor.rgb = vec3(.018); cR = .6; } else if (pt == 2) { diffuseColor.rgb = vec3(.016); cR = .88; }
   else if (pt == 3) { vec4 W = kd == 0 ? vec4(1.38, -1.32, .325, 0.) : kd == 1 ? vec4(1.405, -1.345, .32, 0.) : kd == 2 ? vec4(1.265, -1.305, .325, 0.) : vec4(2.30, -3.00, .48, 0.); vec2 d = vec2(cp.z - (cp.z > 0. ? W.x : W.y), cp.y - W.z) / W.z; float r = length(d), a = atan(d.y, d.x); diffuseColor.rgb = vec3(.50, .51, .52); cM = .75; cR = .32; if (kd != 2 && kd != 3) diffuseColor.rgb *= mix(1., .10, smoothstep(.12, .2, abs(fract(a * 5. / 6.2832) - .5) * r * 1.3) * step(.17, r) * step(r, .56)); else diffuseColor.rgb *= 1. - .85 * step(length(vec2(fract(a * 8. / 6.2832) - .5, (r - .42) * 5.)), .32); diffuseColor.rgb *= .6 + .4 * step(r, .6); }
@@ -2120,7 +2144,7 @@ const VEH_MAP = `
       }
     } else {
       // the bus: ribbon windows, two doors on the kerb side, deep screen, destination display, livery band
-      hl = 5.25; hw = 1.245; r = .48; w1 = 2.30; w2 = -3.0; ys = .42; float y = cp.y, z = cp.z; bool kerb = cp.x < 0.;
+      hl = 5.25; hw = 1.245; r = .48; w1 = 2.30; w2 = -3.0; ys = .42; float y = cp.y, z = cp.z; bool kerb = cp.x > 0.;                                              // keep left: the doors are on the left
       float win = cEdge(y - 1.34) * (1. - cEdge(y - 2.42)) * (1. - cEdge(abs(z + .15) - 4.62)), post = 0.; post = cLine(fract((z + .15) / 1.32 + .5) - .5, .022); gl = win * sd * (1. - post); trim = win * sd * post; trim = max(trim, sd * cLine(y - 2.05, .012) * win);
       float d1 = cBox(vec2(z, y), vec2(4.12, 1.42), vec2(.52, 1.0), .05), d2 = cBox(vec2(z, y), vec2(.05, 1.42), vec2(.78, 1.0), .05); float dr = kerb ? max(d1, d2) * sd : 0.; if (dr > .01) { float leaf = cLine(abs(z - (z > 2. ? 4.12 : .05)), .02); float in1 = max(cBox(vec2(z, y), vec2(4.12, 1.42), vec2(.46, .92), .05), cBox(vec2(z, y), vec2(.05, 1.42), vec2(.72, .92), .05)); gl = mix(gl, in1 * (1. - leaf), dr); trim = mix(trim, 1. - in1 * (1. - leaf), dr); }
       vec3 band = mix(vec3(.02, .20, .09), vec3(.02, .16, .30), step(.55, vColor.r)); diffuseColor.rgb = mix(diffuseColor.rgb, band, sd * cBox(vec2(0., y), vec2(0., 1.12), vec2(9., .10), 0.) * (1. - dr)); diffuseColor.rgb = mix(diffuseColor.rgb, band * .6, sd * cBox(vec2(0., y), vec2(0., .55), vec2(9., .09), 0.));
@@ -2132,18 +2156,22 @@ const VEH_MAP = `
     // the wells round the wheels, the shaded sill, then glass and trim over everything
     float wd = length(vec2(cp.z - (cp.z > .3 * (w1 + w2) ? w1 : w2), cp.y - r)); float arch = (1. - cEdge(wd - r - .045)) * step(ax, 9.) * smoothstep(.3, .5, abs(cn.x)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.008), arch); diffuseColor.rgb *= 1. - .35 * (1. - smoothstep(.04, .07, abs(wd - r - .06))) * sd * step(cp.y, r * 2.4);
     if (cp.y < ys) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), cEdge(ys - cp.y)); cR = .5; }
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012), clamp(trim, 0., 1.)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.20, .235, .25) * (.45 + .55 * smoothstep(yb, yt, cp.y)), clamp(gl, 0., 1.)); cM = mix(cM, .72, clamp(gl, 0., 1.)); cR = mix(cR, .05, clamp(gl, 0., 1.)); cR = mix(cR, .7, arch);
-    lampE += vec3(.9, .8, .6) * gl * (kd == 3 ? .30 : .015) * uDark * smoothstep(.5, 2.4, cp.y + (kd == 3 ? 0. : 1.));                       // a lit bus
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012), clamp(trim, 0., 1.)); gl = clamp(gl, 0., 1.);
+    if (gl > .01) { float sd1 = floor(vSeed * 64. + .5) / 64., px = fwidth(cp.x) + fwidth(cp.y) + fwidth(cp.z), nr = 1. - smoothstep(.035, .07, px); vec3 sky = mix(vec3(.50, .54, .58), vec3(.012, .013, .018), uNight), d = normalize(vCD), room = mix(vec3(.10, .105, .11), sky, kd == 3 ? .30 : .22);
+      if (nr > 0.) room = mix(room, kd == 3 ? busRoom(cp, d, sky, sd1) : carRoom(cp, d, yb, yt, hw, B - .06, C + .45, A + .12, sky, sd1), nr);
+      float tint = kd == 3 ? .85 : kd == 2 && cp.z < B ? .22 : cp.z < B - .1 && fract(sd1 * 3.) > .4 ? .30 : .80;            // dark glass at the back of many cars
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55, .60, .62), gl); cM = mix(cM, .13, gl); cR = mix(cR, .04, gl); glassK = gl; lampE += room * tint * gl * (kd == 3 ? .20 * (1. - uNight) + .55 * uDark : .34 * (1. - uNight) + .02); } cR = mix(cR, .7, arch);
   }`;
 const vehMat = (() => {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
   m.onBeforeCompile = sh => {
     patchStation(sh); sh.uniforms.uLampK = vehU.uLampK;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aPart; varying float vPart; varying vec3 vCP, vCN;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvPart = aPart; vCP = position; vCN = normal;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aPart; varying float vPart, vSeed; varying vec3 vCP, vCN, vCD;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvPart = aPart; vCP = position; vCN = normal; vSeed = 0.; vCD = position - cameraPosition;\n#ifdef USE_INSTANCING\n\tvCD = position - transpose(mat3(instanceMatrix)) * (cameraPosition - instanceMatrix[3].xyz);\n#endif\n#ifdef USE_INSTANCING_COLOR\n\tvSeed = fract(dot(instanceColor, vec3(7.31, 3.17, 9.73)));\n#endif');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + VEH_GLSL)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + VEH_MAP)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = cR;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = cM;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += lampE;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += lampE;')
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n\tmaterial.diffuseColor *= 1. - glassK;');
   };
   m.customProgramCacheKey = () => 'vehicle'; return m;
 })();
