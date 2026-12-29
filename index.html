@@ -901,7 +901,8 @@ vec4 stationLight(vec3 pv, vec3 nv) {
     // a roof's own top is in the open, its soffit is not
     float h = p.y + 0.9 * n.y;
     sky = h < EAVE_Y + 1.4 ? mix(S.r, 1., smoothstep(EAVE_Y + 0.2, EAVE_Y + 1.4, h)) : mix(S.a, 1., smoothstep(EAVE_Y + UP + 0.2, EAVE_Y + UP + 1.4, h));
-    float k = mix(0.30 * (1. - sky), 1., uNight);              // the tubes burn by day too, they just don't matter much
+    sky = max(sky, 0.62 * clamp(-n.y, 0., 1.) * (1. - uDark));         // daylight off the ballast and the platform reaches the underside of a roof
+    float k = mix(0.46 * (1. - sky), 1., uNight);              // the tubes burn by day too, they just don't matter much
     if (k > 0.004) {
       ivec4 I = ivec4(texelFetch(uShade, ivec2(uv * vec2(${SHADE.nx}., ${SHADE.nz}.)), 0) * 255. + 0.5);
       vec3 a = lampLine(I.g, p, n) + (I.b != I.g ? lampLine(I.b, p, n) : vec3(0.));
@@ -935,7 +936,8 @@ function patchStation(shader) {
     .replace('#include <common>', '#include <common>\n' + STATION_GLSL)
     .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
   vec4 stL = stationLight(-vViewPosition, normal);
-  irradiance *= stL.x; iblIrradiance *= stL.x; radiance *= 0.35 + 0.65 * stL.x;
+  vec3 stW = stL.x * mix(vec3(1.12, 1.0, 0.86), vec3(1.), smoothstep(.3, .9, stL.x));       // under a roof the light has bounced off concrete and paint: no longer sky-blue
+  irradiance *= stW; iblIrradiance *= stW; radiance *= 0.35 + 0.65 * stL.x;
   irradiance += stL.yzw;`);
 }
 // every standard material gets the hook (materials with their own
@@ -1630,12 +1632,15 @@ function buildDeck(P, taper) {
   const Y = platY(P) + PLAT_Y, rows = Math.ceil(P.len / 3), top = { p: [], u: [], i: [] }, wall = { p: [], u: [], i: [] };
   const lip = [[0, 0, 0], [0, -0.3, 0.22], [0.34, -0.3, 0.3], [0.34, -PLAT_Y, 1]];             // inset, height, u
   const X = z => { const c = platX(P, z), h = DECK_W * taper(z), e = 0.5, dx = (platX(P, z + e) - platX(P, z - e)) / (2 * e), l = Math.hypot(1, dx); return { c, h, nx: 1 / l, nz: -dx / l }; };
-  for (let r = 0; r <= rows; r++) {
-    const z = P.z0 + P.len * r / rows, { c, h } = X(z), v = z / DECK_V;
-    top.p.push(c - h, Y, z, c, Y, z, c, Y, z, c + h, Y, z); top.u.push(0, v, h / DECK_W, v, h / DECK_W, v, 0, v);
+  // rows every 3 m, plus one at each end of a stairwell, where the middle strip is left open
+  const wells = STAIRS[PLATFORMS.indexOf(P)].map(q => [q.z - STAIR_LEN / 2, q.z + STAIR_LEN / 2]), zs = [...Array(rows + 1).keys()].map(r => P.z0 + P.len * r / rows).filter(z => wells.every(w => w.every(e => Math.abs(e - z) > 0.3))).concat(wells.flat()).sort((a, b) => a - b);
+  zs.forEach((z, r) => {
+    const { c, h } = X(z), v = z / DECK_V, w = Math.min(STAIR_HW, h * 0.5), open = r && wells.some(q => (zs[r - 1] + z) / 2 > q[0] && (zs[r - 1] + z) / 2 < q[1]);
+    for (const x of [-h, -w, 0, w, h]) { top.p.push(c + x, Y, z); top.u.push((h - Math.abs(x)) / DECK_W, v); }
     for (const s of [-1, 1]) for (const [d, y, u] of lip) { wall.p.push(c + s * Math.max(0.05, h - d), Y + y, z); wall.u.push(u, z / 4); }
-    if (r) { const a = (r - 1) * 4, b = r * 4; top.i.push(a, b, a + 1, a + 1, b, b + 1, a + 2, b + 2, a + 3, a + 3, b + 2, b + 3); const A = (r - 1) * 8, B = r * 8; for (let k = 0; k < 3; k++) wall.i.push(A + k, A + k + 1, B + k, B + k, A + k + 1, B + k + 1, A + 4 + k, B + 4 + k, A + 5 + k, A + 5 + k, B + 4 + k, B + 5 + k); }
-  }
+    if (r) { for (let k = 0; k < 4; k++) if (!open || k === 0 || k === 3) { const a = (r - 1) * 5 + k, b = r * 5 + k; top.i.push(a, b, a + 1, a + 1, b, b + 1); }
+      const A = (r - 1) * 8, B = r * 8; for (let k = 0; k < 3; k++) wall.i.push(A + k, A + k + 1, B + k, B + k, A + k + 1, B + k + 1, A + 4 + k, B + 4 + k, A + 5 + k, A + 5 + k, B + 4 + k, B + 5 + k); }
+  });
   // closed ends
   for (const [z, s] of [[P.z0, -1], [P.z1, 1]]) { const { c, h } = X(z), n = wall.p.length / 3; wall.p.push(c - h, Y, z, c + h, Y, z, c + h, Y - PLAT_Y, z, c - h, Y - PLAT_Y, z); wall.u.push(0.02, 0, 0.02, h / 2, 0.98, h / 2, 0.98, 0); wall.i.push(...(s > 0 ? [n, n + 3, n + 1, n + 1, n + 3, n + 2] : [n, n + 1, n + 3, n + 1, n + 2, n + 3])); }
   const mk = (o, m) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(o.u, 2)); g.setIndex(o.i); const f = g.toNonIndexed(); f.computeVertexNormals(); const M = new THREE.Mesh(f, m); M.castShadow = M.receiveShadow = true; scene.add(M); return M; };
@@ -1676,7 +1681,7 @@ function sweepProfile(cxFn, z0, z1, profile, mat, vScale = 0.25, scaleFn = null,
    Passengers come up them to wait at the doors and go back down after
    getting off, so nobody appears out of thin air (or from the far track).
    Each: centre z, direction people descend (dz), length, depth. */
-const STAIR_LEN = 9, STAIR_HW = 1.0, STAIR_DEPTH = 2.1;
+const STAIR_LEN = 9, STAIR_HW = 1.0, STAIR_DEPTH = 4.6;
 const STAIRS = PLATFORMS.map(p => {
   const obst = [];                                   // z of things standing on the centreline
   if (!p.roofless) for (let k = 0; k < Math.floor(p.len / 14); k++) obst.push(p.off - p.len / 2 + 7 + k * 14);
@@ -1687,7 +1692,7 @@ const STAIRS = PLATFORMS.map(p => {
   for (const [aim, dz] of [[p.off - p.len * 0.2, -1], [p.off + p.len * 0.2, 1]]) {
     let best = null;
     for (let d = 0; d <= 30 && best === null; d += 0.5) for (const z of [aim + d, aim - d]) if (best === null && ok(z)) best = z;
-    if (best !== null) out.push({ z: best, dz, entZ: best - dz * STAIR_LEN / 2, botZ: best + dz * STAIR_LEN / 2 });
+    if (best !== null) out.push({ z: best, dz, entZ: best - dz * STAIR_LEN / 2, botZ: best + dz * STAIR_LEN / 2, depth: p.up ? 3.3 : STAIR_DEPTH });
   }
   return out;
 });
@@ -1739,10 +1744,13 @@ const STAIRS = PLATFORMS.map(p => {
     t.repeat.set(1, 0.5); t.anisotropy = 4;
     return t;
   };
+  // from below: painted corrugated decking, its ribs running across the platform
+  const roofHook = sh => { patchStation(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
+    if (gl_FrontFacing) {
+      #include <map_fragment>
+    } else { float rz = vMapUv.y * 8. / 0.3, rw = fwidth(rz), rb = mix(smoothstep(.12, .3, abs(fract(rz) - .5)), .62, smoothstep(.25, .7, rw)); diffuseColor.rgb = mix(vec3(.36, .335, .28), vec3(.62, .59, .51), rb) * (.92 + .08 * step(.03, fract(rz / 20.))); }`); };
   const skins = { steel: roofSkin('steel'), solar: roofSkin('solar'), shink: roofSkin('shink') };
   const roofKind = p => p.solar ? 'solar' : p.c >= 6 ? 'shink' : 'steel';
-  const pillarGeo = new THREE.CylinderGeometry(0.13, 0.13, 1, 8);
-  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x5e6a72, roughness: 0.6, metalness: 0.4 });
   const pillarFeet = [];
   const radialShade = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -1751,10 +1759,11 @@ const STAIRS = PLATFORMS.map(p => {
     g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
     return new THREE.CanvasTexture(c);
   })();
-  const totalPillars = PLATFORMS.reduce((s, p) => s + Math.floor(p.len / 14), 0);
-  const pillars = new THREE.InstancedMesh(pillarGeo, pillarMat, totalPillars);
-  const m = new THREE.Matrix4();
-  let pi = 0;
+  // two rows of fluorescent tubes over the platform edges, in slim white housings
+  const tubeMat = new THREE.MeshStandardMaterial({ color: 0xe6e6e0, roughness: 0.6, side: THREE.DoubleSide });
+  const lampRows = (cx, z0, z1, tp, Y) => [-1.62, 1.62].flatMap(x => { const y = PLAT_Y + 3.5, k = z => Math.max(0.4, tp(z));
+    return [sweepProfile(cx, z0, z1, [[x - 0.05, y], [x + 0.05, y]], roofLightMat, 0.25, k, Y), sweepProfile(cx, z0, z1, [[x - 0.09, y + 0.01], [x - 0.06, y + 0.09], [x + 0.06, y + 0.09], [x + 0.09, y + 0.01]], tubeMat, 0.25, k, Y)]; });
+  const purlinMat = [0xcfc7ad, 0xc2c7c8].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, side: THREE.DoubleSide }));
   PLATFORMS.forEach((P, i) => {
     const { len, off } = P, zP0 = off - len / 2, zP1 = off + len / 2, Y = platY(P);
     // taper to a slim point over each platform's last 45m (the canopy
@@ -1768,56 +1777,34 @@ const STAIRS = PLATFORMS.map(p => {
     const cx = z => platX(P, z);
     platBits.push(...buildDeck(P, taper));
     if (!P.roofless) canopies.push({ up: !!P.up, z0: zP0 - 2, z1: zP1 + 2, cx, hw: z => HW * roofTaper(z), k: 1 });
-    if (P.roofless) {               // 3・4: the Chuo deck above is its roof; lamps under it
-      platBits.push(sweepProfile(cx, zP0 + 6, zP1 - 6, [[0.22, PLAT_Y + 3.4], [-0.22, PLAT_Y + 3.4]], roofLightMat, 0.25, null, Y));
-      return;
-    }
     // a little self-light so the underside (what you see from the
     // platform) reads as a pale canopy, not a muddy brown ceiling
     const kind = roofKind(P);
     const archMat = new THREE.MeshStandardMaterial({
       color: roofColors[i], map: skins[kind],
       roughness: kind === 'solar' ? 0.35 : 0.65, metalness: kind === 'solar' ? 0.3 : 0, side: THREE.DoubleSide,
-      emissive: kind === 'solar' ? 0x7d8494 : roofColors[i], emissiveIntensity: 0.12 });
+      emissive: 0xc8c2b2, emissiveIntensity: 0.10 });
+    archMat.onBeforeCompile = roofHook; archMat.customProgramCacheKey = () => 'roof';
     const roof = sweepProfile(cx, zP0 - 2, zP1 + 2, archProfile, archMat, 0.25, roofTaper, Y);
     markOccluder(roof);
     platBits.push(
       sweepProfile(cx, zP0 - 2, zP1 + 2, eaveProfile, fasciaMat, 0.25, roofTaper, Y),
       sweepProfile(cx, zP0 - 2, zP1 + 2, eaveProfileR, fasciaMat, 0.25, roofTaper, Y),
-      sweepProfile(cx, zP0 + 6, zP1 - 6, [[0.22, PLAT_Y + 3.6], [-0.22, PLAT_Y + 3.6]], roofLightMat, 0.25, null, Y));
-    const nP = Math.floor(len / 14);
-    for (let k = 0; k < nP; k++) {
-      const z = zP0 + 7 + k * 14, ph = EAVE + 0.35 - PLAT_Y;
-      m.makeScale(1, ph, 1).setPosition(cx(z), Y + PLAT_Y + ph / 2, z);
-      pillars.setMatrixAt(pi++, m);
-      pillarFeet.push(new THREE.Matrix4().makeTranslation(cx(z), Y + PLAT_Y + 0.006, z));
-    }
+      ...lampRows(cx, zP0 + 8, zP1 - 8, taper, Y));
+    // purlins and a cable tray under the roof sheet; the feet of the two column rows
+    for (const x of [-5.4, -2.0, 2.0, 5.4]) { const y = (Math.abs(x) < 3.6 ? RIDGE - (RIDGE - EAVE - 0.43) * 0 - 0.27 * Math.abs(x) / 3.6 : EAVE + 0.43 * (7.2 - Math.abs(x)) / 3.6) - 0.02; platBits.push(sweepProfile(cx, zP0, zP1, [[x - 0.05, y], [x - 0.05, y - 0.16], [x + 0.05, y - 0.16], [x + 0.05, y]], purlinMat[P.c >= 4 ? 1 : 0], 0.25, roofTaper, Y)); }
+    for (let k = 0; k < Math.floor(len / 14); k++) { const z = zP0 + 7 + k * 14; for (const s of [-1, 1]) pillarFeet.push(new THREE.Matrix4().makeTranslation(cx(z) + s * 1.25 * (0.25 + 0.75 * taper(z)), Y + PLAT_Y + 0.006, z)); }
   });
-  pillars.count = pi;
   // stairwells: a dark stepped opening with glass-and-steel balustrades
   {
-    const stepTex = canvasTex(64, 256, (g, w, h) => {
-      for (let y = 0; y < h; y++) {
-        const k = y / h, st = Math.floor(y / 14) % 2;
-        const v = (st ? 120 : 100) * (1 - 0.82 * k);
-        g.fillStyle = `rgb(${v | 0},${v | 0},${(v + 6) | 0})`; g.fillRect(0, y, w, 1);
-      }
-      g.fillStyle = '#e8c63a'; g.fillRect(0, 0, w, 4);              // yellow nosing at the top step
-    });
-    stepTex.wrapS = stepTex.wrapT = THREE.ClampToEdgeWrapping; stepTex.repeat.set(1, 1);
-    const holeMat = new THREE.MeshStandardMaterial({ map: stepTex, roughness: 0.9 });
     const railMat = new THREE.MeshStandardMaterial({ color: 0xa9c4cf, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.32, depthWrite: false });   // glass panels
     const capMat = new THREE.MeshStandardMaterial({ color: 0x5b646b, roughness: 0.5, metalness: 0.6 });
-    const holes = [], rails = [], caps = [];
+  const rails = [], caps = [];
     PLATFORMS.forEach((P, i) => {
       const Y = platY(P) + PLAT_Y;
       for (const st of STAIRS[i]) {
         const x = platX(P, st.z), yaw = Math.atan2(platX(P, st.z + 1) - platX(P, st.z - 1), 2);
         const place = g => g.rotateY(yaw).translate(x, Y, st.z);
-        // the opening: steps darken toward the bottom end (texture v=0 at the entrance)
-        const h = new THREE.PlaneGeometry(STAIR_HW * 2, STAIR_LEN).rotateX(-Math.PI / 2);
-        if (st.dz < 0) h.rotateY(Math.PI);
-        holes.push(place(h.translate(0, 0.014, 0)));
         for (const sx of [-1, 1]) {
           rails.push(place(new THREE.BoxGeometry(0.05, 0.95, STAIR_LEN).translate(sx * (STAIR_HW + 0.03), 0.5, 0)));
           caps.push(place(new THREE.BoxGeometry(0.09, 0.06, STAIR_LEN).translate(sx * (STAIR_HW + 0.03), 1.0, 0)));
@@ -1829,7 +1816,7 @@ const STAIRS = PLATFORMS.map(p => {
         caps.push(place(new THREE.BoxGeometry(STAIR_HW * 2 + 0.15, 0.06, 0.09).translate(0, 1.0, st.dz * STAIR_LEN / 2)));
       }
     });
-    for (const [list, mat, cast] of [[holes, holeMat, false], [rails, railMat, false], [caps, capMat, true]]) {
+    for (const [list, mat, cast] of [[rails, railMat, false], [caps, capMat, true]]) {
       const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(list), mat);
       m.castShadow = cast; m.receiveShadow = true; scene.add(m); platBits.push(m);
     }
@@ -1873,10 +1860,7 @@ const STAIRS = PLATFORMS.map(p => {
   }
   buildShadeMap(canopies);
   // canopy edges and their lamp strips open up together with the roofs
-  markOccluder({ traverse: f => [fasciaMat, roofLightMat].forEach(material => f({ material })) });
-  pillars.instanceMatrix.needsUpdate = true;
-  pillars.castShadow = true;
-  scene.add(pillars);
+  markOccluder({ traverse: f => [fasciaMat, roofLightMat, tubeMat, ...purlinMat].forEach(material => f({ material })) });
   // soft contact shade where each pillar meets the platform
   const feet = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false, alphaMap: radialShade }), pillarFeet.length);
@@ -2511,68 +2495,6 @@ detailGroup.add(props);
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
   const _p2 = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
   const mat4 = (x, y, z, ry = 0) => { _e.set(0, ry, 0); _q.setFromEuler(_e); _p2.set(x, y, z); return _m.compose(_p2, _q, _s).clone(); };
-
-  // collect instance transforms first
-  const vendM = [], vendCol = [], dispM = [], benchM = [];
-  const VEND_COLS = [0xd33b34, 0x2b6fd0, 0xe8e8e8, 0x16a34a, 0xf0a000];
-  PLATFORMS.forEach((p) => {
-    const cx = z => platX(p, z), surf = platY(p) + PLAT_Y;
-    for (let k = 0; k < 3; k++) {
-      const z = p.off - 32 + k * 1.1, x = cx(z) + 1.7;
-      vendM.push(mat4(x, surf + 0.95, z, -Math.PI / 2));
-      vendCol.push(VEND_COLS[(prng() * VEND_COLS.length) | 0]);
-      dispM.push(mat4(x - 0.37, surf + 1.15, z, -Math.PI / 2));
-    }
-    benchM.push(mat4(cx(p.off + 18) - 1.4, surf, p.off + 18, Math.PI / 2));
-    benchM.push(mat4(cx(p.off - 56) - 1.4, surf, p.off - 56, Math.PI / 2));
-  });
-
-  const insta = (geo, mat, mats, cols) => {
-    const im = new THREE.InstancedMesh(geo, mat, mats.length);
-    const col = cols ? new THREE.Color() : null;
-    mats.forEach((m, i) => { im.setMatrixAt(i, m); if (cols) im.setColorAt(i, col.setHex(cols[i])); });
-    im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    im.castShadow = true;
-    props.add(im); return im;
-  };
-
-  // vending machines (bodies tinted per-instance) + glowing display panels
-  insta(new THREE.BoxGeometry(1.0, 1.9, 0.72),
-    new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.1 }), vendM, vendCol);
-  {
-    // the lit front of a Japanese drinks machine: four shelves of bottles and cans, blue price buttons
-    const vt = canvasTex(256, 384, (g, w, h) => {
-      g.fillStyle = '#e9f3f8'; g.fillRect(0, 0, w, h);
-      const cols = ['#d23a2a', '#f4f4f0', '#2c6fb5', '#f2b33a', '#3a8a3e', '#5a3a2a', '#e8e0c8', '#c8202a', '#1b2a4a', '#f08a2a'];
-      for (let r = 0; r < 4; r++) {
-        const y = 14 + r * 90;
-        g.fillStyle = '#cfdde6'; g.fillRect(6, y + 70, w - 12, 4);
-        for (let i = 0; i < 8; i++) {
-          const x = 10 + i * 30, c = cols[(Math.random() * cols.length) | 0], can = Math.random() < 0.5;
-          g.fillStyle = c;
-          if (can) g.fillRect(x + 4, y + 26, 18, 42);
-          else { g.fillRect(x + 6, y + 18, 14, 50); g.fillRect(x + 9, y + 8, 8, 12); }
-          g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x + (can ? 6 : 8), y + 24, 3, 40);
-          g.fillStyle = '#1a2a44'; g.fillRect(x + 4, y + 76, 20, 9);                // price / button
-          g.fillStyle = '#7fe0ff'; g.fillRect(x + 6, y + 78, 16, 5);
-        }
-      }
-    });
-    insta(new THREE.BoxGeometry(0.04, 1.0, 0.62),
-      new THREE.MeshStandardMaterial({ map: vt, emissiveMap: vt, emissive: 0xffffff, emissiveIntensity: 0.45, roughness: 0.25 }), dispM);
-  }
-
-  // bench = one merged unit (seat + back + 2 legs), instanced down the platforms
-  {
-    const parts = [
-      new THREE.BoxGeometry(2.4, 0.12, 0.55).translate(0, 0.45, 0),
-      new THREE.BoxGeometry(2.4, 0.5, 0.1).translate(0, 0.72, -0.22),
-      new THREE.BoxGeometry(0.1, 0.45, 0.5).translate(-1.0, 0.22, 0),
-      new THREE.BoxGeometry(0.1, 0.45, 0.5).translate(1.0, 0.22, 0),
-    ];
-    insta(BufferGeometryUtils.mergeGeometries(parts),
-      new THREE.MeshStandardMaterial({ color: 0x4a6e8a, roughness: 0.6, metalness: 0.3 }), benchM);
-  }
 
   // ---- Marunouchi taxi rank (only 4 taxis — kept as a small group) ----
   {
@@ -5716,7 +5638,7 @@ const crowd = (() => {
   const figs = makePeople(N, scene);
   const people = [];   // { pl, t, pts:[[x,y,z]], i, speed, delay, board, wait, ph, col, sink }
   // platform frame at z: centre x, usable half-width
-  const half = (pl, z) => 2.6 * platTaper(pl, z) - 0.35;
+  const half = (pl, z) => 2.6 * platTaper(pl, z) - (pl.c < 2 && !pl.up || pl.c >= 6 ? 0.68 : 0.35);          // (platform doors take up the edge)
   const onPlat = (pl, x, z) => {               // clamp a point onto the walkable deck
     const zz = Math.min(pl.z1 - 2, Math.max(pl.z0 + 2, z)), cx = platX(pl, zz), h = Math.max(0.05, half(pl, zz));
     return [cx + Math.max(-h, Math.min(h, x - cx)), zz];
@@ -5726,15 +5648,17 @@ const crowd = (() => {
   function toStairs(pl, x, z) {
     const st = STAIRS[PLATFORMS.indexOf(pl)]; if (!st || !st.length) return null;
     let s0 = st[0]; for (const q of st) if (Math.abs(q.entZ - z) < Math.abs(s0.entZ - z)) s0 = q;
-    const y = surf(pl), cx = platX(pl, s0.entZ), pts = [];
+    const y = surf(pl), cx = platX(pl, s0.entZ), pts = [], sd = x - platX(pl, z) >= 0 ? 1 : -1, lz = s0.entZ - s0.dz * 3.2, far = Math.abs(z - lz), go = (z - s0.entZ) * s0.dz > -0.5 ? s0.botZ + s0.dz * 3 : lz;
+    // along the platform people keep to the lane between the columns and the edge
+    if (far > 7) for (let k = 0, n = Math.max(1, Math.ceil(Math.abs(z - go) / 20)); k <= n; k++) { const q = z + (go - z) * k / n; pts.push([platX(pl, q) + sd * Math.min(1.72, half(pl, q)), y, q]); }
     if ((z - s0.entZ) * s0.dz > -0.5) {          // on the far side of the opening: walk round it
-      const side = x - platX(pl, z) >= 0 ? 1 : -1, lane = Math.min(STAIR_HW + 0.45, half(pl, s0.z));
+      const side = x - platX(pl, z) >= 0 ? 1 : -1, lane = Math.min(STAIR_HW + 0.62, half(pl, s0.z));
       pts.push([platX(pl, s0.botZ + s0.dz * 1.2) + side * lane, y, s0.botZ + s0.dz * 1.2]);
       pts.push([platX(pl, s0.z) + side * lane, y, s0.z]);
       pts.push([cx + side * lane, y, s0.entZ - s0.dz * 1.4]);
     }
     pts.push([cx, y, s0.entZ - s0.dz * 1.0], [cx, y, s0.entZ]);
-    pts.push([platX(pl, s0.botZ), y - STAIR_DEPTH, s0.botZ - s0.dz * 0.3]);
+    pts.push([platX(pl, s0.botZ), y - s0.depth, s0.botZ - s0.dz * 0.3]);
     return pts;
   }
   // path up the nearest stairs to a deck point
@@ -5766,7 +5690,7 @@ const crowd = (() => {
     const ix = b.x - a.x, iz = b.z - a.z, n = Math.hypot(ix, iz) || 1;
     const inx = ix / n, inz = iz / n, ax = -inz, az = inx;
     if (a.z < pl.z0 + 2 || a.z > pl.z1 - 2) return null;              // the door is past the platform end
-    const room = 2 * half(pl, a.z) + 0.35;                           // deck width at this door
+    const room = 5.2 * platTaper(pl, a.z) - 0.35;                           // deck width at this door
     if (room < 1.4) return null;
     const d = Math.min(0.9, room - 0.6), w = t.carDoor[t.doorLocal[i][0]].w / 2 + 0.35;
     return { pl, door: [a.x, a.z], inx, inz,
@@ -5883,7 +5807,7 @@ const crowd = (() => {
     }
     figs.end();
   }
-  return { spawnFor, clearFor, prepare, update, get people() { return people; } };
+  return { spawnFor, clearFor, prepare, update, doorAtStop, get people() { return people; } };
 })();
 
 // the real line-up: Yamanote loop runs frequent headways on the same
@@ -5902,6 +5826,186 @@ addTrain('tohoku',   'THS1', 1, 17, true);    // はやぶさ + こまち
 addTrain('tsubasa',  'THS3', 1, 34, true);    // やまびこ + つばさ
 addTrain('yamabiko', 'THS2', 1, 62, true);
 addTrain('kagayaki', 'THS4', 1, 74, true);
+
+/* ================================================================
+   Platform furniture, after photographs of the real platforms: two rows
+   of columns with their warning bands and branching struts, vending
+   machines, benches, kiosks, waiting rooms, lifts, station name boards,
+   clocks — and platform doors on 3–6 and the Tokaido Shinkansen side.
+   One sheet, one mesh for everything solid and one for what is lit;
+   the column frames and the sliding panels are instanced.
+================================================================ */
+const gates = (() => {
+  const W = 1024, UV = {}, reg = (n, x, y, w, h) => { UV[n] = [(x + 1) / W, 1 - (y + h - 1) / W, (x + w - 1) / W, 1 - (y + 1) / W]; return [x, y, w, h]; };
+  const JP = '"Noto Sans CJK JP","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif';
+  const tex = canvasTex(W, W, g => {
+    let s = 77; const r = () => (s = s * 16807 % 2147483647) / 2147483647, F = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+    const T = (t, x, y, f, c, a = 'center', mw) => { g.font = f; g.fillStyle = c; g.textAlign = a; g.textBaseline = 'middle'; g.fillText(t, x, y, mw); };
+    F('#fff', 0, 0, W, W); reg('plain', 1000, 1000, 20, 20);
+    // station name boards: name, reading, the line's colour with this stop marked, neighbours
+    [['JK', '#00a7db', '#80c342', '神田', 'Kanda', '有楽町', 'Yūrakuchō'], ['JC', '#f15a22', '#f15a22', '', '', '神田', 'Kanda'], ['JT', '#f68b1e', '#1b9c6b', '上野', 'Ueno', '新橋', 'Shimbashi'], ['', '#2e8b2e', '#2e8b2e', '', '', '上野', 'Ueno'], ['', '#f07a1a', '#1c3f86', '', '', '品川', 'Shinagawa']].forEach(([id, a, b, n0, e0, n1, e1], i) => {
+      const [x, y, w, h] = reg('name' + i, (i % 3) * 341, i < 3 ? 0 : 160, 340, 159); F('#fbfbf8', x, y, w, h);
+      T('東京', x + w / 2, y + 40, `bold 46px ${JP}`, '#16181a'); T('とうきょう', x + w / 2, y + 77, `bold 17px ${JP}`, '#16181a'); T('Tokyo', x + w / 2, y + 136, 'bold 19px Arial', '#16181a');
+      F(a, x, y + 92, w / 2, 26); F(b, x + w / 2, y + 92, w / 2, 26); F('#fbfbf8', x + w / 2 - 14, y + 90, 28, 30); F('#2b2f33', x + w / 2 - 9, y + 96, 18, 18);
+      T(n0, x + 12, y + 105, `bold 17px ${JP}`, '#fff', 'left'); T(n1, x + w - 12, y + 105, `bold 17px ${JP}`, '#fff', 'right'); T(e0, x + 12, y + 134, '13px Arial', '#333', 'left'); T(e1, x + w - 12, y + 134, '13px Arial', '#333', 'right');
+      if (id) { g.strokeStyle = '#111'; g.lineWidth = 3; g.strokeRect(x + 58, y + 16, 34, 40); F(a, x + 62, y + 32, 26, 20); T('TYO', x + 75, y + 24, 'bold 11px Arial', '#111'); T(id, x + 75, y + 42, 'bold 13px Arial', '#fff'); }
+    });
+    // drinks machines
+    const cans = ['#d23a2a', '#f4f4f0', '#2c6fb5', '#f2b33a', '#3a8a3e', '#5a3a2a', '#e8e0c8', '#c8202a', '#1b2a4a', '#f08a2a'];
+    for (const [n, x0, body, acc] of [['vendA', 0, '#eef0f0', '#1593c4'], ['vendB', 200, '#23262a', '#c9342c']]) {
+      const [x, y, w, h] = reg(n, x0, 320, 199, 359); F(body, x, y, w, h); F('#0f1214', x + 9, y + 10, w - 18, 196);
+      for (let k = 0; k < 3; k++) { const Y = y + 14 + k * 64; F(['#2ea3d6', '#e8743a', '#e9eef0'][k], x + 11, Y, w - 22, 50); F('#f7fbff', x + 11, Y, w - 22, 5);
+        for (let i = 0; i < 10; i++) { const X = x + 15 + i * 17.2, c = cans[(r() * 10) | 0]; if (r() < 0.45) F(c, X, Y + 20, 12, 28); else { F(c, X + 1, Y + 16, 10, 32); F(c, X + 3, Y + 9, 6, 8); } F('rgba(255,255,255,.4)', X + 2, Y + 20, 2, 26); }
+        F('#e6eaec', x + 11, Y + 50, w - 22, 10); for (let i = 0; i < 10; i++) F(r() < 0.8 ? '#4fb3ff' : '#ff5a4a', x + 17 + i * 17.2, Y + 52, 8, 5); }
+      F('#1a1d20', x + 10, y + 218, w - 20, 52); F('#8fc7dd', x + 18, y + 224, 60, 38); F('#3b4046', x + 92, y + 224, 26, 38); F('#cfd4d6', x + 126, y + 226, 44, 10); F('#f2c12e', x + 128, y + 244, 12, 12);
+      F('#2c3034', x + 16, y + 286, w - 32, 44); F('#0c0e10', x + 22, y + 292, w - 44, 24); F(acc, x, y + 338, w, 21); T('DRINKS', x + w - 12, y + 349, 'bold italic 15px Arial', '#fff', 'right');
+    }
+    // kiosk front: lit fascia, shelves of papers, bentos and drinks, a counter
+    { const [x, y, w, h] = reg('kiosk', 400, 320, 623, 359); F('#e9ece8', x, y, w, h); F('#2f7d4f', x, y, w, 52); F('#fff', x, y + 48, w, 4); T('KIOSK', x + 90, y + 26, 'bold 36px Arial', '#fff'); T('おみやげ・お弁当・お飲物', x + 390, y + 27, `bold 26px ${JP}`, '#fff');
+      F('#3a3632', x + 8, y + 58, w - 16, 262); for (let k = 0; k < 4; k++) { const Y = y + 64 + k * 60; F('#f3ead2', x + 12, Y, w - 24, 52); F('#fffbe9', x + 12, Y, w - 24, 5);
+        for (let X = x + 14; X < x + w - 24;) { const bw = 9 + r() * 22, bh = 18 + r() * 27; F(`hsl(${r() * 360 | 0},${20 + r() * 55 | 0}%,${34 + r() * 44 | 0}%)`, X, Y + 50 - bh, bw, bh); F('rgba(255,255,255,.25)', X + 1, Y + 52 - bh, 2, bh - 4); X += bw + 1.5; } F('#cdbf9f', x + 12, Y + 50, w - 24, 8); }
+      F('#57504a', x + 250, y + 58, 150, 262); F('#fff3d6', x + 256, y + 62, 138, 120); F('#c9a37a', x + 312, y + 112, 26, 30); F('#2f7d4f', x + 298, y + 142, 54, 44); F('#241f1b', x + 313, y + 104, 24, 14); F('#d9d4c8', x + 250, y + 186, 150, 14); F('#8d857a', x + 250, y + 200, 150, 120);
+      F('#c9c6bd', x, y + 322, w, 37); F('rgba(0,0,0,.25)', x, y + 322, w, 3); }
+    // timetable and posters
+    { const [x, y, w, h] = reg('table', 0, 680, 300, 200); F('#fafaf6', x, y, w, h); F('#1b9c6b', x, y, w, 22); T('時刻表  Timetable', x + 10, y + 12, `bold 15px ${JP}`, '#fff', 'left'); for (let i = 0; i < 17; i++) { F(i % 2 ? '#eef3ee' : '#fff', x + 6, y + 27 + i * 10, w - 12, 10); T(String(5 + i), x + 16, y + 32 + i * 10, 'bold 8px Arial', '#111'); for (let k = 0; k < 14; k++) if (r() < 0.86) F(r() < 0.15 ? '#c33' : '#333', x + 32 + k * 18, y + 29.5 + i * 10, 9, 5); } }
+    const ads = [['#0c3f73', '#f2c14e', '京都', '春の旅'], ['#7a1f2b', '#f7e7d0', '温泉', '東北へ'], ['#e8efe6', '#2d6a4f', '抹茶', '新発売'], ['#f3b61f', '#1f2937', 'SALE', '丸の内']];
+    ads.forEach(([a, b, t, u], i) => { const [x, y, w, h] = reg('ad' + i, 300 + i * 142, 680, 141, 200); const q = g.createLinearGradient(x, y, x, y + h); q.addColorStop(0, a); q.addColorStop(1, b); g.fillStyle = q; g.fillRect(x, y, w, h); g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.fillStyle = 'rgba(255,255,255,.18)'; g.beginPath(); g.moveTo(x, y + 150); for (let k = 0; k <= 8; k++) g.lineTo(x + k * w / 8, y + 110 + r() * 40); g.lineTo(x + w, y + h); g.lineTo(x, y + h); g.fill(); g.beginPath(); g.arc(x + w * 0.7, y + 60, 22, 0, 7); g.fill(); g.restore(); T(t, x + w / 2, y + 44, `bold 40px ${JP}`, i === 2 ? '#1c3b2a' : '#fff', 'center', w - 16); T(u, x + w / 2, y + 84, `bold 20px ${JP}`, i === 2 ? '#1c3b2a' : '#fff'); });
+    // lift doors, waiting-room side, bins, column plates
+    { const [x, y, w, h] = reg('lift', 868, 680, 155, 200); F('#c4c9cc', x, y, w, h); F('#59636a', x + 16, y + 34, w - 32, h - 34); F('#9fb4bd', x + 20, y + 40, w / 2 - 22, h - 46); F('#9fb4bd', x + w / 2 + 2, y + 40, w / 2 - 22, h - 46); F('rgba(255,255,255,.35)', x + 30, y + 44, 12, h - 60); F('#1c4fa0', x + w / 2 - 30, y + 6, 60, 22); T('EV', x + w / 2, y + 17, 'bold 16px Arial', '#fff'); }
+    { const [x, y, w, h] = reg('room', 0, 881, 440, 143); F('#5b7079', x, y, w, h); const q = g.createLinearGradient(0, y, 0, y + h); q.addColorStop(0, '#dfe6e2'); q.addColorStop(0.35, '#a9b8b8'); q.addColorStop(1, '#6b7577'); g.fillStyle = q; g.fillRect(x, y + 10, w, h - 24); for (let i = 0; i < 9; i++) { F('#31506e', x + 22 + i * 46, y + 78, 32, 16); F('#3d6288', x + 22 + i * 46, y + 54, 32, 24); if (r() < 0.6) { F(['#23262c', '#7c7368', '#34506e', '#6b2f35'][(r() * 4) | 0], x + 27 + i * 46, y + 46, 22, 34); F('#d2a988', x + 32 + i * 46, y + 32, 12, 14); F('#1d1814', x + 31 + i * 46, y + 28, 14, 7); } }
+      F('rgba(255,255,255,.14)', x + 60, y + 10, 70, h - 24); F('rgba(255,255,255,.10)', x + 250, y + 10, 110, h - 24); for (let i = 0; i <= 5; i++) F('#cfd4d6', x + i * (w - 5) / 5, y, 5, h); F('#cfd4d6', x, y, w, 10); F('#b9bfc2', x, y + h - 14, w, 14); }
+    { const [x, y, w, h] = reg('bins', 441, 881, 140, 143); F('#b9bec0', x, y, w, h); for (let i = 0; i < 3; i++) { F('#8c9295', x + i * 47 + 1, y, 2, h); F(['#2b6fd0', '#d33b34', '#3a8a3e'][i], x + 8 + i * 47, y + 12, 32, 14); g.fillStyle = '#111'; g.beginPath(); g.arc(x + 24 + i * 47, y + 46, 11, 0, 7); g.fill(); } }
+    { const [x, y, w, h] = reg('stripe', 582, 881, 90, 60); F('#f4f2ea', x, y, w, h); g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.fillStyle = '#c8372f'; for (let i = -3; i < 8; i++) { g.beginPath(); g.moveTo(x + i * 24, y + h); g.lineTo(x + i * 24 + 12, y + h); g.lineTo(x + i * 24 + 72, y); g.lineTo(x + i * 24 + 60, y); g.fill(); } g.restore(); }
+    { const [x, y, w, h] = reg('plate', 672, 881, 40, 143); F('#fdfdfa', x, y, w, h); F('#f0843c', x + 8, y + 5, 24, 16); 'とうきょう'.split('').forEach((c, i) => T(c, x + w / 2, y + 36 + i * 22, `bold 21px ${JP}`, '#141414')); }
+    { const [x, y, w, h] = reg('clock', 712, 881, 143, 143); F('#090b0a', x, y, w, h); const c = [x + w / 2, y + h / 2]; g.strokeStyle = '#79f26a'; g.lineCap = 'round'; for (let i = 0; i < 60; i++) { const a = i * Math.PI / 30, k = i % 5 ? 60 : 54; g.lineWidth = i % 5 ? 1.5 : 4; g.beginPath(); g.moveTo(c[0] + Math.cos(a) * k, c[1] + Math.sin(a) * k); g.lineTo(c[0] + Math.cos(a) * 63, c[1] + Math.sin(a) * 63); g.stroke(); } for (let i = 1; i <= 12; i++) T(String(i), c[0] + Math.sin(i * Math.PI / 6) * 43, c[1] - Math.cos(i * Math.PI / 6) * 43, 'bold 15px Arial', '#79f26a'); g.lineWidth = 6; g.beginPath(); g.moveTo(...c); g.lineTo(c[0] - 24, c[1] - 15); g.stroke(); g.lineWidth = 4; g.beginPath(); g.moveTo(...c); g.lineTo(c[0] + 26, c[1] - 40); g.stroke(); }
+    // platform doors: housing panel with its seams and labels, the glazed sliding leaf, the Shinkansen glass fence
+    { const [x, y, w, h] = reg('leaf', 856, 881, 80, 110); F('#d5d6d1', x, y, w, h); const q = g.createLinearGradient(x, y, x + w, y + h); q.addColorStop(0, '#93a3a8'); q.addColorStop(1, '#6a7a80'); g.fillStyle = q; g.fillRect(x + 7, y + 8, w - 14, 58); F('rgba(255,255,255,.25)', x + 18, y + 8, 10, 58); F('#f0c52e', x + 24, y + 76, 32, 14); }
+    { const [x, y, w, h] = reg('fence', 937, 881, 86, 110); F('#a9b0b3', x, y, w, h); const q = g.createLinearGradient(x, y, x + w, y + h); q.addColorStop(0, '#8b979c'); q.addColorStop(1, '#5d686d'); g.fillStyle = q; g.fillRect(x + 4, y + 8, w - 8, h - 22); F('rgba(255,255,255,.22)', x + 20, y + 8, 14, h - 22); }
+  });
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.repeat.set(1, 1); tex.anisotropy = 8; once(tex);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.62, metalness: 0.08 }), glow = new THREE.MeshBasicMaterial({ map: tex, vertexColors: true });
+  const PL = UV.plain, C = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
+  const STEEL = C(0x8f979b), WHITE = C(0xe9e9e4), CREAM = C(0xe4dcc2), DARK = C(0x2e3236), GREY = C(0xb3b7b6);
+  class PKit extends Kit {                                      // the same writer, on this sheet
+    quad(a, b, c, d, n, R, col) { super.quad(a, b, c, d, n, R || PL, col); }
+    // straight member from a to b in the x-y plane, w wide (z), h deep
+    bar(a, b, w, h, z, col) {
+      const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy), nx = -dy / l * h / 2, ny = dx / l * h / 2, A = [a[0] + nx, a[1] + ny], B = [b[0] + nx, b[1] + ny], Cc = [b[0] - nx, b[1] - ny], D = [a[0] - nx, a[1] - ny], z0 = z - w / 2, z1 = z + w / 2, dn = col.map(v => v * 0.75);
+      this.quad([...D, z1], [...Cc, z1], [...B, z1], [...A, z1], [0, 0, 1], null, col); this.quad([...Cc, z0], [...D, z0], [...A, z0], [...B, z0], [0, 0, -1], null, col);
+      const up = ny > 0 ? 1 : -1; this.quad([...A, z1], [...B, z1], [...B, z0], [...A, z0], [nx * 2 / h, ny * 2 / h, 0], null, col); void up; this.quad([...D, z0], [...Cc, z0], [...Cc, z1], [...D, z1], [-nx * 2 / h, -ny * 2 / h, 0], null, dn);
+    }
+    add(k, x, y, z, yaw) {                                      // drop another kit in, turned and moved
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      for (let i = 0; i < k.p.length; i += 3) { const X = k.p[i], Z = k.p[i + 2], NX = k.n[i], NZ = k.n[i + 2]; this.p.push(x + X * c + Z * s, y + k.p[i + 1], z - X * s + Z * c); this.n.push(NX * c + NZ * s, k.n[i + 1], -NX * s + NZ * c); }
+      for (const v of k.u) this.u.push(v); for (const v of k.c) this.c.push(v);
+    }
+    mesh(m) {                                                   // bytes where bytes will do: 28 a vertex instead of 44
+      const g = new THREE.BufferGeometry(), n = this.p.length / 3, N = new Int8Array(n * 4), K = new Uint8Array(n * 4);
+      for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { N[i * 4 + k] = Math.round(this.n[i * 3 + k] * 127); K[i * 4 + k] = Math.min(255, Math.round(this.c[i * 3 + k] * 255)); }
+      g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
+      g.setAttribute('normal', new THREE.BufferAttribute(N, 4, true)); for (let i = 0; i < n; i++) K[i * 4 + 3] = 255; g.setAttribute('color', new THREE.BufferAttribute(K, 4, true)); return new THREE.Mesh(g, m);
+    }
+  }
+  const S = new PKit(), L = new PKit();                          // solid, lit
+  const make = f => { const a = new PKit(), b = new PKit(); f(a, b); return (x, y, z, yaw) => { S.add(a, x, y, z, yaw); L.add(b, x, y, z, yaw); }; };
+  const face = (K, x, y, z, w, h, dir, R, col = [1, 1, 1]) => {     // upright picture: dir +z -z +x -x
+    const a = w / 2; if (dir === 'z') K.quad([x - a, y, z], [x + a, y, z], [x + a, y + h, z], [x - a, y + h, z], [0, 0, 1], R, col);
+    else if (dir === '-z') K.quad([x + a, y, z], [x - a, y, z], [x - a, y + h, z], [x + a, y + h, z], [0, 0, -1], R, col);
+    else if (dir === 'x') K.quad([x, y, z + a], [x, y, z - a], [x, y + h, z - a], [x, y + h, z + a], [1, 0, 0], R, col);
+    else K.quad([x, y, z - a], [x, y, z + a], [x, y + h, z + a], [x, y + h, z - a], [-1, 0, 0], R, col);
+  };
+  const item = {
+    vend: make((a, b) => { for (const [s, d] of [[1, 'z'], [-1, '-z']]) for (const [k, n] of [[-0.56, 'vendA'], [0.56, 'vendB']]) { a.box(k * s, 0.96, s * 0.38, 1.02, 1.84, 0.7, n === 'vendA' ? WHITE : DARK); a.box(k * s, 0.03, s * 0.38, 0.9, 0.06, 0.6, DARK); face(b, k * s, 0.05, s * 0.735, 1.0, 1.82, d, UV[n], [0.78, 0.78, 0.78]); } a.box(0, 0.6, 0, 0.1, 1.2, 1.3, STEEL); }),
+    bench: make(a => { for (const s of [1, -1]) for (let i = 0; i < 4; i++) { const x = (i - 1.5) * 0.52, c = C(0x3f6f9f); a.box(x, 0.43, s * 0.32, 0.46, 0.05, 0.42, c); a.box(x, 0.66, s * 0.12, 0.46, 0.42, 0.05, c); a.box(x, 0.445, s * 0.51, 0.46, 0.07, 0.04, c.map(v => v * 0.8)); } a.box(0, 0.36, 0.2, 2.1, 0.06, 0.06, STEEL); a.box(0, 0.36, -0.2, 2.1, 0.06, 0.06, STEEL); for (const x of [-0.8, 0.8]) { a.box(x, 0.18, 0, 0.07, 0.36, 0.5, STEEL); a.box(x, 0.02, 0, 0.1, 0.04, 0.7, STEEL); } }),
+    bins: make(a => { a.box(0, 0.55, 0, 1.35, 1.1, 0.5, GREY, { z: UV.bins }); a.box(0, 1.12, 0, 1.4, 0.05, 0.55, STEEL); }),
+    board: make((a, b) => { for (const s of [-1, 1]) a.box(s * 0.98, 1.05, 0, 0.07, 2.1, 0.12, STEEL); a.box(0, 1.35, 0, 1.9, 1.36, 0.1, DARK); for (const [z, d] of [[0.056, 'z'], [-0.056, '-z']]) { const s = d === 'z' ? 1 : -1; face(b, -0.32 * s, 0.75, z, 1.15, 1.2, d, UV.table, [0.72, 0.72, 0.72]); face(b, 0.62 * s, 0.75, z, 0.6, 1.2, d, UV['ad' + (s > 0 ? 0 : 1)], [0.72, 0.72, 0.72]); } }),
+    ads: make((a, b) => { for (const x of [-0.56, 0.56]) { a.box(x, 1.1, 0, 1.06, 1.6, 0.2, WHITE); a.box(x, 0.15, 0, 0.9, 0.3, 0.26, DARK); face(b, x, 0.4, 0.102, 0.94, 1.36, 'z', UV[x < 0 ? 'ad2' : 'ad0'], [0.7, 0.7, 0.7]); face(b, x, 0.4, -0.102, 0.94, 1.36, '-z', UV[x < 0 ? 'ad3' : 'ad1'], [0.7, 0.7, 0.7]); } }),
+    kiosk: make((a, b) => { a.box(0, 1.25, 0, 1.86, 2.5, 4.5, WHITE); a.box(0, 2.53, 0, 2.1, 0.08, 4.8, GREY); for (const [x, d] of [[0.935, 'x'], [-0.935, '-x']]) face(b, x, 0.02, 0, 4.4, 2.42, d, UV.kiosk, [0.8, 0.8, 0.8]); for (const [z, d, n] of [[2.256, 'z', 'ad1'], [-2.256, '-z', 'ad3']]) face(b, 0, 0.55, z, 1.2, 1.7, d, UV[n], [0.7, 0.7, 0.7]); }),
+    room: make((a, b) => { a.box(0, 2.6, 0, 2.1, 0.16, 7.2, WHITE); a.box(0, 0.05, 0, 2.0, 0.1, 7.0, STEEL); for (const [x, d] of [[0.98, 'x'], [-0.98, '-x']]) for (const z of [-1.75, 1.75]) face(b, x, 0.1, z, 3.5, 2.42, d, UV.room, [0.62, 0.62, 0.62]); for (const [z, d] of [[3.5, 'z'], [-3.5, '-z']]) face(a, 0, 0.1, z, 1.96, 2.42, d, UV.lift); }),
+    lift: make(a => { a.box(0, 1.6, 0, 2.0, 3.2, 2.1, C(0xa3b3ba)); for (const sx of [-1, 1]) for (const sz of [-1, 1]) a.box(sx * 0.98, 1.62, sz * 1.03, 0.12, 3.24, 0.12, STEEL); a.box(0, 3.26, 0, 2.2, 0.12, 2.3, STEEL); a.box(0, 0.5, 0, 2.03, 0.1, 2.13, STEEL); face(a, 0, 0, 1.07, 1.9, 2.5, 'z', UV.lift); }),
+    clock: make((a, b) => { a.box(0, 3.1, 0, 0.78, 0.78, 0.2, DARK); a.box(0, 4.2, 0, 0.05, 1.5, 0.05, DARK); face(b, 0, 2.74, 0.104, 0.72, 0.72, 'z', UV.clock); face(b, 0, 2.74, -0.104, 0.72, 0.72, '-z', UV.clock); }),
+  };
+  const nameBoard = n => make((a, b) => { a.box(0, 2.98, 0, 0.12, 0.92, 1.95, WHITE); for (const z of [-0.8, 0.8]) a.box(0, 4.2, z, 0.04, 1.6, 0.04, STEEL); face(b, 0.062, 2.55, 0, 1.86, 0.86, 'x', UV['name' + n]); face(b, -0.062, 2.55, 0, 1.86, 0.86, '-x', UV['name' + n]); });
+  const names = [0, 1, 2, 3, 4].map(nameBoard);
+  /* the frame at each pair of columns: columns with the red-and-white
+     warning band, struts branching to the roof beams, a lamp bracket */
+  const frameGeo = post => {
+    const k = new PKit(), rY = x => { x = Math.abs(x); return (x < 3.6 ? 6.45 - (6.45 - 6.18) * x / 3.6 : 6.18 - (6.18 - 5.75) * (x - 3.6) / 3.6) - 0.17; };
+    for (const s of [-1, 1]) {
+      const x = s * 1.25; k.box(x, 2.45, 0, 0.24, 4.9, 0.24, post, {}, '+y'); k.box(x, 0.06, 0, 0.32, 0.12, 0.32, post.map(v => v * 0.7));
+      k.box(x, 2.32, 0, 0.255, 0.42, 0.255, post, { x: UV.stripe, z: UV.stripe }); k.box(x, 0.95, 0, 0.25, 0.05, 0.25, C(0x3f8f5a));
+      face(k, x + 0.128, 1.05, 0, 0.17, 0.86, 'x', UV.plate); face(k, x - 0.128, 1.05, 0, 0.17, 0.86, '-x', UV.plate);
+      k.bar([x, 4.75], [s * 4.7, rY(4.7)], 0.14, 0.2, 0, post); k.bar([x, 4.75], [s * 0.05, rY(0)], 0.12, 0.16, 0, post);
+      k.bar([0, rY(0) + 0.02], [s * 3.6, rY(3.6) + 0.02], 0.16, 0.3, 0, post); k.bar([s * 3.6, rY(3.6) + 0.02], [s * 7.0, rY(7.0) + 0.02], 0.16, 0.26, 0, post);
+      k.box(s * 1.62, 3.55, 0, 0.6, 0.05, 0.05, post); k.box(x + s * 0.2, 3.0, 0.2, 0.16, 0.24, 0.16, C(0xc9cbc8));                    // lamp bracket, loudspeaker
+    }
+    return k.mesh(mat).geometry;
+  };
+  const frames = [[], []], M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), yawAt = (P, z) => Math.atan2(platX(P, z + 1) - platX(P, z - 1), 2);
+  const place = (f, P, z, dx = 0, y = 0, turn = 0) => { const a = yawAt(P, z); f(platX(P, z) + dx * Math.cos(a), platY(P) + PLAT_Y + y, z - dx * Math.sin(a), a + turn); };
+  const PLANS = { s: ['room', 'bench', 'vend', 'kiosk', 'bench', 'board', 'lift', 'bench', 'room', 'vend', 'ads'], c: ['bench', 'vend', 'board', 'kiosk', 'bench', 'lift', 'ads', 'bench', 'bins', 'vend'] };
+  PLATFORMS.forEach((P, i) => {
+    const sh = P.c >= 4, plan = PLANS[sh ? 's' : 'c'], n = Math.floor(P.len / 14); let k0 = i * 3, nb = 0;
+    for (let k = 0; k < n; k++) {
+      const z = P.z0 + 7 + k * 14, tp = platTaper(P, z), a = yawAt(P, z);
+      E.set(0, a, 0); frames[sh ? 1 : 0].push(M.compose(new THREE.Vector3(platX(P, z), platY(P) + PLAT_Y, z), Q.setFromEuler(E), new THREE.Vector3(0.25 + 0.75 * tp, 1, 1)).clone());
+      const zm = z + 7; if (k === n - 1 || platTaper(P, zm) < 0.98) continue;
+      const free = h => STAIRS[i].every(q => Math.abs(q.z - zm) > STAIR_LEN / 2 + h + 1.5 && Math.abs(q.entZ - zm) > h + 3.5) && (!P.roofless || Math.abs(((zm + 540) % 16 + 24) % 16 - 8) < 8 - h - 0.6);
+      const hang = Math.abs(zm - P.off) > 50 && Math.abs(zm - P.off) < 60;                                      // (the line's own sign hangs here)
+      if (!hang && nb++ % 2 === 0) place(names[P.c === 0 ? (P.up ? 1 : 0) : P.c === 1 ? 0 : P.c < 4 ? 2 : P.c < 6 ? 3 : 4], P, zm + 4);
+      if (k === (n >> 1)) place(item.clock, P, zm - 4.5);
+      let what = plan[k0 % plan.length], h = what === 'room' ? 3.6 : what === 'kiosk' ? 2.4 : 1.1; if (!free(h)) { what = 'bench'; h = 0.6; if (!free(h)) continue; } else k0++;
+      place(item[what], P, zm); if (what === 'kiosk') place(item.bins, P, zm + 3.4);
+    }
+  });
+  // the stairs themselves: treads with yellow nosings going down between tiled walls to a lit passage
+  const well = new PKit();
+  PLATFORMS.forEach((P, i) => STAIRS[i].forEach(q => {
+    const k = new PKit(), n = Math.round(q.depth / 0.175), run = STAIR_LEN / n, w = STAIR_HW, D = q.depth, z0 = -STAIR_LEN / 2, z1 = STAIR_LEN / 2, tile = C(0xd8d6cc), low = C(0x8f8d84), T = C(0x8b8c8a);
+    for (let a = 0; a < n; a++) { const y = -(a + 1) * D / n + D / n * 0.0, z = z0 + a * run, f = 1 - 0.45 * a / n, c = T.map(v => v * f);
+      k.quad([-w, y, z], [-w, y, z + run], [w, y, z + run], [w, y, z], [0, 1, 0], null, c); k.quad([-w, y, z + run - 0.05], [-w, y + 0.004, z + run], [w, y + 0.004, z + run], [w, y, z + run - 0.05], [0, 1, 0], null, C(0xe2b92c).map(v => v * f));
+      k.quad([-w, y, z], [w, y, z], [w, y + D / n, z], [-w, y + D / n, z], [0, 0, 1], null, c.map(v => v * 0.6)); }
+    for (const s of [-1, 1]) { k.quad(...(s < 0 ? [[-w, -D, z1], [-w, -D, z0], [-w, 0, z0], [-w, 0, z1]] : [[w, -D, z0], [w, -D, z1], [w, 0, z1], [w, 0, z0]]), [-s, 0, 0], null, tile);
+      // handrail following the steps
+      const y0 = 0.82, r = 0.03, x = s * (w - 0.1), A = [x, y0, z0], B = [x, y0 - D, z1]; k.quad([x - r, A[1], A[2]], [x - r, B[1], B[2]], [x + r, B[1], B[2]], [x + r, A[1], A[2]], [0, 1, 0], null, STEEL); k.quad([x - s * r, A[1] - 0.06, A[2]], [x - s * r, B[1] - 0.06, B[2]], [x - s * r, B[1], B[2]], [x - s * r, A[1], A[2]], [-s, 0, 0], null, STEEL); }
+    k.quad([w, -D, z1], [-w, -D, z1], [-w, 0, z1], [w, 0, z1], [0, 0, -1], null, tile);
+    if (P.up) { for (const s of [-1, 1]) k.quad(...(s > 0 ? [[w + 0.12, -D - 0.2, z1], [w + 0.12, -D - 0.2, z0], [w + 0.12, 0, z0], [w + 0.12, 0, z1]] : [[-w - 0.12, -D - 0.2, z0], [-w - 0.12, -D - 0.2, z1], [-w - 0.12, 0, z1], [-w - 0.12, 0, z0]]), [s, 0, 0], null, low); k.quad([-w - 0.12, -D - 0.2, z0], [w + 0.12, -D - 0.2, z0], [w + 0.12, -D - 0.2, z1], [-w - 0.12, -D - 0.2, z1], [0, -1, 0], null, low); }
+    const a = Math.atan2(platX(P, q.z + 1) - platX(P, q.z - 1), 2) + (q.dz < 0 ? Math.PI : 0), Y = platY(P) + PLAT_Y;
+    well.add(k, platX(P, q.z), Y, q.z, a);
+    const e = new PKit(); face(e, 0, -D, z1 - 0.02, 1.7, 2.15, '-z', null, [0.95, 0.88, 0.74]); face(e, 0, -D + 2.2, z1 - 0.03, 1.7, 0.3, '-z', null, C(0x24507e)); L.add(e, platX(P, q.z), Y, q.z, a);
+  }));
+  { const m = well.mesh(mat); m.receiveShadow = true; m.matrixAutoUpdate = false; scene.add(m); }
+  frames.forEach((list, k) => { const im = new THREE.InstancedMesh(frameGeo(k ? C(0xd9dcdc) : CREAM), mat, list.length); list.forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; scene.add(im); });
+
+  /* platform doors: fixed housings between the openings, two leaves in each */
+  const LINE_C = { KA: 0x35b3e0, KB: 0x35b3e0, YA: 0x8ac53f, YB: 0x8ac53f }, LH = 1.3, leaves = [], rows = {};
+  const edge = (ln, z) => { const l = LINES[ln], P = PLATFORMS[l.p]; return platX(P, z) + l.side * (2.6 * platTaper(P, z) - 0.32); };
+  const seg = (ln, z0, z1, f) => { const x0 = edge(ln, z0), x1 = edge(ln, z1), a = Math.atan2(x1 - x0, z1 - z0); f((x0 + x1) / 2, platY(PLATFORMS[LINES[ln].p]) + PLAT_Y, (z0 + z1) / 2, a, Math.hypot(x1 - x0, z1 - z0)); };
+  const base = {};
+  for (const ln of ['KA', 'YA', 'YB', 'KB', 'TKS1', 'TKS2', 'TKS3', 'TKS4', 'TKS5', 'TKS6']) {
+    const P = PLATFORMS[LINES[ln].p], sk = ln[0] === 'T', t = trains.find(q => q.line === ln), v = new THREE.Vector3(); let zs;
+    if (t) { zs = t.doorLocal.map((_, i) => crowd.doorAtStop(t, i, v, 0.3).z); if (sk && !base.zs) { base.zs = zs; base.off = P.off; } } else zs = base.zs.map(z => z - base.off + P.off);
+    zs = zs.filter(z => z > P.z0 + 5 && z < P.z1 - 5).sort((a, b) => a - b);
+    const hw = sk ? 0.8 : 1.0, col = LINE_C[ln] ? C(LINE_C[ln]) : STEEL;
+    const fixed = (a, b) => { const n = Math.max(1, Math.round((b - a) / (sk ? 2.2 : 3))); for (let i = 0; i < n; i++) seg(ln, a + (b - a) * i / n, a + (b - a) * (i + 1) / n, (x, y, z, yaw, l) => { const k = new PKit();
+      if (sk) { k.box(0, 0.62, 0, 0.05, 1.05, l - 0.08, GREY, { x: UV.fence }); k.box(0, 1.2, 0, 0.12, 0.09, l, STEEL); k.box(0, 0.05, 0, 0.12, 0.1, l, STEEL); k.box(0, 0.62, -l / 2, 0.1, 1.2, 0.09, STEEL); }
+      else { k.box(0, 0.66, 0, 0.24, 1.2, l - 0.02, C(0xeeece2)); k.box(0, LH - 0.02, 0, 0.25, 0.11, l, C(0xf4f3ec)); k.box(0, 1.17, 0, 0.246, 0.09, l - 0.02, col); k.box(0, 0.03, 0, 0.2, 0.06, l - 0.1, DARK); k.box(0, 0.9, l * 0.32, 0.25, 0.16, 0.3, C(0xf0c52e)); }
+      S.add(k, x, y, z, yaw); }); };
+    const R = rows[ln] = { i0: leaves.length, n: 0, k: -1, at: [] };
+    zs.forEach((z, i) => { const p = i ? zs[i - 1] + hw : z - 4; if (z - hw - p > 0.15) fixed(Math.max(P.z0 + 1.5, p), z - hw); if (i === zs.length - 1) fixed(z + hw, Math.min(P.z1 - 1.5, z + 4));
+      seg(ln, z - 0.5, z + 0.5, (x, y, z1, yaw) => { for (const s of [-1, 1]) { R.at.push([x, y, z1, yaw, s, hw]); leaves.push(0); R.n++; } }); });
+  }
+  const lk = new PKit(); lk.box(0, 0.6, 0, 0.07, 1.08, 1, GREY, { x: UV.leaf });
+  const leaf = new THREE.InstancedMesh(lk.mesh(mat).geometry, mat, leaves.length); leaf.castShadow = false; leaf.receiveShadow = true; leaf.frustumCulled = false; props.add(leaf);
+  const one = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3();
+  const setRow = (R, k) => { R.k = k; R.at.forEach(([x, y, z, yaw, s, hw], i) => { const d = s * (hw * 0.5 + k * hw * 0.94); E.set(0, yaw, 0); one.set(1, 1, hw); leaf.setMatrixAt(R.i0 + i, M.compose(pv.set(x + Math.sin(yaw) * d, y, z + Math.cos(yaw) * d), Q.setFromEuler(E), one)); }); leaf.instanceMatrix.needsUpdate = true; };
+  for (const n in rows) setRow(rows[n], 0);
+  const solid = S.mesh(mat), lit = L.mesh(glow); solid.castShadow = solid.receiveShadow = true;
+  for (const o of [solid, lit]) { o.matrixAutoUpdate = false; props.add(o); }
+  markOccluder(solid);
+  const want = {};
+  return { rows, solid, lit, update() { for (const n in rows) want[n] = 0; for (const t of trains) if (rows[t.line] && t.doorK > want[t.line]) want[t.line] = t.doorK; for (const n in rows) { const k = smooth(want[n]); if (k !== rows[n].k) setRow(rows[n], k); } } };
+})();
 
 /* ---------- ride: each car body answers the track under ITS bogies ----------
    The track carries a fixed, position-based irregularity (a few
@@ -8051,7 +8155,7 @@ function step(dt) {
   updateCut(dt);                  // after the camera and world matrices are final
   updateCameo(dt);
   updateFlashes(dt);
-  crowd.update(dt);
+  crowd.update(dt); gates.update();
   if (traffic) traffic.update(dt);
   uiAcc += dt;
   if (uiAcc > 0.12) { uiAcc = 0; ui.refresh(); }
