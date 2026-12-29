@@ -692,7 +692,7 @@ skyGroup.add(new THREE.Mesh(
   new THREE.ShaderMaterial({ uniforms: skyUniforms, side: THREE.BackSide, fog: false, depthWrite: false,
     vertexShader: SKY_VERT, fragmentShader: SKY_FRAG })
 ));
-skyGroup.children[0].renderOrder = -1;
+skyGroup.children[0].renderOrder = 9;          // last of the opaque: only where nothing stands in front
 
 /* image-based lighting: a small sky scene (gradient + sun hot-spot + a
    city-coloured ground) rendered into a cube and pre-filtered. It is
@@ -1048,6 +1048,26 @@ let cutTarget = 0, cutCheck = 0, cutSeen = 0;
 /* What stands beyond the fog costs vertices and draw calls and shows nothing:
    scenery chunks out there are switched off (by layer, so nobody else's
    `visible` is touched), looked at a few times a second. */
+/* Opaque things are drawn nearest first (three.js would group them by material):
+   what a platform, a roof or a train hides is then rejected by the depth test
+   before its shader runs — a quarter to two fifths less work per picture for
+   some extra state changes. The distance is to the nearest side of the
+   object's box, bigger boxes a little later, since the camera is inside many. */
+const _nb = new THREE.Box3(), _nv = new THREE.Vector3();
+function nearKey(o) {
+  const f = renderer.info.render.frame; if (o._nf === f) return o._nd; o._nf = f;
+  if (o._nt === undefined) { let g = o; while (g && !(g.userData && g.userData.cars)) g = g.parent; o._nt = g ? g.userData.cars : null; }       // part of a train: it moves
+  let d;
+  if (o._nt) { d = 1e9; for (const c of o._nt) d = Math.min(d, _nv.setFromMatrixPosition(c.matrixWorld).distanceToSquared(camera.position)); d = Math.max(0, Math.sqrt(d) - 12); }
+  else if (o.isInstancedMesh && !o.frustumCulled) d = 8;                                       // crowds and traffic: small, all over the place
+  else {
+    if (!o._nb) { if (o.isInstancedMesh) { if (!o.boundingBox) o.computeBoundingBox(); _nb.copy(o.boundingBox); } else { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); _nb.copy(o.geometry.boundingBox); } o._nb = _nb.clone().applyMatrix4(o.matrixWorld); o._ns = o._nb.getSize(_nv).length() * 0.02; }
+    d = o._nb.distanceToPoint(camera.position) + o._ns;
+  }
+  return (o._nd = d);
+}
+const sortNear = (a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || nearKey(a.object) - nearKey(b.object) || a.material.id - b.material.id || a.id - b.id;
+renderer.setOpaqueSort(sortNear);
 let farList = null, farTick = 0;
 function cullFar() {
   if (!farList) { farList = []; const skip = new Set(trains.map(t => t.group)); const walk = o => { if (skip.has(o) || o === skyGroup) return; if (o.isMesh && o.frustumCulled && o.geometry.attributes.position && o.geometry.attributes.position.count > 60) { if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); } else if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const s = (o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere).clone().applyMatrix4(o.matrixWorld); if (s.radius > 0 && s.radius < 700) farList.push([o, s]); } o.children.forEach(walk); }; walk(scene); }
@@ -5844,6 +5864,7 @@ function buildTrain(typeKey, solo = false) {
       car.userData.bn.add(halo); halos.push(halo);
     }
   });
+  group.userData.cars = cars;                 // where it is, for the drawing order
   // soft contact shade on the track bed under every car
   const contact = new THREE.InstancedMesh(contactGeo, contactMat, cars.length);
   contact.frustumCulled = false; contact.renderOrder = 1; group.add(contact);
@@ -8980,7 +9001,7 @@ function animate(now = performance.now()) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => { if (renderer.getContext().isContextLost()) again(); }, 2000); });
 }
 animate();
-if (/[?&]debug\b/.test(location.search)) window.__sim = { station,
+if (/[?&]debug\b/.test(location.search)) window.__sim = { station, sortNear,
   renderer, scene, camera, controls, trains, THREE, corridorEdges, placeCars, setTravel, cutU, lineBlocked, LINES, lineSpan, lineXAt, trunkOf, crowd, get traffic() { return traffic; }, PLATFORMS, platX, platTaper, platformOf,
   get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; },
   simulate(sec) {        // run the dispatcher headless (tests)

@@ -1,0 +1,7 @@
+// same picture under both drawing orders: whatever differs depends on the order (coplanar faces)
+const img={},log={};S.run(6,20);const R=S.renderer,gl=R.getContext(),W=gl.drawingBufferWidth,H=gl.drawingBufferHeight;
+const grab=()=>{R.render(S.scene,S.camera);const a=new Uint8Array(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,a);return a;};
+const P=S.PLATFORMS,X=S.platX;const V={p2:[[X(P[2],40)+1.2,11.7,40],[X(P[2],0),11.2,0],60],p6:[[X(P[6],-30)-1.2,11.7,-30],[X(P[6],20),11.2,20],60],p8:[[X(P[8],30)+1,11.7,30],[X(P[8],-20),11.2,-20],60],stair:[[X(P[2],60),13,75],[X(P[2],50),9.6,50],60],street:[[-137,1.7,175],[-137,3,60],60],plaza:[[-125,1.7,20],[-70,12,-10],62],st:[[-100,1.7,60],[-72,10,85],60],yaesu:[[150,2,60],[110,8,0],60],air:[[-260,150,160],[0,10,0],50],yard:[[-20,24,330],[0,9,200],50],n:[[10,14,-420],[0,9,-520],50]};
+const cust=S.sortNear;
+for(const k in V){settle(...V[k]);grab();const a=grab();R.setOpaqueSort(null);const b=grab();R.setOpaqueSort(cust);let n=0,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d'),I=g.createImageData(W,H);for(let i=0;i<a.length;i+=4){const d=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]));const j=((H-1-((i>>2)/W|0))*W+(i>>2)%W)*4;const on=d>24;if(on)n++;I.data[j]=on?255:a[i]/3;I.data[j+1]=on?0:a[i+1]/3;I.data[j+2]=on?0:a[i+2]/3;I.data[j+3]=255;}g.putImageData(I,0,0);log[k]=n;if(n>40)img[k]=c.toDataURL('image/jpeg',.9);}
+return {img,log};
