@@ -258,7 +258,7 @@ let tod = 0, nightBlend = 0, duskBlend = 0;
 const lightK = () => Math.max(nightBlend, 0.32 * duskBlend);
 let trainProbe = null;          // station reflection probe for the trains (built at boot)
 const TRAIN_GLOW = 0.5;        // lit car windows: warm, never blown out
-const HEMI_DAY = 0.6, HEMI_NIGHT = 0.62;
+const HEMI_DAY = 0.42, HEMI_NIGHT = 0.62;
 const SUN_DAY = new THREE.Color(0xfff2dd), SUN_MOON = new THREE.Color(0x9ab4f0);
 // the hemisphere fill goes cool-sky over warm-city-ground at night
 const HEMI_SKY_D = new THREE.Color(0xbfd6ff), HEMI_SKY_N = new THREE.Color(0x7d93cc);
@@ -601,16 +601,6 @@ function worldMat(tex, metres, opts = {}) {
   m.customProgramCacheKey = () => 'worldMat' + ws;
   return m;
 }
-const platformTex = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#b7b1a4'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 2600; i++) {
-    const v = 150 + Math.random() * 50;
-    g.fillStyle = `rgba(${v|0},${v-6|0},${v-16|0},.45)`;
-    g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
-  }
-  g.strokeStyle = 'rgba(90,86,78,.5)'; g.lineWidth = 2;
-  for (let y = 0; y <= h; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
-}, 1, 40);
 
 
 /* ---------- facade styles for the city generator ----------
@@ -815,49 +805,94 @@ const stationU = {
   uPlat: { value: PLAT_FIT.map(f => new THREE.Vector4(...f)) },
   // … and centre z, half length, lamp height
   uPlatB: { value: PLATFORMS.map(p => new THREE.Vector4(p.off, p.len / 2, platY(p) + PLAT_Y + 3.3, 0)) },
+  uShade: { value: null },
 };
+/* What the canopies hide: a small plan of the station (filled in once the
+   roofs are built). R / A = how much open sky a point under the main /
+   upper roofs still sees, G / B = the platform whose lamp line is nearest
+   to the west / east, so the lamp light needs two lines, not ten. */
+const SHADE = { x0: -84, z0: -330, w: 176, d: 660, nx: 128, nz: 512, data: null };
+SHADE.data = new Uint8Array(SHADE.nx * SHADE.nz * 4).fill(255);
+{
+  const t = new THREE.DataTexture(SHADE.data, SHADE.nx, SHADE.nz, THREE.RGBAFormat);
+  t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; stationU.uShade.value = t;
+}
+function buildShadeMap(roofs) {                    // roofs: { up, z0, z1, cx(z), hw(z), k }
+  const { x0, z0, w, d, nx, nz, data } = SHADE, cov = [new Float32Array(nx * nz), new Float32Array(nx * nz)];
+  for (let j = 0; j < nz; j++) {
+    const z = z0 + (j + 0.5) / nz * d;
+    for (const r of roofs) {
+      if (z < r.z0 || z > r.z1) continue;
+      const c = r.cx(z), h = r.hw(z), C = cov[r.up ? 1 : 0];
+      for (let i = 0; i < nx; i++) { const x = x0 + (i + 0.5) / nx * w, o = Math.max(0, Math.min(1, (h - Math.abs(x - c)) / 1.4 + 0.5)); if (o > 0) C[j * nx + i] = Math.max(C[j * nx + i], o * r.k); }
+    }
+    const xs = PLATFORMS.map((p, q) => [q, z > p.z0 - 12 && z < p.z1 + 12 ? platX(p, z) : 1e9]).filter(e => e[0] !== 0);
+    for (let i = 0; i < nx; i++) {
+      const x = x0 + (i + 0.5) / nx * w; let a = 255, b = 255, da = 1e8, db = 1e8;
+      for (const [q, c] of xs) { if (c > 1e8) continue; const dx = x - c; if (dx >= 0 && dx < da) { da = dx; a = q; } if (dx < 0 && -dx < db) { db = -dx; b = q; } }
+      data[(j * nx + i) * 4 + 1] = a; data[(j * nx + i) * 4 + 2] = b;
+    }
+  }
+  // a couple of box blurs: light creeps ~4 m in from the roof edges
+  for (const C of cov) for (let pass = 0; pass < 2; pass++) {
+    const T = C.slice();
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { let s = 0, n = 0; for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) { const a = i + u, b = j + v; if (a < 0 || b < 0 || a >= nx || b >= nz) continue; s += T[b * nx + a]; n++; } C[j * nx + i] = s / n; }
+  }
+  for (let q = 0; q < nx * nz; q++) { data[q * 4] = 255 * (1 - 0.58 * cov[0][q]); data[q * 4 + 3] = 255 * (1 - 0.58 * cov[1][q]); }
+  stationU.uShade.value.needsUpdate = true;
+}
 const STATION_GLSL = `
 uniform float uNight;
 uniform float uDark;
 uniform vec4 uPlat[${PLATFORMS.length}];
 uniform vec4 uPlatB[${PLATFORMS.length}];
-vec3 stationIrr(vec3 pv, vec3 nv) {
-  if (uNight < 0.01) return vec3(0.);
+uniform sampler2D uShade;
+const vec4 SHADE_BOX = vec4(${SHADE.x0.toFixed(1)}, ${SHADE.z0.toFixed(1)}, ${SHADE.w.toFixed(1)}, ${SHADE.d.toFixed(1)});
+const float LAMP_Y = ${(DECK + PLAT_Y + 3.3).toFixed(2)}, UP = ${UP_H.toFixed(2)}, EAVE_Y = ${(DECK + PLAT_Y + 5.75).toFixed(2)};
+vec3 lampLine(int i, vec3 p, vec3 n) {
+  if (i > ${PLATFORMS.length - 1}) return vec3(0.);
+  if (i == 1 && p.y > LAMP_Y + 3.) i = 0;                      // the Chuo island stands right above 3・4
+  vec4 B = uPlatB[i], P = uPlat[i];
+  float zin = 1. - smoothstep(B.y - 8., B.y + 3., abs(p.z - B.x));
+  if (zin <= 0. || p.y > B.z + 0.35 || p.y < B.z - 8.) return vec3(0.);
+  float u = (p.z - B.x) / 100.;
+  vec2 L = vec2(P.x + u * (P.y + u * (P.z + u * P.w)) - p.x, B.z - p.y);
+  float d2 = dot(L, L);
+  if (d2 > 130.) return vec3(0.);
+  vec2 l = L * inversesqrt(d2 + 1e-3);
+  // lamps run the length of the platform, so faces pointing along it (cab
+  // fronts) are lit by the lamps ahead of them too; separate tubes give pools
+  float ndl = clamp((dot(n.xy, l) + 0.25) / 1.25, 0., 1.) + 0.5 * abs(n.z);
+  float pool = 0.74 + 0.26 * cos(6.2831853 * p.z / 7.);
+  return vec3(zin * ndl * pool * (1. - d2 / 130.) / (1. + d2 / 6.));
+}
+// x = open sky left (1 outside), rgb light of the lamps in yzw
+vec4 stationLight(vec3 pv, vec3 nv) {
   mat3 R = transpose(mat3(viewMatrix));
   vec3 p = cameraPosition + R * pv;
-  // most of the city is nowhere near a lamp: bail out before any maths
-  if (abs(p.z) > 200. && p.y > 3.) return vec3(0.);
-  vec3 n = normalize(R * nv);
-  float z = p.z;
-  float acc = 0.;
-  float lampY = ${(DECK + PLAT_Y + 3.3).toFixed(2)};
-  if (p.y < lampY + ${(UP_H + 0.35).toFixed(2)} && p.y > ${(DECK - 1).toFixed(1)}) {
-    for (int i = 0; i < ${PLATFORMS.length}; i++) {
-      vec4 B = uPlatB[i], P = uPlat[i];
-      float zin = 1. - smoothstep(B.y - 8., B.y + 3., abs(z - B.x));
-      if (zin <= 0. || p.y > B.z + 0.35 || p.y < B.z - 8.) continue;
-      float u = (z - B.x) / 100.;
-      vec2 L = vec2(P.x + u * (P.y + u * (P.z + u * P.w)) - p.x, B.z - p.y);
-      float d2 = dot(L, L);
-      if (d2 > 130.) continue;
-      vec2 l = L * inversesqrt(d2 + 1e-3);
-      // lamps run the length of the platform, so faces pointing along it
-      // (cab fronts) are lit by the lamps ahead of them too
-      float ndl = clamp((dot(n.xy, l) + 0.25) / 1.25, 0., 1.) + 0.5 * abs(n.z);
-      float pool = 0.82 + 0.18 * cos(6.2831853 * z / 7.);
-      acc += zin * ndl * pool * (1. - d2 / 130.) / (1. + d2 / 7.);
+  vec2 uv = (p.xz - SHADE_BOX.xy) / SHADE_BOX.zw;
+  vec3 c = vec3(0.); float sky = 1.;
+  if (p.y > ${(DECK - 1).toFixed(1)} && uv.x > 0. && uv.x < 1. && uv.y > 0. && uv.y < 1.) {
+    vec3 n = normalize(R * nv);
+    vec4 S = texture2D(uShade, uv);
+    // a roof's own top is in the open, its soffit is not
+    float h = p.y + 0.9 * n.y;
+    sky = h < EAVE_Y + 1.4 ? mix(S.r, 1., smoothstep(EAVE_Y + 0.2, EAVE_Y + 1.4, h)) : mix(S.a, 1., smoothstep(EAVE_Y + UP + 0.2, EAVE_Y + UP + 1.4, h));
+    float k = mix(0.16 * (1. - sky), 1., uNight);              // the tubes burn by day too, they just don't matter much
+    if (k > 0.004) {
+      ivec4 I = ivec4(texelFetch(uShade, ivec2(uv * vec2(${SHADE.nx}., ${SHADE.nz}.)), 0) * 255. + 0.5);
+      vec3 a = lampLine(I.g, p, n) + (I.b != I.g ? lampLine(I.b, p, n) : vec3(0.));
+      // the many lamps of the whole shed add up to a soft fill at track level
+      a += (1. - smoothstep(130., 180., abs(p.z))) * step(p.y, LAMP_Y + 0.35) * 0.07 * (0.55 + 0.45 * max(n.y, 0.));
+      c = vec3(1.0, 0.86, 0.68) * a * 6.6 * k;
     }
+  } else if (uNight > 0.01 && p.x > -78. && p.x < -54.) {
+    // floodlit Marunouchi facade (west faces of the brick station)
+    vec3 n = normalize(R * nv);
+    c = vec3(1.0, 0.74, 0.46) * (1. - smoothstep(126., 136., abs(p.z))) * max(-n.x, 0.) * (0.5 + 0.5 * clamp(1. - p.y / 26., 0., 1.)) * 1.6 * uNight;
   }
-  // the many lamps of the whole train shed add up to a soft warm fill at
-  // track level (bogies, rails and the far car sides stay readable), fading
-  // out past the platform ends
-  float shed = (1. - smoothstep(130., 180., abs(z))) * step(${(DECK - 1).toFixed(1)}, p.y) * step(p.y, lampY + 0.35);
-  acc += shed * 0.11 * (0.55 + 0.45 * max(n.y, 0.));
-  vec3 c = vec3(1.0, 0.80, 0.56) * acc * 5.0;
-  // floodlit Marunouchi facade (west faces of the brick station)
-  float fx = step(-78., p.x) * step(p.x, -54.) * (1. - smoothstep(126., 136., abs(z)));
-  c += vec3(1.0, 0.74, 0.46) * fx * max(-n.x, 0.) * (0.5 + 0.5 * clamp(1. - p.y / 26., 0., 1.)) * 1.6;
-  return c * uNight;
+  if (uNight > 0.01 && p.x > -78. && p.x < -54. && p.y > ${(DECK - 1).toFixed(1)}) c += vec3(1.0, 0.74, 0.46) * (1. - smoothstep(126., 136., abs(p.z))) * max(-(R * nv).x, 0.) * (0.5 + 0.5 * clamp(1. - p.y / 26., 0., 1.)) * 1.6 * uNight;
+  return vec4(sky, c);
 }
 `;
 function patchStation(shader) {
@@ -866,9 +901,13 @@ function patchStation(shader) {
   shader.uniforms.uDark = stationU.uDark;
   shader.uniforms.uPlat = stationU.uPlat;
   shader.uniforms.uPlatB = stationU.uPlatB;
+  shader.uniforms.uShade = stationU.uShade;
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\n' + STATION_GLSL)
-    .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n\tirradiance += stationIrr(-vViewPosition, normal);');
+    .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+  vec4 stL = stationLight(-vViewPosition, normal);
+  irradiance *= stL.x; iblIrradiance *= stL.x; radiance *= 0.35 + 0.65 * stL.x;
+  irradiance += stL.yzw;`);
 }
 // every standard material gets the hook (materials with their own
 // onBeforeCompile call patchStation themselves)
@@ -1519,23 +1558,60 @@ deckStrip();
    Platforms — long arched roofs in mint/white like the photo
 ================================================================ */
 const roofLightMat = new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0xffe2b0, emissiveIntensity: 0, side: THREE.DoubleSide });
-// platform deck: at night warm pools of light fall under each canopy lamp
-// (an emissive pattern — far cheaper than dozens of real point lights)
-const platLightMat = new THREE.MeshStandardMaterial({
-  map: platformTex, roughness: 0.95, side: THREE.DoubleSide,
-  emissive: 0xffe6b8, emissiveIntensity: 0,
-  emissiveMap: (() => {
-    const t = canvasTex(64, 128, (g, w, h) => {
-      g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-      const gr = g.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, h * 0.55);
-      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,.55)');
-      gr.addColorStop(1, 'rgba(255,255,255,.08)');
-      g.fillStyle = gr; g.fillRect(w * 0.34, 0, w * 0.32, h);
-    });
-    t.repeat.set(1, 1 / (7 * 0.25));   // one pool every ~7m of platform
-    return t;
-  })(),
-});
+/* platform deck, drawn at 200 px/m from the edge inwards: concrete coping
+   with a white line, the row of yellow tactile blocks (30 cm, truncated
+   domes, the bar on the safe side), then grey tiles with joints and wear */
+const DECK_W = 2.6, DECK_V = 5.2;
+const [deckTex, deckBump] = (() => {
+  const W = 512, H = 1024, k = W / DECK_W; let sd = 5; const rnd = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+  const paint = bump => (g, w, h) => {
+    const q = w / DECK_W; g.scale(1, 1); sd = 5;
+    g.fillStyle = bump ? '#808080' : '#a5a4a0'; g.fillRect(0, 0, w, h);
+    const T = 0.4;
+    for (let y = 0; y < DECK_V - 0.01; y += T) for (let x = 1.35; x < DECK_W; x += T) { const v = rnd(); if (!bump) { g.fillStyle = `rgba(${v > 0.5 ? '255,252,244' : '58,58,62'},${0.03 + rnd() * 0.06})`; g.fillRect(x * q, y * q, T * q, T * q); } }
+    g.fillStyle = bump ? '#5c5c5c' : 'rgba(66,64,60,.55)';
+    for (let y = 0; y < DECK_V; y += T) g.fillRect(1.35 * q, y * q, w, Math.max(1, 0.006 * q)); for (let x = 1.35; x < DECK_W; x += T) g.fillRect(x * q, 0, Math.max(1, 0.006 * q), h);
+    // the strip between tactile row and edge: broom-finished concrete slabs, 1.3 m long
+    if (!bump) { g.fillStyle = '#b0aea6'; g.fillRect(0, 0, 0.95 * q, h); for (let i = 0; i < 700; i++) { g.fillStyle = `rgba(${rnd() > 0.5 ? '70,66,60' : '235,232,222'},${rnd() * 0.10})`; g.fillRect(rnd() * 0.95 * q, rnd() * h, 14 + rnd() * 60, 1); } }
+    g.fillStyle = bump ? '#484848' : 'rgba(52,50,46,.8)'; for (let y = 0; y < DECK_V; y += 1.3) g.fillRect(0, y * q, 0.95 * q, Math.max(1, 0.012 * q)); g.fillRect(0.30 * q, 0, Math.max(1, 0.01 * q), h);
+    if (!bump) { g.fillStyle = '#e9e8e2'; g.fillRect(0.05 * q, 0, 0.1 * q, h); }
+    // tactile blocks
+    for (let y = 0; y < DECK_V - 0.01; y += 0.325) {
+      const x0 = 0.95 * q, s = 0.3 * q, y0 = y * q, sh = 0.325 * q;
+      if (!bump) { const v = 214 + rnd() * 16; g.fillStyle = `rgb(${v | 0},${(v * 0.80) | 0},${(v * 0.20) | 0})`; g.fillRect(x0, y0, s, sh - 1.5); g.fillStyle = 'rgba(70,56,20,.55)'; g.fillRect(x0, y0 + sh - 1.5, s, 1.5); }
+      for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) { g.beginPath(); g.arc(x0 + (a + 0.5) * s / 5, y0 + (b + 0.5) * sh / 5, 0.017 * q, 0, 7); g.fillStyle = bump ? '#dedede' : 'rgba(255,238,150,.5)'; g.fill(); if (!bump) { g.beginPath(); g.arc(x0 + (a + 0.5) * s / 5 + 0.8, y0 + (b + 0.5) * sh / 5 + 1.2, 0.017 * q, 0.2, 2.4); g.strokeStyle = 'rgba(90,70,10,.5)'; g.lineWidth = 1; g.stroke(); } }
+      if (!bump) { g.fillStyle = '#d2ab2c'; g.fillRect(x0 + s + 0.02 * q, y0, 0.1 * q, sh - 1.5); } g.fillStyle = bump ? '#d0d0d0' : 'rgba(255,240,160,.5)'; g.fillRect(x0 + s + 0.05 * q, y0 + 2, 0.035 * q, sh - 6);
+    }
+    if (!bump) { for (let i = 0; i < 46; i++) { const x = (1.4 + rnd() * 1.2) * q, y = rnd() * h, r = 1 + rnd() * 2.6; g.fillStyle = `rgba(40,38,36,${0.12 + rnd() * 0.2})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }   // gum, scuffs, traffic wear
+      for (let i = 0; i < 26; i++) { const x = rnd() * w, y = rnd() * h, r = 30 + rnd() * 90, z = g.createRadialGradient(x, y, 0, x, y, r); z.addColorStop(0, `rgba(60,56,50,${0.04 + rnd() * 0.07})`); z.addColorStop(1, 'rgba(60,56,50,0)'); g.fillStyle = z; g.fillRect(x - r, y - r, 2 * r, 2 * r); } }
+  };
+  void k;
+  const a = canvasTex(W, H, paint(false)), b = canvasTex(W / 2, H / 2, paint(true)); b.colorSpace = THREE.NoColorSpace; return [a, b];
+})();
+const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, bumpMap: deckBump, bumpScale: 2.2, roughness: 0.82, metalness: 0 });
+// side wall: coping, the dark recess people can roll into, stained panels
+const deckWallMat = new THREE.MeshStandardMaterial({ roughness: 0.95, map: canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#9b978d'; g.fillRect(0, 0, w, h);                                             // x: 0 top edge … 1 foot; y: along (4 m)
+  g.fillStyle = '#b5b1a7'; g.fillRect(0, 0, w * 0.22, h);
+  const q = g.createLinearGradient(w * 0.22, 0, w, 0); q.addColorStop(0, 'rgba(22,21,20,.78)'); q.addColorStop(0.18, 'rgba(30,28,26,.42)'); q.addColorStop(1, 'rgba(46,40,34,.55)'); g.fillStyle = q; g.fillRect(w * 0.22, 0, w, h);
+  g.fillStyle = 'rgba(40,38,34,.6)'; for (let y = 0; y < h; y += 128) g.fillRect(0, y, w, 2); g.fillRect(w * 0.215, 0, 3, h);
+  for (let i = 0; i < 60; i++) { const y = Math.random() * h; g.fillStyle = `rgba(${Math.random() > 0.5 ? '96,62,36' : '30,28,26'},${Math.random() * 0.16})`; g.fillRect(w * 0.05, y, w * (0.2 + Math.random() * 0.8), 1 + Math.random() * 5); }
+}) });
+function buildDeck(P, taper) {
+  const Y = platY(P) + PLAT_Y, rows = Math.ceil(P.len / 3), top = { p: [], u: [], i: [] }, wall = { p: [], u: [], i: [] };
+  const lip = [[0, 0, 0], [0, -0.3, 0.22], [0.34, -0.3, 0.3], [0.34, -PLAT_Y, 1]];             // inset, height, u
+  const X = z => { const c = platX(P, z), h = DECK_W * taper(z), e = 0.5, dx = (platX(P, z + e) - platX(P, z - e)) / (2 * e), l = Math.hypot(1, dx); return { c, h, nx: 1 / l, nz: -dx / l }; };
+  for (let r = 0; r <= rows; r++) {
+    const z = P.z0 + P.len * r / rows, { c, h } = X(z), v = z / DECK_V;
+    top.p.push(c - h, Y, z, c, Y, z, c, Y, z, c + h, Y, z); top.u.push(0, v, h / DECK_W, v, h / DECK_W, v, 0, v);
+    for (const s of [-1, 1]) for (const [d, y, u] of lip) { wall.p.push(c + s * Math.max(0.05, h - d), Y + y, z); wall.u.push(u, z / 4); }
+    if (r) { const a = (r - 1) * 4, b = r * 4; top.i.push(a, b, a + 1, a + 1, b, b + 1, a + 2, b + 2, a + 3, a + 3, b + 2, b + 3); const A = (r - 1) * 8, B = r * 8; for (let k = 0; k < 3; k++) wall.i.push(A + k, A + k + 1, B + k, B + k, A + k + 1, B + k + 1, A + 4 + k, B + 4 + k, A + 5 + k, A + 5 + k, B + 4 + k, B + 5 + k); }
+  }
+  // closed ends
+  for (const [z, s] of [[P.z0, -1], [P.z1, 1]]) { const { c, h } = X(z), n = wall.p.length / 3; wall.p.push(c - h, Y, z, c + h, Y, z, c + h, Y - PLAT_Y, z, c - h, Y - PLAT_Y, z); wall.u.push(0.02, 0, 0.02, h / 2, 0.98, h / 2, 0.98, 0); wall.i.push(...(s > 0 ? [n, n + 3, n + 1, n + 1, n + 3, n + 2] : [n, n + 1, n + 3, n + 1, n + 2, n + 3])); }
+  const mk = (o, m) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(o.u, 2)); g.setIndex(o.i); const f = g.toNonIndexed(); f.computeVertexNormals(); const M = new THREE.Mesh(f, m); M.castShadow = M.receiveShadow = true; scene.add(M); return M; };
+  return [mk(top, deckMat), mk(wall, deckWallMat)];
+}
 // sweeps a cross-section profile along a curved centreline x(z);
 // scaleFn(z) tapers the profile width so platform ends come to points
 function sweepProfile(cxFn, z0, z1, profile, mat, vScale = 0.25, scaleFn = null, yBase = DECK) {
@@ -1587,8 +1663,7 @@ const STAIRS = PLATFORMS.map(p => {
   return out;
 });
 {
-  const platMat = platLightMat;
-  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xe8c63a, roughness: 0.9 });
+  const canopies = [];
   // canopy colours as seen from above: green roofs over the Chuo and
   // Keihin/Yamanote islands, grey, the dark solar roof of 7・8, green
   // Tohoku, white Tokaido Shinkansen
@@ -1637,7 +1712,6 @@ const STAIRS = PLATFORMS.map(p => {
   };
   const skins = { steel: roofSkin('steel'), solar: roofSkin('solar'), shink: roofSkin('shink') };
   const roofKind = p => p.solar ? 'solar' : p.c >= 6 ? 'shink' : 'steel';
-  const deckProfile = [[-2.6, 0], [-2.6, PLAT_Y], [2.6, PLAT_Y], [2.6, 0]];
   const pillarGeo = new THREE.CylinderGeometry(0.13, 0.13, 1, 8);
   const pillarMat = new THREE.MeshStandardMaterial({ color: 0x5e6a72, roughness: 0.6, metalness: 0.4 });
   const pillarFeet = [];
@@ -1663,9 +1737,8 @@ const STAIRS = PLATFORMS.map(p => {
     const roofTaper0 = z => 1 - 0.55 * smooth(Math.min(1, Math.max(0, (Math.abs(z - off) - (len / 2 - 22)) / 24)));
     const roofTaper = z => Math.min(roofTaper0(z), (room(z) / 2 - 0.4) / HW);
     const cx = z => platX(P, z);
-    platBits.push(sweepProfile(cx, zP0, zP1, deckProfile, platMat, 0.25, taper, Y),
-      sweepProfile(cx, zP0, zP1, [[-2.45, PLAT_Y + 0.015], [-2.15, PLAT_Y + 0.015]], yellowMat, 0.25, taper, Y),
-      sweepProfile(cx, zP0, zP1, [[2.15, PLAT_Y + 0.015], [2.45, PLAT_Y + 0.015]], yellowMat, 0.25, taper, Y));
+    platBits.push(...buildDeck(P, taper));
+    if (!P.roofless) canopies.push({ up: !!P.up, z0: zP0 - 2, z1: zP1 + 2, cx, hw: z => HW * roofTaper(z), k: 1 });
     if (P.roofless) {               // 3・4: the Chuo deck above is its roof; lamps under it
       platBits.push(sweepProfile(cx, zP0 + 6, zP1 - 6, [[0.22, PLAT_Y + 3.4], [-0.22, PLAT_Y + 3.4]], roofLightMat, 0.25, null, Y));
       return;
@@ -1746,26 +1819,30 @@ const STAIRS = PLATFORMS.map(p => {
   {
     const cxC = z => (lineXAt('CH1', z) + lineXAt('CH2', z)) / 2, yC = z => lineY('CH1', z);
     const zA = -560, zB = LINES.CH1.buf + 10;
-    const slabMat = new THREE.MeshStandardMaterial({ color: 0x8d8a84, roughness: 0.95, side: THREE.DoubleSide });
+    const slabMat = new THREE.MeshStandardMaterial({ color: 0xa9a69e, map: concreteTex, roughness: 0.95, side: THREE.DoubleSide });
+    canopies.push({ up: false, z0: zA + 60, z1: zB, cx: cxC, hw: () => 6.6, k: 1.12 });
     platBits.push(
       sweepProfile(cxC, zA, zB, [[-6.6, -0.95], [-6.6, 0.05], [6.6, 0.05], [6.6, -0.95], [-6.6, -0.95]], slabMat, 0.25, null, yC),
       sweepProfile(cxC, zA + 40, zB, [[-6.6, 0.05], [-6.6, 1.1], [-6.35, 1.1], [-6.35, 0.05]], slabMat, 0.25, null, yC),
       sweepProfile(cxC, zA + 40, zB, [[6.35, 0.05], [6.35, 1.1], [6.6, 1.1], [6.6, 0.05]], slabMat, 0.25, null, yC));
-    const pierGeo = new THREE.BoxGeometry(1, 1, 1), piers = [];
+    const piers = [];
     const ground = ['KA', 'YA', 'YB'];
     for (let z = zA + 20; z < zB - 4; z += 16) {
       const h = yC(z) - 0.95 - DECK;
       if (h < 1.2) continue;
       const x = cxC(z);
       if (ground.some(l => Math.abs(lineXAt(l, z) - x) < 2.3)) continue;   // never on a track
-      const g1 = pierGeo.clone().scale(0.9, h, 1.2).translate(x, DECK + h / 2, z);
-      const g2 = pierGeo.clone().scale(9.5, 0.9, 1.4).translate(x, DECK + h - 0.45, z);   // hammerhead
-      piers.push(g1, g2);
+      // a slim round-cornered column that flares into a tapered cross beam
+      const g1 = new THREE.CylinderGeometry(0.42, 0.46, h - 1.0, 14).translate(x, DECK + (h - 1.0) / 2, z);
+      const sh = new THREE.Shape([[-4.7, 0], [-4.7, -0.42], [-1.1, -0.95], [-0.52, -1.7], [0.52, -1.7], [1.1, -0.95], [4.7, -0.42], [4.7, 0]].map(([a, b]) => new THREE.Vector2(a, b)));
+      const g2 = new THREE.ExtrudeGeometry(sh, { depth: 0.84, bevelEnabled: false }).translate(x, DECK + h, z - 0.42);
+      piers.push(g1.toNonIndexed(), g2);
     }
     const pm = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(piers), slabMat);
     pm.castShadow = pm.receiveShadow = true; scene.add(pm); platBits.push(pm);
     markOccluder(pm);
   }
+  buildShadeMap(canopies);
   // canopy edges and their lamp strips open up together with the roofs
   markOccluder({ traverse: f => [fasciaMat, roofLightMat].forEach(material => f({ material })) });
   pillars.instanceMatrix.needsUpdate = true;
@@ -1782,30 +1859,27 @@ const STAIRS = PLATFORMS.map(p => {
 
 /* ---------- hanging destination boards over each platform ---------- */
 const PLAT_INFO = [
-  { name: '中央線',          no: '1・2',   color: '#f15a22' },
-  { name: '京浜東北・山手線', no: '3・4',   color: '#9bc31c' },
-  { name: '山手・京浜東北線', no: '5・6',   color: '#56b4e0' },
-  { name: '上野東京ライン',   no: '7・8',   color: '#f0a050' },
-  { name: '東海道線',         no: '9・10',  color: '#f0a050' },
-  { name: '東北新幹線',       no: '20・21', color: '#2e8b2e' },
-  { name: '東北新幹線',       no: '22・23', color: '#2e8b2e' },
-  { name: '東海道新幹線',     no: '14・15', color: '#1565c0' },
-  { name: '東海道新幹線',     no: '16・17', color: '#1565c0' },
-  { name: '東海道新幹線',     no: '18・19', color: '#1565c0' },
+  { name: '中央線',          no: '1・2', en: 'Chuo Line (Rapid)',   color: '#f15a22' },
+  { name: '京浜東北・山手線', no: '3・4', en: 'Keihin-Tohoku / Yamanote Line',   color: '#9bc31c' },
+  { name: '山手・京浜東北線', no: '5・6', en: 'Yamanote / Keihin-Tohoku Line',   color: '#56b4e0' },
+  { name: '上野東京ライン',   no: '7・8', en: 'Ueno-Tokyo Line',   color: '#f0a050' },
+  { name: '東海道線',         no: '9・10', en: 'Tokaido Line',  color: '#f0a050' },
+  { name: '東北新幹線',       no: '20・21', en: 'Tohoku Shinkansen', color: '#2e8b2e' },
+  { name: '東北新幹線',       no: '22・23', en: 'Tohoku / Hokuriku Shinkansen', color: '#2e8b2e' },
+  { name: '東海道新幹線',     no: '14・15', en: 'Tokaido Shinkansen', color: '#1565c0' },
+  { name: '東海道新幹線',     no: '16・17', en: 'Tokaido Shinkansen', color: '#1565c0' },
+  { name: '東海道新幹線',     no: '18・19', en: 'Tokaido Shinkansen', color: '#1565c0' },
 ];
 {
   const signTex = (info) => {
     const c = document.createElement('canvas'); c.width = 512; c.height = 136;
     const g = c.getContext('2d');
-    g.fillStyle = '#0d1b3e'; g.fillRect(0, 0, 512, 136);
-    g.fillStyle = info.color; g.fillRect(0, 0, 512, 22);
-    g.fillStyle = '#fff'; g.textBaseline = 'middle';
-    g.font = 'bold 52px "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
-    g.textAlign = 'left'; g.fillText(info.name, 18, 76);
-    g.fillStyle = info.color;
-    g.font = 'bold 30px sans-serif'; g.textAlign = 'right';
-    g.fillText('のりば ' + info.no, 496, 110);
-    g.strokeStyle = 'rgba(255,255,255,.3)'; g.lineWidth = 3; g.strokeRect(2, 2, 508, 132);
+    g.fillStyle = '#f7f8f8'; g.fillRect(0, 0, 512, 136); g.fillStyle = info.color; g.fillRect(0, 112, 512, 24);
+    const ns = info.no.split('・'); g.textBaseline = 'middle'; g.textAlign = 'center';
+    ns.forEach((n, k) => { g.fillStyle = info.color; g.beginPath(); g.roundRect(14 + k * 74, 20, 66, 76, 8); g.fill(); g.fillStyle = '#fff'; g.font = 'bold 50px Arial, sans-serif'; g.fillText(n, 47 + k * 74, 61, 58); });
+    g.textAlign = 'left'; g.fillStyle = '#15181c'; g.font = 'bold 44px "Noto Sans CJK JP","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif'; g.fillText(info.name, 174, 46, 326);
+    g.font = '22px Arial, sans-serif'; g.fillStyle = '#454b52'; g.fillText(info.en, 176, 88, 322);
+    g.strokeStyle = '#6a7076'; g.lineWidth = 4; g.strokeRect(1, 1, 510, 134);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
     return t;
   };
@@ -2178,6 +2252,102 @@ const WIRE_CONTACT = DECK + 6.0; // contact wire (what the pantograph touches)
 }
 scene.add(detailGroup);
 
+/* ---------- people ----------
+   One small modelled figure (≈300 triangles: shoes, trousers, jacket,
+   arms, head, hair, optional shoulder bag / long hair), instanced. The
+   vertex shader swings legs and arms from each person's phase, so a whole
+   crowd walks for the price of one draw call. Clothes, skin, hair and
+   build differ per person; a soft contact shadow keeps feet on the floor. */
+const personGeo = (() => {
+  const pos = [], part = [], limb = [], idx = [];
+  // stacked elliptical rings [y, rx, rz, cx, cz]; limb = [pivot height, swing, which]
+  const tube = (rings, seg, p, L = [0, 0], close = true) => {
+    const b0 = pos.length / 3;
+    for (const [y, rx, rz, cx = 0, cz = 0] of rings) for (let i = 0; i < seg; i++) { const a = i / seg * Math.PI * 2; pos.push(cx + Math.cos(a) * rx, y, cz + Math.sin(a) * rz); part.push(p); limb.push(...L); }
+    for (let r = 0; r < rings.length - 1; r++) for (let i = 0; i < seg; i++) { const a = b0 + r * seg + i, b = b0 + r * seg + (i + 1) % seg, c = a + seg, d = b + seg; if (rings[0][0] < rings[rings.length - 1][0]) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c); }
+    if (close) for (const r of [0, rings.length - 1]) { const [y, , , cx = 0, cz = 0] = rings[r], n = pos.length / 3; pos.push(cx, y, cz); part.push(p); limb.push(...L); for (let i = 0; i < seg; i++) { const a = b0 + r * seg + i, b = b0 + r * seg + (i + 1) % seg, up = (r === 0) !== (rings[0][0] < rings[rings.length - 1][0]); if (up) idx.push(n, b, a); else idx.push(n, a, b); } }
+  };
+  for (const s of [-1, 1]) {
+    const L = [0.88, s];
+    tube([[0.90, 0.088, 0.10, s * 0.085], [0.50, 0.066, 0.074, s * 0.092, 0.005], [0.09, 0.05, 0.058, s * 0.095, -0.005]], 6, 2, L, false);
+    tube([[0.0, 0.05, 0.125, s * 0.098, 0.04], [0.05, 0.05, 0.122, s * 0.098, 0.04], [0.105, 0.042, 0.06, s * 0.096, 0.0]], 6, 4, L);
+    const A = [1.37, -s * 0.8];
+    tube([[1.415, 0.034, 0.05, s * 0.178], [1.36, 0.05, 0.058, s * 0.192], [1.12, 0.044, 0.05, s * 0.21, -0.005], [0.86, 0.035, 0.04, s * 0.216, 0.03]], 6, 1, A);
+    tube([[0.87, 0.03, 0.036, s * 0.216, 0.032], [0.77, 0.024, 0.036, s * 0.214, 0.045]], 5, 0, A);
+  }
+  tube([[0.80, 0.168, 0.112], [0.98, 0.156, 0.108], [1.22, 0.178, 0.118, 0, 0.004], [1.38, 0.182, 0.102, 0, -0.006], [1.45, 0.075, 0.066, 0, -0.008]], 9, 1);
+  tube([[1.43, 0.05, 0.052, 0, -0.006], [1.52, 0.046, 0.05]], 6, 0, [0, 0], false);
+  tube([[1.485, 0.035, 0.045, 0, 0.022], [1.52, 0.07, 0.088, 0, 0.01], [1.59, 0.082, 0.102], [1.66, 0.075, 0.094], [1.70, 0.04, 0.05]], 8, 0);
+  tube([[1.55, 0.084, 0.074, 0, -0.036], [1.62, 0.092, 0.098, 0, -0.016], [1.675, 0.086, 0.102, 0, -0.006], [1.725, 0.045, 0.055, 0, -0.008]], 8, 3);
+  tube([[1.38, 0.07, 0.03, 0, -0.085], [1.50, 0.082, 0.05, 0, -0.068], [1.62, 0.084, 0.07, 0, -0.04]], 7, 5);                    // long hair (optional)
+  tube([[0.86, 0.05, 0.13, 0.275, 0.0], [1.0, 0.055, 0.13, 0.27, 0.0], [1.08, 0.03, 0.10, 0.262, 0.0]], 6, 6);                    // shoulder bag (optional)
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1)); g.setAttribute('aLimb', new THREE.Float32BufferAttribute(limb, 2));
+  g.setIndex(idx); g.computeVertexNormals(); return g;
+})();
+const PERSON_VERT = `
+attribute float aPart; attribute vec2 aLimb;
+attribute vec3 iTop, iBot; attribute vec4 iLook;      // skin tone, hair tone, bag, long hair
+attribute vec2 iWalk;                                  // phase, how much of a stride
+varying vec3 vWear;
+vec3 personWear() {
+  vec3 skin = mix(vec3(.72,.48,.34), vec3(.86,.64,.50), iLook.x), hair = mix(vec3(.018,.014,.012), vec3(.16,.09,.05), iLook.y);
+  if (aPart < .5) return skin; if (aPart < 1.5) return iTop; if (aPart < 2.5) return iBot; if (aPart < 3.5) return hair;
+  if (aPart < 4.5) return vec3(.03); if (aPart < 5.5) return hair; return mix(vec3(.05,.045,.04), iTop * .4, .4);
+}
+vec3 personPose(vec3 p) {
+  if (aPart > 4.5) { if (aPart < 5.5 && iLook.w < .5) return vec3(0., 1.6, 0.); if (aPart > 5.5 && iLook.z < .5) return vec3(.15, 1., 0.); }
+  float sw = sin(iWalk.x) * iWalk.y, a = aLimb.y * sw * .44;
+  if (aLimb.y != 0.) {
+    p.y -= aLimb.x; float c = cos(a), s = sin(a); p.yz = vec2(p.y * c - p.z * s, p.y * s + p.z * c);
+    if (aPart > 1.5 && aPart < 4.6) { float back = max(0., a) * .9; if (p.y < -.4) { float k = (-.4 - p.y); p.z -= k * back; p.y += k * back * .35; } }   // knee
+    p.y += aLimb.x;
+  }
+  p.y += abs(cos(iWalk.x)) * iWalk.y * .025;
+  return p;
+}
+`;
+const personMat = (() => {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0 });
+  m.onBeforeCompile = sh => {
+    patchStation(sh);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + PERSON_VERT).replace('#include <begin_vertex>', 'vec3 transformed = personPose(position); vWear = personWear();');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear;').replace('#include <map_fragment>', 'diffuseColor.rgb = vWear;');
+  };
+  m.customProgramCacheKey = () => 'person'; m.envMapIntensity = 0.7;
+  return m;
+})();
+const personBlobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.42, depthWrite: false, alphaMap: (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'), q = g.createRadialGradient(16, 16, 2, 16, 16, 16); q.addColorStop(0, '#fff'); q.addColorStop(1, '#000'); g.fillStyle = q; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })() });
+const personBlobGeo = new THREE.PlaneGeometry(0.72, 0.72).rotateX(-Math.PI / 2);
+// what office workers, students, travellers wear: mostly dark, a few colours
+const WEAR_TOP = [0x23262c, 0x2a3344, 0x3a3d42, 0x1c1f24, 0x5b5f66, 0x7c7368, 0xb9b4a8, 0xe2e0da, 0x6b2f35, 0x2f4d3c, 0x34506e, 0x8a5a34, 0xc9b28a, 0x96393a, 0x4a4560];
+const WEAR_BOT = [0x17191d, 0x20242c, 0x2b3140, 0x2e4058, 0x3a3a3c, 0x6a6458, 0x8d8573, 0x1b1d22];
+const makeLook = (r = Math.random) => ({ top: WEAR_TOP[(r() * WEAR_TOP.length) | 0], bot: WEAR_BOT[(r() * WEAR_BOT.length) | 0], skin: r(), hair: r() * r(), bag: r() < 0.45 ? 1 : 0, long: r() < 0.38 ? 1 : 0, size: 0.93 + r() * 0.13 });
+function makePeople(N, parent) {
+  const g = personGeo.clone(), A = (n, k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(N * k), k); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); return a; };
+  const top = A('iTop', 3), bot = A('iBot', 3), look = A('iLook', 4), walk = A('iWalk', 2);
+  const im = new THREE.InstancedMesh(g, personMat, N), blob = new THREE.InstancedMesh(personBlobGeo, personBlobMat, N), c = new THREE.Color(), M = im.instanceMatrix.array, B = blob.instanceMatrix.array;
+  im.frustumCulled = blob.frustumCulled = false; im.count = blob.count = 0; blob.renderOrder = 1; im.receiveShadow = true;
+  for (const m of [im, blob]) { m.userData.noFade = m.userData.noOcclude = true; parent.add(m); }
+  let n = 0; const fw = new THREE.Vector3(), cp = new THREE.Vector3();
+  return {
+    im,
+    begin() { n = 0; camera.getWorldDirection(fw); cp.copy(camera.position); },
+    // ground position, heading, stride phase, 0 standing … 1 walking
+    put(x, y, z, yaw, ph, amp, L) {
+      const dx = x - cp.x, dy = y - cp.y, dz = z - cp.z, d2 = dx * dx + dy * dy + dz * dz;
+      if (n >= N || d2 > 72900 || (d2 > 400 && dx * fw.x + dy * fw.y + dz * fw.z < 0)) return;       // behind us, or too far to make out
+      const s = L.size, co = Math.cos(yaw) * s, si = Math.sin(yaw) * s, o = n * 16;
+      M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 12] = x; M[o + 13] = y; M[o + 14] = z; M[o + 15] = 1;
+      B[o] = B[o + 5] = B[o + 10] = B[o + 15] = 1; B[o + 12] = x; B[o + 13] = y + 0.012; B[o + 14] = z;
+      if (!L.t) { L.t = c.setHex(L.top).toArray(); L.b = c.setHex(L.bot).toArray(); }
+      top.setXYZ(n, ...L.t); bot.setXYZ(n, ...L.b); look.setXYZW(n, L.skin, L.hair, L.bag, L.long); walk.setXY(n, ph, amp); n++;
+    },
+    end() { im.count = blob.count = n; for (const a of [im.instanceMatrix, blob.instanceMatrix, top, bot, look, walk]) { a.clearUpdateRanges && a.clearUpdateRanges(); a.addUpdateRange && a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } },
+  };
+}
+
 /* ================================================================
    Station props — vending machines, benches, waiting passengers and a
    Marunouchi taxi rank. Built with InstancedMesh / merged geometry so
@@ -2194,9 +2364,8 @@ detailGroup.add(props);
   const mat4 = (x, y, z, ry = 0) => { _e.set(0, ry, 0); _q.setFromEuler(_e); _p2.set(x, y, z); return _m.compose(_p2, _q, _s).clone(); };
 
   // collect instance transforms first
-  const vendM = [], vendCol = [], dispM = [], benchM = [], personM = [], personCol = [];
+  const vendM = [], vendCol = [], dispM = [], benchM = [];
   const VEND_COLS = [0xd33b34, 0x2b6fd0, 0xe8e8e8, 0x16a34a, 0xf0a000];
-  const PERSON_COLS = [0x33455f, 0x7a3b3b, 0x3b5e44, 0x5a4a6e, 0x444851, 0x8a6a3a];
   PLATFORMS.forEach((p) => {
     const cx = z => platX(p, z), surf = platY(p) + PLAT_Y;
     for (let k = 0; k < 3; k++) {
@@ -2207,11 +2376,6 @@ detailGroup.add(props);
     }
     benchM.push(mat4(cx(p.off + 18) - 1.4, surf, p.off + 18, Math.PI / 2));
     benchM.push(mat4(cx(p.off - 56) - 1.4, surf, p.off - 56, Math.PI / 2));
-    for (const dz of [-64, -12, 34, 70]) {
-      const z = p.off + dz + (prng() - 0.5) * 8;
-      personM.push(mat4(cx(z) + (prng() - 0.5) * 3.4, surf + 0.85, z, prng() * Math.PI * 2));
-      personCol.push(PERSON_COLS[(prng() * PERSON_COLS.length) | 0]);
-    }
   });
 
   const insta = (geo, mat, mats, cols) => {
@@ -2259,24 +2423,6 @@ detailGroup.add(props);
     ];
     insta(BufferGeometryUtils.mergeGeometries(parts),
       new THREE.MeshStandardMaterial({ color: 0x4a6e8a, roughness: 0.6, metalness: 0.3 }), benchM);
-  }
-
-  // waiting passengers — one instanced cross-plane silhouette, tinted
-  {
-    const c = document.createElement('canvas'); c.width = 64; c.height = 128;
-    const g = c.getContext('2d'); g.fillStyle = '#ffffff';
-    g.beginPath(); g.arc(32, 22, 11, 0, 7); g.fill();
-    g.beginPath(); g.moveTo(18, 44); g.lineTo(46, 44);
-    g.quadraticCurveTo(52, 88, 45, 126); g.lineTo(19, 126);
-    g.quadraticCurveTo(12, 88, 18, 44); g.fill();
-    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-    const cross = BufferGeometryUtils.mergeGeometries([
-      new THREE.PlaneGeometry(0.85, 1.7),
-      new THREE.PlaneGeometry(0.85, 1.7).rotateY(Math.PI / 2),
-    ]);
-    const pm = insta(cross, new THREE.MeshBasicMaterial({
-      map: tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide }), personM, personCol);
-    pm.castShadow = false;
   }
 
   // ---- Marunouchi taxi rank (only 4 taxis — kept as a small group) ----
@@ -3760,17 +3906,11 @@ const cityFar = new THREE.Group();
        the roundabout bus stops and the streets. Same figure as on the
        platforms, one instanced mesh. */
     {
-      const c2 = document.createElement('canvas'); c2.width = 64; c2.height = 128;
-      const g = c2.getContext('2d'); g.fillStyle = '#fff';
-      g.beginPath(); g.arc(32, 22, 11, 0, 7); g.fill();
-      g.beginPath(); g.moveTo(18, 44); g.lineTo(46, 44); g.quadraticCurveTo(52, 88, 45, 126); g.lineTo(19, 126); g.quadraticCurveTo(12, 88, 18, 44); g.fill();
-      const tex = new THREE.CanvasTexture(c2); tex.colorSpace = THREE.SRGBColorSpace;
       const peds = [];
-      const COLS = [0x33455f, 0x7a3b3b, 0x3b5e44, 0x5a4a6e, 0x444851, 0x8a6a3a, 0x2f5f7a, 0x6b2f4f, 0x9a9a92, 0x28303a, 0xb8b2a6];
       for (let i = 0; i < 360 && live.length; i++) {
         const e = live[(Math.random() * live.length) | 0];
         peds.push({ mode: 'walk', e, fwd: Math.random() < 0.5, s: Math.random() * e.len, side: Math.random() < 0.5 ? 1 : -1,
-          v: 1.1 + Math.random() * 0.5, col: COLS[(Math.random() * COLS.length) | 0], ph: Math.random() * 6, lat: 0.6 + Math.random() * 1.6 });
+          v: 1.1 + Math.random() * 0.5, look: makeLook(), ph: Math.random() * 6, lat: 0.6 + Math.random() * 1.6 });
       }
       // plaza: entrances (north / centre / south) ↔ plaza corners, bus stops, street crossings
       const P0 = PLAZA, ents = [[-77, -86], [-77, -6], [-77, 6], [-77, 86], [-77, -40], [-77, 40]];
@@ -3783,15 +3923,9 @@ const cityFar = new THREE.Group();
       for (let i = 0; i < 90; i++) {
         const a = ents[(Math.random() * ents.length) | 0], b = pickTo(a, outs);
         if (!b) continue;
-        peds.push({ mode: 'plaza', a, b, k: Math.random(), v: 1.1 + Math.random() * 0.4, col: COLS[(Math.random() * COLS.length) | 0], ph: Math.random() * 6, dir: Math.random() < 0.5 ? 1 : -1, j: (Math.random() - 0.5) * 4 });
+        peds.push({ mode: 'plaza', a, b, k: Math.random(), v: 1.1 + Math.random() * 0.4, look: makeLook(), ph: Math.random() * 6, dir: Math.random() < 0.5 ? 1 : -1, j: (Math.random() - 0.5) * 4 });
       }
-      const pm = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.75, 1.62), new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide }), peds.length);
-      pm.frustumCulled = false; pm.userData.noFade = pm.userData.noOcclude = true;
-      const col = new THREE.Color();
-      peds.forEach((p, i) => pm.setColorAt(i, col.setHex(p.col)));
-      cityNear.add(pm);
-      const _o = new THREE.Object3D();
-      let pf = 0;
+      const figs = makePeople(260, cityNear);
       // where a sidewalk walker is: edge, along-distance, side → world x/z and unit vectors
       const pedPos = (E, fwd, s, side, lat) => {
         const sg = fwd ? 1 : -1, ss = fwd ? s : E.len - s, off = (E.w / 2 + lat) * side;
@@ -3830,8 +3964,7 @@ const cityFar = new THREE.Group();
         p.x = here.x; p.z = here.z; p.q = q; p.go = false;
       }
       const pedUpdate = dt => {
-        const cx = camera.position.x, cz = camera.position.z; pf++;
-        pm.material.color.setScalar(1 - 0.55 * Math.min(1, lightK() * 1.4));      // unlit figures: dim them at night
+        figs.begin();
         peds.forEach((p, i) => {
           let x, z, y = 0.16;
           if (p.mode === 'walk' && p.q) {
@@ -3876,12 +4009,12 @@ const cityFar = new THREE.Group();
             x = p.a[0] + (p.b[0] - p.a[0]) * p.k + nx * w; z = p.a[1] + (p.b[1] - p.a[1]) * p.k + nz * w; y = 0.08;
           }
           p.ph += dt * 9;
-          if ((x - cx) ** 2 + (z - cz) ** 2 > 250 * 250 && (i + pf) % 4) return;
-          _o.position.set(x, y + 0.81 + Math.abs(Math.sin(p.ph)) * 0.05, z);
-          _o.rotation.set(0, Math.atan2(cx - x, cz - z), 0); _o.updateMatrix();
-          pm.setMatrixAt(i, _o.matrix);
+          const mx = x - (p.lx ?? x), mz = z - (p.lz ?? z), sp = Math.hypot(mx, mz) / Math.max(dt, 1e-3); p.lx = x; p.lz = z;
+          if (sp > 0.2 && sp < 6) { let d = Math.atan2(mx, mz) - (p.yaw ?? 0); d -= Math.round(d / 6.28318) * 6.28318; p.yaw = (p.yaw ?? 0) + d * Math.min(1, dt * 7); }
+          p.amp = (p.amp ?? 0) + ((sp > 0.2 ? 1 : 0) - (p.amp ?? 0)) * Math.min(1, dt * 7);
+          figs.put(x, y, z, p.yaw ?? 0, p.ph, p.amp, p.look);
         });
-        pm.instanceMatrix.needsUpdate = true;
+        figs.end();
       };
       pedUpdate(0.01);
       peds.update = pedUpdate;
@@ -4038,14 +4171,14 @@ const SHINK = {
       [3.8,  { zb: 0.74, wBot: 1.16, yW: 1.42, wMax: 1.63, nB: 3.1, zt: 2.04, nT: 1.8, mT: 1.8, can: 0.42, cw: 0.90 }],
       [6.0,  { zb: 0.74, wBot: 1.10, yW: 1.60, wMax: 1.655, nB: 2.8, zt: 2.30, nT: 2.0, mT: 1.9, can: 0.42, cw: 0.96 }],
       [7.6,  { yW: 1.75, wMax: 1.67, zt: 2.52, nT: 2.2, mT: 2.0, can: 0.44, cw: 0.98 }],
-      [9.0,  { yW: 1.86, zt: 2.74, nT: 2.4, mT: 2.2, can: 0.80, cw: 1.0 }],
-      [10.3, { yW: 1.96, zt: 3.00, nT: 2.5, mT: 2.4, can: 0.84, cw: 1.04 }],
+      [9.0,  { yW: 1.86, zt: 2.78, nT: 2.5, mT: 2.2, can: 0.74, cw: 1.14 }],
+      [10.3, { yW: 1.96, zt: 3.08, nT: 2.6, mT: 2.4, can: 0.76, cw: 1.18 }],
       [12.2, { yW: 2.10, zt: 3.48, nT: 2.7, mT: 2.7, can: 0.48, cw: 1.1 }],
       [14.4, { yW: 2.24, zt: 3.95, can: 0.14, cw: 1.2 }],
       [16.6, {}],
     ],
-    glass: { s: 8.75, a: 1.28, b: 0.88, flare: 0.14, n: 2.9, rim: 1.16, pillars: [0.64] },
-    lamps: [[9.55, 0.12, 0.08, 0.17, 1], [9.55, 0.35, 0.08, 0.17, 1], [9.5, 0.56, 0.05, 0.12, 0.5]],
+    glass: { s: 8.95, a: 1.05, b: 1.02, flare: -0.10, n: 3.4, rim: 1.14, pillars: [0.72] },
+    lamps: [[9.68, 0.12, 0.08, 0.13, 1], [9.68, 0.35, 0.08, 0.13, 1], [9.64, 0.55, 0.05, 0.09, 0.5]],
     crew: { s: 14.6, w0: 2.7, w1: 3.2 },
   },
   e6: {
@@ -4056,15 +4189,15 @@ const SHINK = {
       [2.2,  { zb: 0.74, wBot: 1.02, yW: 1.40, wMax: 1.37, nB: 3.1, zt: 2.00, nT: 2.0, mT: 1.9, can: 0.24, cw: 0.82 }],
       [3.8,  { zb: 0.74, wBot: 1.00, yW: 1.46, wMax: 1.42, nB: 2.9, zt: 2.08, nT: 1.9, mT: 1.9, can: 0.44, cw: 0.84 }],
       [5.6,  { yW: 1.60, wMax: 1.465, zt: 2.36, nT: 2.0, mT: 2.0, can: 0.48, cw: 0.86 }],
-      [7.0,  { yW: 1.72, wMax: 1.4725, zt: 2.66, nT: 2.2, mT: 2.2, can: 0.82, cw: 0.90 }],
-      [8.4,  { yW: 1.84, zt: 2.98, nT: 2.4, mT: 2.4, can: 0.88, cw: 0.94 }],
+      [7.0,  { yW: 1.72, wMax: 1.4725, zt: 2.70, nT: 2.3, mT: 2.2, can: 0.78, cw: 1.04 }],
+      [8.4,  { yW: 1.84, zt: 3.04, nT: 2.5, mT: 2.4, can: 0.82, cw: 1.08 }],
       [10.2, { yW: 1.98, zt: 3.46, nT: 2.6, mT: 2.7, can: 0.52, cw: 1.0 }],
       [12.2, { yW: 2.12, zt: 3.94, can: 0.18, cw: 1.1 }],
       [13.6, {}],
     ],
-    glass: { s: 6.95, a: 1.45, b: 0.70, flare: 0.10, n: 3.2, rim: 1.14, pillars: [0.52] },
+    glass: { s: 7.2, a: 1.2, b: 0.93, flare: -0.10, n: 3.6, rim: 1.12, pillars: [0.66] },
     lamps: [], housing: { axis: 'y', pts: [[5.65, 1.98], [6.7, 2.28], [7.05, 2.78], [6.4, 2.72], [5.8, 2.34]], lens: [[6.6, 2.57, 0.17, 0.10, 1], [6.2, 2.28, 0.17, 0.095, 1], [5.9, 2.12, 0.09, 0.045, 0.5]] },
-    crew: null,
+    crew: { s: 11.0, w0: 2.7, w1: 3.2 },
   },
   e8: {
     lead: 23.075, noseLen: 9, bogies: [4.6, 23.075 - 3.175], cabEye: [6.3, 3.3], cap: 0.95, tipY: 1.52, cover: [0.96, 1.7], joint: 8.6,
@@ -4073,15 +4206,15 @@ const SHINK = {
       [0.95, { zb: 0.80, wBot: 0.96, yW: 1.40, wMax: 1.18, nB: 3.0, zt: 2.06, nT: 2.2, mT: 2.0, can: 0.04, cw: 0.8 }],
       [2.0,  { zb: 0.74, wBot: 1.02, yW: 1.42, wMax: 1.40, nB: 3.1, zt: 2.14, nT: 2.1, mT: 1.9, can: 0.26, cw: 0.84 }],
       [3.2,  { zb: 0.74, wBot: 1.00, yW: 1.52, wMax: 1.44, nB: 2.9, zt: 2.34, nT: 2.1, mT: 2.0, can: 0.40, cw: 0.88 }],
-      [4.4,  { yW: 1.66, wMax: 1.47, zt: 2.64, nT: 2.2, mT: 2.2, can: 0.66, cw: 0.92 }],
-      [5.6,  { yW: 1.80, wMax: 1.4725, zt: 3.00, nT: 2.4, mT: 2.4, can: 0.80, cw: 0.96 }],
+      [4.4,  { yW: 1.66, wMax: 1.47, zt: 2.68, nT: 2.3, mT: 2.2, can: 0.62, cw: 1.05 }],
+      [5.6,  { yW: 1.80, wMax: 1.4725, zt: 3.06, nT: 2.5, mT: 2.4, can: 0.74, cw: 1.10 }],
       [7.0,  { yW: 1.95, zt: 3.50, nT: 2.6, mT: 2.7, can: 0.48, cw: 1.02 }],
       [8.6,  { yW: 2.10, zt: 3.98, can: 0.14, cw: 1.1 }],
       [9.8,  {}],
     ],
-    glass: { s: 4.55, a: 1.28, b: 0.74, flare: 0.10, n: 2.8, rim: 1.12, pillars: [0.55] },
+    glass: { s: 4.75, a: 1.12, b: 0.96, flare: -0.08, n: 3.4, rim: 1.11, pillars: [0.7] },
     lamps: [], housing: { axis: 'y', pts: [[5.15, 2.26], [5.65, 2.32], [6.2, 2.88], [5.7, 2.88], [5.2, 2.56]], lens: [[5.83, 2.73, 0.15, 0.09, 1], [5.48, 2.48, 0.15, 0.09, 1], [5.3, 2.34, 0.08, 0.04, 0.5]] },
-    crew: null,
+    crew: { s: 9.2, w0: 2.7, w1: 3.2 },
   },
   e7: {
     lead: 26, noseLen: 9.1, bogies: [4.9, 26 - 3.75], cabEye: [6.4, 3.4], cap: 0.95, tipY: 1.40, cover: [1.02, 1.55], joint: 8.4,
@@ -4095,8 +4228,8 @@ const SHINK = {
       [7.6,  { yW: 2.12, wMax: 1.69, zt: 3.98, nT: 2.6, mT: 2.5, can: 0.06, cw: 1.1 }],
       [9.6,  {}],
     ],
-    glass: { s: 4.95, a: 1.78, b: 1.00, flare: 0.04, n: 2.4, rim: 1.08, pillars: [] },
-    lamps: [], housing: { axis: 'y', pts: [[2.05, 1.80], [2.7, 1.86], [3.75, 2.34], [3.1, 2.36], [2.25, 2.04]], lens: [[3.2, 2.22, 0.17, 0.07, 1], [2.76, 2.03, 0.17, 0.075, 1], [2.36, 1.89, 0.09, 0.04, 0.5]] },
+    glass: { s: 5.0, a: 1.62, b: 1.10, flare: -0.12, n: 2.7, rim: 1.07, pillars: [] },
+    lamps: [], housing: { axis: 'y', pts: [[2.05, 1.68], [2.7, 1.73], [3.75, 2.19], [3.1, 2.21], [2.25, 1.90]], lens: [[3.2, 2.07, 0.17, 0.07, 1], [2.76, 1.90, 0.17, 0.07, 1], [2.36, 1.77, 0.09, 0.04, 0.5]] },
     crew: { s: 8.9, w0: 2.7, w1: 3.25, tall: true },
   },
   e2: {
@@ -4106,14 +4239,14 @@ const SHINK = {
       [0.95, { zb: 0.80, wBot: 1.02, yW: 1.34, wMax: 1.28, nB: 2.7, zt: 1.98, nT: 2.3, mT: 2.0, can: 0, cw: 0.95 }],
       [2.2,  { zb: 0.75, wBot: 1.10, yW: 1.42, wMax: 1.50, nB: 2.9, zt: 2.28, nT: 2.2, mT: 1.9, can: 0.06, cw: 0.95 }],
       [3.8,  { zb: 0.74, wBot: 1.12, yW: 1.55, wMax: 1.62, nB: 2.8, zt: 2.50, nT: 2.0, mT: 1.9, can: 0.16, cw: 0.98 }],
-      [5.2,  { yW: 1.72, wMax: 1.67, zt: 2.72, nT: 2.0, mT: 2.0, can: 0.38, cw: 1.04 }],
-      [6.4,  { yW: 1.88, wMax: 1.685, zt: 3.02, nT: 2.1, mT: 2.2, can: 0.72, cw: 1.10 }],
-      [7.6,  { yW: 2.04, wMax: 1.69, zt: 3.44, nT: 2.3, mT: 2.4, can: 0.58, cw: 1.16 }],
+      [5.2,  { yW: 1.72, wMax: 1.67, zt: 2.78, nT: 2.2, mT: 2.0, can: 0.27, cw: 1.20 }],
+      [6.4,  { yW: 1.88, wMax: 1.685, zt: 3.24, nT: 2.4, mT: 2.2, can: 0.45, cw: 1.30 }],
+      [7.6,  { yW: 2.04, wMax: 1.69, zt: 3.74, nT: 2.6, mT: 2.5, can: 0.32, cw: 1.35 }],
       [9.0,  { yW: 2.20, zt: 3.96, can: 0.20, cw: 1.2 }],
       [10.6, {}],
     ],
-    glass: { s: 6.2, a: 0.86, b: 1.02, flare: -0.02, n: 2.2, rim: 1.12, pillars: [0.74] },
-    lamps: [[6.72, 0.14, 0.10, 0.12, 1], [6.72, 0.40, 0.10, 0.12, 1], [6.64, 0.62, 0.06, 0.09, 0.5]],
+    glass: { s: 6.55, a: 0.80, b: 1.14, flare: -0.10, n: 2.8, rim: 1.12, pillars: [0.82] },
+    lamps: [[7.08, 0.14, 0.11, 0.10, 1], [7.08, 0.41, 0.11, 0.10, 1], [7.02, 0.66, 0.06, 0.08, 0.5]],
     crew: { s: 9.7, w0: 2.7, w1: 3.2 },
   },
   n700: {
@@ -4127,17 +4260,17 @@ const SHINK = {
       [5.0,  { yW: 1.76, wMax: 1.665, zt: 3.00, mT: 2.1, wing: 0.13, can: 0.34, cw: 0.98 }],
       [6.0,  { yW: 1.86, wMax: 1.675, zt: 3.27, mT: 2.2, wing: 0.05, can: 0.40, cw: 1.02 }],
       [7.8,  { yW: 2.02, wMax: 1.68, zt: 3.64, mT: 2.4, wing: 0, can: 0.20, cw: 1.1 }],
-      [9.9,  { yW: 2.18, zt: 3.96, can: 0.04 }],
-      [11.6, {}],
+      [9.4,  { yW: 2.18, zt: 3.96, can: 0.04 }],
+      [10.8, {}],
     ],
-    glass: { s: 5.05, a: 1.08, b: 1.02, flare: 0.06, n: 2.7, rim: 1.10, pillars: [0.6] },
-    lamps: [], housing: { axis: 'x', s0: 0.78, s1: 1.85, x0: 0.80, x1: 1.16, w: 0.115, lens: [[1.06, 0, 0.075, 0.12, 1], [1.36, 0, 0.075, 0.12, 1], [1.64, 0, 0.05, 0.08, 0.5]] },
+    glass: { s: 5.05, a: 1.06, b: 1.10, flare: -0.10, n: 2.8, rim: 1.09, pillars: [0.68] },
+    lamps: [], housing: { axis: 'x', s0: 0.70, s1: 1.66, x0: 0.94, x1: 1.28, w: 0.09, lens: [[0.98, 0, 0.055, 0.10, 1], [1.24, 0, 0.055, 0.10, 1], [1.47, 0, 0.04, 0.07, 0.5]] },
     crew: { s: 8.2, w0: 2.62, w1: 3.2 }, door: 9.25, noseSkirt: true,
   },
 };
 // N700S: the same platform with a sharper "dual supreme wing" and larger lamps
 SHINK.n700s = { ...SHINK.n700, keys: SHINK.n700.keys.map(([s, k]) => [s, k.wing > 0.05 ? { ...k, wing: k.wing * 1.45, zt: k.zt - 0.04 } : k]),
-  housing: { ...SHINK.n700.housing, s0: 0.86, s1: 2.0, w: 0.15, x0: 0.86, lens: [[1.16, 0, 0.09, 0.14, 1], [1.48, 0, 0.09, 0.14, 1], [1.76, 0, 0.05, 0.08, 0.5]] } };
+  housing: { ...SHINK.n700.housing, s0: 0.78, s1: 1.86, w: 0.125, x0: 0.94, lens: [[1.08, 0, 0.07, 0.11, 1], [1.38, 0, 0.07, 0.11, 1], [1.64, 0, 0.045, 0.07, 0.5]] } };
 // fill each key with its predecessor's values (missing → carried on),
 // the last key defaults to the body section
 for (const S of Object.values(SHINK)) {
@@ -4176,10 +4309,10 @@ function sectionAt(type, s) {
   }
   return out;
 }
-const NB = 8, NT = 26;           // points on the lower / upper curve
+const BL = 4, NB = 8, NT = 26;           // points on the lower / upper curve
 // right half of a section, belly centre → crown centre; phi-tagged
 function sectionHalf(Q) {
-  const pts = [[0, Q.zb, -1]];
+  const pts = []; for (let k = 0; k < BL; k++) pts.push([Q.wBot * k / BL, Q.zb, -1]);
   for (let k = 0; k <= NB; k++) {
     const f = k / NB * Math.PI / 2;
     pts.push([Q.wBot + (Q.wMax - Q.wBot) * Math.sin(f) ** (2 / Q.nB),
@@ -4206,8 +4339,8 @@ function sectionRing(Q) {
 // the intermediate car profile is the SAME cabin section → no mismatch
 function shinkProfile(type) {
   const h = sectionHalf(SHINK[type].body);
-  const split = NB + 2 + 13;                      // side strip up to ~the roof shoulder
-  return { side: h.slice(1, split).map(([x, y]) => [x, y]), roof: h.slice(split - 1).map(([x, y]) => [x, y]), bottomY: h[0][1] };
+  const split = NB + 1 + BL + 13;                      // side strip up to ~the roof shoulder
+  return { side: h.slice(BL, split).map(([x, y]) => [x, y]), roof: h.slice(split - 1).map(([x, y]) => [x, y]), bottomY: h[0][1] };
 }
 
 // contact shade: a soft, darker-in-the-middle patch on the bed under a car
@@ -4785,29 +4918,29 @@ const SHINK_LIV = {
   e6: {
     low: '#e6e9eb', top: '#c01f49', split: 3.66, lines: [[2.30, 2.40, '#7c848b'], [3.50, 3.66, '#8f969c']], skirt: '#b4b6b4', roof: '#b32046', led: 'こまち　秋田', mark: 'komachi', gasket: '#8a9298', w: { first: 2.75, pitch: 0.98, ww: 0.42, y0: 2.52, y1: 3.12 },
     nose(p, set, cov) {
-      const s = p.s, R = '#c01f49', G = '#969da3', yl = mixn(1.58, 2.34, smst(4.0, 11.2, s)), g0 = mixn(2.10, 3.50, smst(5.2, 12.6, s)), yu = mixn(2.02, 2.38, smst(5.2, 11.2, s));
-      if (s < 5.6) set(R, cov(yl, 9)); else { if (s < 11.2) set(R, cov(yl, Math.max(yl, yu))); set(G, cov(g0, g0 + 0.17)); set(R, cov(g0 + 0.17, 9)); }
-      if (s < 11.2) set(G, cov(yl - 0.035, yl) * 0.8);
+      const s = p.s, R = '#c01f49', G = '#969da3', yl = mixn(1.58, 2.36, smst(4.0, 9.9, s)), g0 = mixn(2.10, 3.50, smst(5.2, 10.6, s)), yu = mixn(2.02, 2.38, smst(5.2, 9.9, s));
+      if (s < 5.6) set(R, cov(yl, 9)); else { if (s < 9.9) set(R, cov(yl, Math.max(yl, yu))); const w = 0.17 + 0.12 * smst(6, 8, s) * (1 - smst(9.6, 11, s)); set(G, cov(g0, g0 + w)); set(R, cov(g0 + w, 9)); }
+      if (s < 9.9) set(G, cov(yl - 0.035, yl) * 0.8);
       if (s > 11.4) set('#7c848b', cov(2.35 - 0.05 * smst(11.4, 12.4, s), 2.35 + 0.05 * smst(11.4, 12.4, s)));
     },
   },
   e8: {
     low: '#f1f0ea', top: '#221a86', split: 3.70, lines: [[3.44, 3.70, '#f0943a']], skirt: '#bdbbb4', roof: '#241c7c', led: 'つばさ　山形・新庄', mark: null, gasket: '#8f9296', w: { first: 2.75, pitch: 0.98, ww: 0.40, y0: 2.52, y1: 3.14 },
-    nose(p, set, cov) { const yb = mixn(1.60, 3.70, smst(2.7, 8.4, p.s)), th = mixn(0.085, 0.26, smst(5.5, 9.0, p.s)); set('#221a86', cov(yb, 9)); set('#f0943a', cov(yb - th, yb)); },
+    nose(p, set, cov) { const yb = mixn(1.60, 3.70, smst(2.7, 8.4, p.s)), th = mixn(0.085, 0.26, smst(3.4, 7.4, p.s)); set('#221a86', cov(yb, 9)); set('#f0943a', cov(yb - th, yb)); },
   },
   e7: {
-    low: '#f0eee6', top: '#2a62cc', split: 3.74, lines: [[2.26, 2.35, '#2a55bd'], [2.40, 2.47, '#a8714a'], [3.56, 3.74, '#a8714a']], skirt: '#b7b4ab', roof: '#3a62a8', led: 'かがやき　金沢・敦賀', mark: 'e7', gasket: '#9a9a94', w: { y0: 2.60, y1: 3.12 },
+    low: '#f0eee6', top: '#2a62cc', split: 3.74, lines: [[2.26, 2.35, '#2a55bd'], [2.40, 2.47, '#b57a4e'], [3.56, 3.74, '#b57a4e']], skirt: '#b7b4ab', roof: '#3a62a8', led: 'かがやき　金沢・敦賀', mark: 'e7', gasket: '#9a9a94', w: { y0: 2.60, y1: 3.12 },
     nose(p, set, cov) {
-      const s = p.s, ax = p.ax, B = '#2560dc', C = '#a8714a', lip = 1.30, wb = mixn(1.02, 1.32, smst(5.2, 8.6, s)) - 0.06 * smst(0.3, 3, s) * (1 - smst(4, 6, s)), up = cov(lip, 9) * smst(mixn(1.2, p.Q.yW, 0.5), mixn(1.2, p.Q.yW, 0.5) + 0.05, p.y);
+      const s = p.s, ax = p.ax, B = '#2560dc', C = '#b57a4e', lip = 1.30, wb = mixn(1.02, 1.32, smst(5.2, 8.6, s)) - 0.06 * smst(0.3, 3, s) * (1 - smst(4, 6, s)), up = cov(lip, 9) * smst(mixn(1.2, p.Q.yW, 0.5), mixn(1.2, p.Q.yW, 0.5) + 0.05, p.y);
       const e = x => Math.max(0, Math.min(1, (x - ax) / 0.02 + 0.5));
-      if (s < 9) { set(C, up * e(wb + 0.24)); set(B, up * e(wb)); }
+      if (s < 9) { set(C, up * e(wb + 0.29)); set(B, up * e(wb)); }
       set(C, cov(3.56, 3.74) * smst(8.2, 9.2, s)); set(B, cov(3.74, 9) * smst(8.6, 9.2, s));
       const yc = mixn(1.44, 2.435, smst(2.6, 9.4, s) ** 1.2), t = mixn(0.085, 0.035, smst(5, 9, s)); set(C, cov(yc - t, yc + t) * (1 - e(wb)));
       if (s > 9.3) set('#2a55bd', cov(2.26, 2.35));
     },
   },
   e2: {
-    low: '#2f2c66', top: '#f1f2f3', split: 2.34, lines: [[2.24, 2.34, '#cf2f86']], skirt: '#34324f', roof: '#d9dbdc', led: 'やまびこ　仙台', mark: 'e2', gasket: '#9aa0a5', w: { y0: 2.60, y1: 3.10, ww: 0.50 },
+    low: '#2a2870', top: '#f1f2f3', split: 2.34, lines: [[2.24, 2.34, '#cf2f86']], skirt: '#34324f', roof: '#d9dbdc', led: 'やまびこ　仙台', mark: 'e2', gasket: '#9aa0a5', w: { y0: 2.60, y1: 3.10, ww: 0.50 },
     nose(p, set, cov) { const yb = mixn(1.40, 2.34, smst(1.4, 9.0, p.s)), th = mixn(0.075, 0.10, smst(2, 8, p.s)); set('#f1f2f3', cov(yb, 9)); set('#cf2f86', cov(yb - th, yb)); },
   },
   n700: {
@@ -4817,7 +4950,7 @@ const SHINK_LIV = {
 };
 SHINK_LIV.n700s = { ...SHINK_LIV.n700, led: 'のぞみ　博多', mark: 'N700S', nose(p, set, cov) {
   const s = p.s, B = '#1c3f86';                 // the "S": a rising stroke hands over to the band at the crew door
-  if (s > 4.6 && s < 8.9) { const k = (s - 4.6) / 4.3, yc = mixn(1.98, 2.62, k ** 1.15), t = 0.085 * Math.sin(Math.PI * Math.min(1, k * 1.02)) ** 0.7; set(B, cov(yc - t, yc + t)); }
+  if (s > 5.4 && s < 8.9) { const k = (s - 5.4) / 3.5, yc = mixn(2.14, 2.62, k ** 1.15), t = 0.085 * Math.sin(Math.PI * Math.min(1, k * 1.02)) ** 0.7; set(B, cov(yc - t, yc + t)); }
   if (s > 7.4) set(B, cov(2.34, 2.34 + 0.28 * Math.min(1, (s - 7.4) / 2.0))); if (s > 8.6) set(B, cov(2.21, 2.21 + 0.08 * Math.min(1, (s - 8.6) / 1.0)));
 } };
 const shinkWin = type => ({ ...SHINK_WIN, ...(SHINK_LIV[type].w || {}) });
@@ -4872,7 +5005,7 @@ function shinkSheet(type) {
   const mx = X(L - w_.door - 0.95), my = Y(2.95);
   if (V.mark === 'falcon') { a.save(); a.translate(mx, my); a.scale(-1, 1); a.fillStyle = '#f4f7f7'; for (let k = 0; k < 3; k++) { a.beginPath(); a.moveTo(-20 + k * 5, 3 - k * 6); a.quadraticCurveTo(2, -8 - k * 5, 22 - k * 4, -13 - k * 3); a.quadraticCurveTo(6, -3 - k * 5, -20 + k * 5, 3 - k * 6); a.fill(); } a.fillStyle = '#ef4f9e'; a.beginPath(); a.moveTo(-22, 8); a.quadraticCurveTo(4, 2, 24, -7); a.quadraticCurveTo(6, 7, -22, 8); a.fill(); a.restore(); }
   else if (V.mark === 'komachi') { a.strokeStyle = '#c01f49'; a.lineCap = 'round'; for (const [w, k] of [[4, 0], [3, 5], [2, 9]]) { a.lineWidth = w; a.beginPath(); a.moveTo(mx - 8 + k, my - 14); a.bezierCurveTo(mx + 10 + k, my - 6, mx - 14 + k, my + 6, mx + 4 + k, my + 18); a.stroke(); } a.fillStyle = '#30353a'; a.beginPath(); a.arc(mx - 3, my - 17, 5, 0, 7); a.fill(); }
-  else if (V.mark === 'e7') { a.fillStyle = '#a8714a'; a.font = 'italic bold 19px Arial, sans-serif'; a.fillText('E7', mx, my - 2); a.fillStyle = '#2a55bd'; a.fillRect(mx - 15, my + 9, 30, 2); }
+  else if (V.mark === 'e7') { a.fillStyle = '#b57a4e'; a.font = 'italic bold 19px Arial, sans-serif'; a.fillText('E7', mx, my - 2); a.fillStyle = '#2a55bd'; a.fillRect(mx - 15, my + 9, 30, 2); }
   else if (V.mark === 'e2') { a.fillStyle = '#cf2f86'; a.beginPath(); a.arc(mx - 4, my, 9, 0, 7); a.fill(); a.fillStyle = '#6aa84f'; a.beginPath(); a.ellipse(mx + 7, my + 5, 9, 4, -0.5, 0, 7); a.fill(); }
   else if (V.mark) { a.fillStyle = V.mark === 'N700S' ? '#a58a4c' : '#2a5db0'; a.font = 'italic bold 15px Arial, sans-serif'; a.fillText(V.mark, mx, Y(2.98), 54); }
   // sheet joints and a film of dust, darker toward the skirt
@@ -4959,11 +5092,12 @@ function leadSkin(type) {
   const hexC = {}, hx = h => hexC[h] || (hexC[h] = [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
   const c3 = [0, 0, 0], set = (c, k = 1) => { if (k <= 0) return; const q = typeof c === 'string' ? hx(c) : c; c3[0] += (q[0] - c3[0]) * k; c3[1] += (q[1] - c3[1]) * k; c3[2] += (q[2] - c3[2]) * k; };
   const INK = [34, 38, 44], GLASS = [12, 17, 21], FRAME = [9, 11, 13], LENS = [240, 243, 242];
+  const crown = q => { const Q = sectionAt(type, q); return Q.zt + Q.can; }, gy0 = crown(S.glass.s - S.glass.a), gy1 = crown(S.glass.s + S.glass.a);
   const G = S.glass, C = S.crew, HO = S.housing, sk0 = w_.skirtY, p = { s: 0, x: 0, y: 0, ax: 0, Q: null };
   let y = 0; const cov = (lo, hi) => Math.max(0, Math.min(1, (y - lo) / 0.014 + 0.5)) * Math.max(0, Math.min(1, (hi - y) / 0.014 + 0.5));
   for (let row = 0; row < H; row++) {
     const s = skinS(S, (row + 0.5) / H), { Q, ring } = noseSection(type, s), N = ring.length, aaS = S.cabin / H, back = smst(S.cabin - 1.6, S.cabin, s);
-    const roofY = ring[NB + 2 + 12][1], hasSkirt = S.noseSkirt || s > S.noseLen - 1.2, sk = S.noseSkirt ? mixn(1.34, sk0, smst(1, 7, s)) : sk0;
+    const roofY = ring[NB + 1 + BL + 12][1], hasSkirt = S.noseSkirt || s > S.noseLen - 1.2, sk = S.noseSkirt ? mixn(1.34, sk0, smst(1, 7, s)) : sk0;
     p.s = s; p.Q = Q;
     for (let col = 0; col < W; col++) {
       const fi = (col + 0.5) / W * (N - 1), k = Math.min(N - 2, fi | 0), fr = fi - k, a = ring[k], q = ring[k + 1], x = a[0] + (q[0] - a[0]) * fr, ax = Math.abs(x), ph = a[2] < 0 || q[2] < 0 ? 0 : a[2] + (q[2] - a[2]) * fr;
@@ -4971,15 +5105,14 @@ function leadSkin(type) {
       let rough = 0.18, metal = 0.08, lamp = 0; const lw = hx(V.low); c3[0] = lw[0]; c3[1] = lw[1]; c3[2] = lw[2];
       V.nose(p, set, cov);
       if (y > roofY) set(V.roof, back);
-      if (hasSkirt && y < sk) { set(V.skirt, 1); rough = 0.55; if (Math.abs((s - 1.6) % 1.2 - 0.6) < aaS) set(INK, 0.6); }
-      if (hasSkirt && Math.abs(y - sk) < 0.009) set(INK, 0.75);
+      if (hasSkirt) { const k = cov(-9, sk); set(V.skirt, k); if (k > 0.5) rough = 0.55; if (k > 0.5 && s > S.noseLen - 1.2 && Math.abs((s - 1.6) % 1.2 - 0.6) < aaS) set(INK, 0.6); set(INK, 0.55 * cov(sk - 0.012, sk + 0.012)); }
       if (!S.noseSkirt && y < sk && Math.abs(s - (S.noseLen - 1.2)) < aaS) set(INK, 0.7);
       set([84, 76, 66], (1 - smst(Q.zb, 1.6, y)) * 0.3);
       // chin: the notch the coupler looks out of, bolts either side
       if (!S.noseSkirt && s < S.cap + 0.4 && ax < 0.62 && y < Q.zb + 0.17 * Math.sqrt(1 - (ax / 0.62) ** 2)) set([16, 18, 20], 1);
       if (ax < 0.9 && y < Q.zb + 0.015) set(INK, 0.8);
       // coupler cover seam round the tip, split down the middle; body joint
-      const cc = S.cover, cd = s > cc[1] + 0.05 ? 9 : Math.hypot(ax / cc[0], y > S.tipY ? s / cc[1] : (S.tipY - y) / 0.56); if (Math.abs(cd - 1) < 0.016) set(INK, 0.8 * (1 - Math.abs(cd - 1) / 0.016));
+      const cc = S.cover, cd = s > cc[1] + 0.05 ? 9 : Math.hypot(ax / cc[0], y > S.tipY ? s / cc[1] : (S.tipY - y) / 0.56); if (Math.abs(cd - 1) < 0.016) set(INK, 0.5 * (1 - Math.abs(cd - 1) / 0.016));
       if (cd < 1 && ax < 0.006 && !S.noseSkirt) set(INK, 0.45);
       if (Math.abs(s - S.joint) < aaS) set(INK, 0.3);
       // crew door (and the passenger door next to it on the N700)
@@ -4988,20 +5121,21 @@ function leadSkin(type) {
         const wy = (y - 2.93) / 0.31, wx = u / ww; if (wx ** 4 + wy ** 4 < 1.35) set(FRAME); if (wx ** 4 + wy ** 4 < 1) { set(GLASS); rough = 0.05; metal = 0; }
       }
       // windscreen
-      if (ph > 0.06) {
-        const u = (s - G.s) / G.a, wid = G.b * (1 + G.flare * u), e = Math.abs(u) ** G.n + (ax / wid) ** G.n;
+      if (ph > 0.06 && s > G.s - G.a * 1.4 && s < G.s + G.a * 1.4) {
+        const uy = 2 * (y - gy0) / (gy1 - gy0) - 1;
+        const u = Math.max(-1.6, Math.min(1.6, uy)), U = Math.max(Math.abs(u), s > G.s ? (s - G.s) / G.a : 0), wid = G.b * (1 + G.flare * u), e = U ** G.n + (ax / wid) ** G.n;
         if (e < G.rim) { set(FRAME); rough = 0.3; metal = 0; }
         if (e < 1) {
           const sky = 0.5 - u * 0.5; set(GLASS); c3[0] += 12 * sky; c3[1] += 18 * sky; c3[2] += 22 * sky; rough = 0.05;
           if (u < -0.55) set([24, 28, 30], 0.6);                                    // the desk behind the lower edge
-          for (const px of G.pillars) if (Math.abs(ax - px * (1 + G.flare * u) - 0.05 * u) < 0.028) { set(FRAME); rough = 0.35; }
+          for (const px of G.pillars) if (Math.abs(ax - px * (1 + G.flare * u) + 0.05 * u) < 0.026) { set(FRAME); rough = 0.35; }
           if (Math.abs(ax * 0.9 + (u + 0.78) * 0.45 - 0.42) < 0.008 && u < -0.15 && u > -0.82) set([44, 48, 50]);   // wipers
         }
         for (const [ls, lx, ra, rs, code] of S.lamps) { const r2 = Math.hypot((ax - lx) / ra, (s - ls) / rs); if (r2 < 1.25) { set([70, 76, 80]); rough = 0.2; metal = 0.7; } if (r2 < 1) { set(code < 1 ? [120, 24, 20] : LENS); rough = 0.08; metal = 0; lamp = code; } }
       }
       if (HO && ph > 0.02) {
-        if (HO.axis === 'x') { const u = (s - HO.s0) / (HO.s1 - HO.s0), m = HO.x0 + (HO.x1 - HO.x0) * u, w = HO.w * Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 4)); if (u > 0 && u < 1 && Math.abs(ax - m) < w) { const e = Math.abs(ax - m) / w; set(e > 0.86 ? [120, 128, 134] : [18, 22, 26]); rough = 0.08; metal = e > 0.86 ? 0.4 : 0; for (const [ls, , ra, rs, code] of HO.lens) { const mm = HO.x0 + (HO.x1 - HO.x0) * ((ls - HO.s0) / (HO.s1 - HO.s0)); if (Math.hypot((ax - mm) / ra, (s - ls) / rs) < 1) { set(code < 1 ? [120, 24, 20] : LENS); lamp = code; } } } }
-        else if (ax > 0.4 && s > HO.pts[0][0] - 0.1 && s < HO.pts[2][0] + 0.6 && inPoly(HO.pts, s, y)) { set([20, 24, 28]); rough = 0.08; metal = 0.2; for (const [ls, ly, rs, ry, code] of HO.lens) { const r2 = Math.hypot((s - ls) / rs, (y - ly) / ry); if (r2 < 1.25) { set([96, 102, 106]); metal = 0.7; } if (r2 < 1) { set(code < 1 ? [120, 24, 20] : LENS); metal = 0; lamp = code; } } }
+        if (HO.axis === 'x') { const u = (s - HO.s0) / (HO.s1 - HO.s0), m = HO.x0 + (HO.x1 - HO.x0) * u, w = HO.w * Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 4)); if (u > 0 && u < 1 && Math.abs(ax - m) < w) { const e = Math.abs(ax - m) / w; set(e > 0.86 ? [120, 128, 134] : [70, 76, 82]); rough = 0.06; metal = 0.55; for (const [ls, , ra, rs, code] of HO.lens) { const mm = HO.x0 + (HO.x1 - HO.x0) * ((ls - HO.s0) / (HO.s1 - HO.s0)); if (Math.hypot((ax - mm) / ra, (s - ls) / rs) < 1) { set(code < 1 ? [120, 24, 20] : LENS); lamp = code; } } } }
+        else if (ax > 0.4 && s > HO.pts[0][0] - 0.1 && s < HO.pts[2][0] + 0.6 && inPoly(HO.pts, s, y)) { set([66, 72, 78]); rough = 0.06; metal = 0.55; for (const [ls, ly, rs, ry, code] of HO.lens) { const r2 = Math.hypot((s - ls) / rs, (y - ly) / ry); if (r2 < 1.3) { set([150, 156, 160]); metal = 0.8; } if (r2 < 1) { set(code < 1 ? [120, 24, 20] : LENS); metal = 0; lamp = code; } } }
       }
       const o = (row * W + col) * 4; A[o] = c3[0]; A[o + 1] = c3[1]; A[o + 2] = c3[2]; A[o + 3] = 255;
       if (!(row & 1) && !(col & 1)) { const o2 = ((row >> 1) * DW + (col >> 1)) * 4; D[o2] = lamp * 255; D[o2 + 1] = rough * 255; D[o2 + 2] = metal * 255; D[o2 + 3] = 255; }
@@ -5026,8 +5160,8 @@ function leadMaterial(type) {
 // lens centres on the shell (tip at z = +lead/2), for the glow discs
 function leadLampPoints(type) {
   const S = SHINK[type], H = S.housing, pts = [];
-  const yAt = (s, x) => { const { ring } = noseSection(type, s); for (let k = NB + 2; k < ring.length / 2; k++) if (ring[k][0] >= x && ring[k + 1][0] <= x) return ring[k][1]; return 2; };
-  const xAt = (s, y) => { const { ring } = noseSection(type, s); for (let k = NB + 2; k < ring.length / 2; k++) if (ring[k][1] <= y && ring[k + 1][1] >= y) return ring[k][0]; return 1; };
+  const yAt = (s, x) => { const { ring } = noseSection(type, s); for (let k = NB + 1 + BL; k < ring.length / 2; k++) if (ring[k][0] >= x && ring[k + 1][0] <= x) return ring[k][1]; return 2; };
+  const xAt = (s, y) => { const { ring } = noseSection(type, s); for (let k = NB + 1 + BL; k < ring.length / 2; k++) if (ring[k][1] <= y && ring[k + 1][1] >= y) return ring[k][0]; return 1; };
   const list = S.lamps.filter(l => l[4] === 1).map(([s, x]) => [x, yAt(s, x), s]);
   if (H) for (const l of H.lens) if (l[4] === 1) { if (H.axis === 'x') { const x = H.x0 + (H.x1 - H.x0) * ((l[0] - H.s0) / (H.s1 - H.s0)); list.push([x, yAt(l[0], x), l[0]]); } else list.push([xAt(l[0], l[1]), l[1], l[0]]); }
   for (const [x, y, s] of list) for (const q of [-1, 1]) pts.push([q * x, y + 0.04, S.lead / 2 - s + 0.16]);
@@ -5440,22 +5574,8 @@ function doorWorld(t, i, out, off = 0.6) {
    pops in or out: they surface from / sink into a stairwell. */
 const crowd = (() => {
   const N = 420;
-  const c = document.createElement('canvas'); c.width = 64; c.height = 128;
-  const g = c.getContext('2d'); g.fillStyle = '#fff';
-  g.beginPath(); g.arc(32, 22, 11, 0, 7); g.fill();
-  g.beginPath(); g.moveTo(18, 44); g.lineTo(46, 44);
-  g.quadraticCurveTo(52, 88, 45, 126); g.lineTo(19, 126);
-  g.quadraticCurveTo(12, 88, 18, 44); g.fill();
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.8, 1.65),
-    new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide }), N);
-  im.frustumCulled = false; im.count = 0;
-  scene.add(im);
-  const COLS = [0x33455f, 0x7a3b3b, 0x3b5e44, 0x5a4a6e, 0x444851, 0x8a6a3a, 0x2f5f7a, 0x6b2f4f, 0x9a9a92, 0x28303a];
-  const col = new THREE.Color();
+  const figs = makePeople(N, scene);
   const people = [];   // { pl, t, pts:[[x,y,z]], i, speed, delay, board, wait, ph, col, sink }
-  const _o = new THREE.Object3D();
-  const rc = () => COLS[(Math.random() * COLS.length) | 0];
   // platform frame at z: centre x, usable half-width
   const half = (pl, z) => 2.6 * platTaper(pl, z) - 0.35;
   const onPlat = (pl, x, z) => {               // clamp a point onto the walkable deck
@@ -5486,7 +5606,7 @@ const crowd = (() => {
   function add(pl, t, pts, o) {
     if (people.length >= N || !pts) return null;
     const p = Object.assign({ pl, t, pts, i: 1, x: pts[0][0], y: pts[0][1], z: pts[0][2], speed: 1.05 + Math.random() * 0.45,
-      delay: 0, board: false, wait: false, ph: Math.random() * 6, col: rc() }, o);
+      delay: 0, board: false, wait: false, ph: Math.random() * 6, look: makeLook(), yaw: Math.random() * 6.28, amp: 0 }, o);
     if (pts.length < 2) p.i = 0;
     people.push(p); return p;
   }
@@ -5613,18 +5733,16 @@ const crowd = (() => {
         p.x += dx * k; p.z += dz * k; p.y += (ty - p.y) * k; p.ph += dt * 9;
       }
     }
-    im.count = people.length;
-    const cx = camera.position.x, cz = camera.position.z;
-    people.forEach((p, i) => {
-      const moving = p.delay <= 0 && p.i < p.pts.length;
-      _o.position.set(p.x, p.y + 0.82 + (moving ? Math.abs(Math.sin(p.ph)) * 0.06 : 0), p.z);
-      _o.rotation.set(0, Math.atan2(cx - p.x, cz - p.z), 0);
-      _o.updateMatrix();
-      im.setMatrixAt(i, _o.matrix);
-      im.setColorAt(i, col.setHex(p.col));
-    });
-    im.instanceMatrix.needsUpdate = true;
-    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    figs.begin();
+    const ek = 1 - Math.exp(-dt * 7);
+    for (const p of people) {
+      const moving = p.delay <= 0 && p.i < p.pts.length; let want = p.yaw;
+      if (moving) want = Math.atan2(p.pts[p.i][0] - p.x, p.pts[p.i][2] - p.z);
+      else if (p.board && p.t) want = Math.atan2(lineXAt(p.t.line, p.z) - p.x, 0);        // queueing: face the train
+      let d = want - p.yaw; d -= Math.round(d / 6.28318) * 6.28318; p.yaw += d * ek; p.amp += ((moving ? 1 : 0) - p.amp) * ek;
+      figs.put(p.x, p.y, p.z, p.yaw, p.ph, p.amp, p.look);
+    }
+    figs.end();
   }
   return { spawnFor, clearFor, prepare, update, get people() { return people; } };
 })();
@@ -6476,7 +6594,7 @@ function updateDayNight(dt) {
   scene.fog.color.copy(dayFog).lerp(duskFog, d).lerp(nightFog, b);
   // late afternoon: a stronger, warm, low sun; cool sky fill in the shade.
   // by night the "sun" becomes soft bluish moonlight so the yard still reads
-  sun.intensity = (2.0 + 0.6 * d) * (1 - b) + 0.6 * b;
+  sun.intensity = (3.1 + 0.5 * d) * (1 - b) + 0.6 * b;
   sun.color.copy(SUN_DAY).lerp(SUN_DUSKC, d).lerp(SUN_MOON, b);
   hemiLight.intensity = (HEMI_DAY - 0.16 * d) * (1 - b) + HEMI_NIGHT * b;
   hemiLight.color.copy(HEMI_SKY_D).lerp(HEMI_SKY_K, d).lerp(HEMI_SKY_N, b);
@@ -6487,11 +6605,10 @@ function updateDayNight(dt) {
   if (scene.environment !== env) scene.environment = env;
   stationU.uNight.value = L;
   stationU.uDark.value = b;
-  platLightMat.emissiveIntensity = L * 0.12;          // real light does the work now
   starMat.opacity = b * 0.9;
   moon.material.opacity = b;
   renderer.toneMappingExposure = 1.0 - b * 0.02;
-  roofLightMat.emissiveIntensity = L * 1.1;
+  roofLightMat.emissiveIntensity = 0.55 * (1 - L) + L * 1.1;
   for (const m of station.userData.glowMats) m.emissiveIntensity = L * 1.1;
   for (const m of cityMats) m.emissiveIntensity = L * 1.0;
   for (const m of trainGlowMats) m.emissiveIntensity = Math.max(b, 0.18 * d) * TRAIN_GLOW;
@@ -6542,7 +6659,7 @@ const LINE_COLOR = {
   ueno: 'linear-gradient(90deg,#f68b1e 50%,#1b9c6b 50%)', tokaido: '#1565c0',
   hikari: 'linear-gradient(90deg,#f2f3f4 55%,#1c3f86 55%)', tohoku: 'linear-gradient(90deg,#1ca2a6 70%,#ff4fa3 70%)',
   komachi: 'linear-gradient(90deg,#c01f49 70%,#e6e9eb 70%)', tsubasa: 'linear-gradient(90deg,#2a2090 55%,#f0943a 55% 75%,#f1f0ea 75%)',
-  kagayaki: 'linear-gradient(90deg,#2560dc 50%,#a8714a 50% 72%,#f0eee6 72%)', yamabiko: 'linear-gradient(90deg,#f1f2f3 45%,#cf2f86 45% 60%,#2f2c66 60%)',
+  kagayaki: 'linear-gradient(90deg,#2560dc 50%,#b57a4e 50% 72%,#f0eee6 72%)', yamabiko: 'linear-gradient(90deg,#f1f2f3 45%,#cf2f86 45% 60%,#2f2c66 60%)',
 };
 const SHORT = {
   ko: { yamanote: '야마노테선', keihin: '케이힌토호쿠선', chuo: '주오선', ueno: '우에노도쿄라인', tokaido: '노조미', hikari: '히카리', tohoku: '하야부사', komachi: '고마치', tsubasa: '쓰바사', kagayaki: '가가야키', yamabiko: '야마비코' },
