@@ -861,6 +861,27 @@ vec4 stationLight(vec3 pv, vec3 nv) {
   if (uNight > 0.01 && p.x > -78. && p.x < -54. && p.y > ${(DECK - 1).toFixed(1)}) c += vec3(1.0, 0.74, 0.46) * (1. - smoothstep(126., 136., abs(p.z))) * max(-(R * nv).x, 0.) * (0.5 + 0.5 * clamp(1. - p.y / 26., 0., 1.)) * 1.6 * uNight;
   return vec4(sky, c);
 }
+/* What a glossy surface under a canopy sees above it: not the sky but the
+   soffit and the two rows of tubes. One ray against the lamp plane of the
+   nearest platform; the streaks widen with roughness and distance. */
+vec3 canopyMirror(vec3 rad, vec3 ceil, float under, vec3 pv, vec3 nv, float rough) {
+  if (under < .02 || rough > .75) return rad;
+  mat3 R = transpose(mat3(viewMatrix)); vec3 p = cameraPosition + R * pv, d = R * reflect(normalize(pv), nv);
+  if (d.y < .015) return rad;
+  vec2 uv = (p.xz - SHADE_BOX.xy) / SHADE_BOX.zw; if (uv.x <= 0. || uv.x >= 1. || uv.y <= 0. || uv.y >= 1.) return rad;
+  ivec4 I = ivec4(texelFetch(uShade, ivec2(uv * vec2(${SHADE.nx}., ${SHADE.nz}.)), 0) * 255. + .5);
+  float best = 1e3, hit = 0., at = 0.;
+  for (int k = 0; k < 2; k++) {
+    int i = k == 0 ? I.g : I.b; if (i > ${PLATFORMS.length - 1}) continue; if (i == 1 && p.y > LAMP_Y + 3.) i = 0;
+    vec4 B = uPlatB[i], P = uPlat[i]; float t = (B.z + .2 - p.y) / d.y; if (t <= 0.) continue;
+    float z = p.z + d.z * t, u = (z - B.x) / 100., dx = p.x + d.x * t - (P.x + u * (P.y + u * (P.z + u * P.w)));
+    if (abs(dx) < abs(best)) { best = dx; at = t; hit = 1. - smoothstep(B.y - 10., B.y - 6., abs(z - B.x)); }
+  }
+  if (best > 900.) return rad;
+  float in_ = 1. - smoothstep(6., 8., abs(best + d.x * 1.8 / d.y)), w = .06 + rough * rough * at * .9, a = (abs(best) - 1.62) / w;
+  vec3 c = mix(rad, ceil, in_ * under);
+  return c + vec3(1.0, .93, .80) * hit * 9. * (.06 / w) * exp(-a * a) * mix(.55, 1., uNight);
+}
 `;
 function patchStation(shader) {
   patchCut(shader);
@@ -875,7 +896,7 @@ function patchStation(shader) {
   vec4 stL = stationLight(-vViewPosition, normal);
   vec3 stW = stL.x * mix(vec3(1.12, 1.0, 0.86), vec3(1.), smoothstep(.3, .9, stL.x));       // under a roof the light has bounced off concrete and paint: no longer sky-blue
   irradiance *= stW; iblIrradiance *= stW; radiance *= 0.35 + 0.65 * stL.x;
-  irradiance += stL.yzw;`);
+  irradiance += stL.yzw; radiance = canopyMirror(radiance, (irradiance + iblIrradiance) * vec3(.17, .165, .15), 1. - smoothstep(.45, .8, stL.x), -vViewPosition, normal, material.roughness);`);
 }
 // every standard material gets the hook (materials with their own
 // onBeforeCompile call patchStation themselves)
@@ -1417,8 +1438,9 @@ function railStrips(xFn, z0, z1, off, prof, segLen) {
 }
 // every track is laid by sampling an x(z) path — nothing is forced
 // straight, so the global bend and the yard bulge flow through all of it
+let railPathN = 0;
 function railPath(xFn, z0, z1, opts = {}) {
-  const slab = !!opts.slab, yOff = opts.under ? -0.004 : 0;
+  const slab = !!opts.slab, yOff = (opts.under ? -0.004 : 0) - (railPathN++ % 7) * 0.0035;     // beds that run into each other lie a hair apart, so they don't blink
   _railY = opts.yFn || (() => 0);
   // bed
   if (slab) {
@@ -1557,6 +1579,10 @@ const [deckTex, deckBump] = (() => {
   const a = canvasTex(W, H, paint(false)), b = canvasTex(W / 2, H / 2, paint(true)); b.colorSpace = THREE.NoColorSpace; return [a, b];
 })();
 const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, bumpMap: deckBump, bumpScale: 2.2, roughness: 0.82, metalness: 0 });
+// the tiles are sealed and polished by feet, worn duller along the walking lines; coping and tactile rows stay matt
+deckMat.onBeforeCompile = shader => { patchStation(shader); shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  { float px = vMapUv.x * ${DECK_W.toFixed(1)}, w = dot(diffuseColor.rgb, vec3(.33)); roughnessFactor = mix(.8, .30 + .10 * smoothstep(.5, .2, w) + .12 * sin(vMapUv.y * 3.1) * sin(vMapUv.y * 1.3 + px), smoothstep(1.33, 1.37, px)); }`); };
+deckMat.customProgramCacheKey = () => 'deck';
 // side wall: coping, the dark recess people can roll into, stained panels
 const deckWallMat = new THREE.MeshStandardMaterial({ roughness: 0.95, map: canvasTex(256, 256, (g, w, h) => {
   g.fillStyle = '#9b978d'; g.fillRect(0, 0, w, h);                                             // x: 0 top edge … 1 foot; y: along (4 m)
@@ -2619,7 +2645,13 @@ varying vec3 vON;
 float fcH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 // the 2012 lighting scheme: warm lamps on every ledge washing up the wall, fading before the next one
 vec3 fcUp(vec3 op, vec3 n, float bay) { float y = op.y, l = mod(y - .9, 5.1), side = n.x < -.3 ? 1. : abs(n.z) > .5 ? .55 : .10; return vec3(1., .58, .27) * side * (.62 * exp(-l / 2.1) + .30 * exp(-y / 7.) + .16) * (.72 + .28 * cos(6.2832 * op.z / bay)) * (n.y > .6 ? .35 : 1.); }
-float fcA(float e, float x) { float w = max(fwidth(x) * 0.75, 1e-4); return smoothstep(e - w, e + w, x); }
+/* Everything drawn on the wall is box-filtered: the share of the pixel that
+   the line really covers. w = pixel size in metres, taken once from the
+   continuous coordinate (never from a wrapped one, whose jumps made whole
+   rows of pixels blink as the camera moved). */
+float fcL(float x, float a, float b, float w) { return clamp((min(x + w * .5, b) - max(x - w * .5, a)) / w, 0., 1.); }
+float fcI(float x, float p, float a, float b) { return floor(x / p) * (b - a) + clamp(x - p * floor(x / p) - a, 0., b - a); }
+float fcP(float x, float p, float a, float b, float w) { return clamp((fcI(x + w * .5, p, a, b) - fcI(x - w * .5, p, a, b)) / w, 0., 1.); }
 `;
 function facadeMaterial(windows, bay = STATION_BAY, banded = false) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, emissive: 0xffc680, emissiveIntensity: 0 });
@@ -2653,21 +2685,22 @@ function facadeMaterial(windows, bay = STATION_BAY, banded = false) {
   // storeys: 5.1 m from the plinth
   float lf = fy - 0.9, fl = floor(lf / 5.1), ly = lf - fl * 5.1;
   float du = fu - P * floor(fu / P + 0.5);              // from the bay centre
-  float st = 1. - fcA(0.9, fy);                          // granite plinth
-  float band = fcA(4.68, ly);                            // floor-line band
-  float stripe = (1. - step(0.5, fl)) * fcA(0.74, fract(ly / 0.86)) * (1. - band);
+  float wu = max(fwidth(fu), 1e-4), wy = max(fwidth(fy), 1e-4), ax = abs(du), up1 = step(0.5, fl), g0 = 1. - up1;
+  float st = fcL(fy, -50., 0.9, wy);                     // granite plinth
+  float band = fcP(lf, 5.1, 4.68, 5.1, wy);              // floor-line band
+  // ground floor: stone stripes every 86 cm, counted from the plinth
+  float stripe = g0 * fcP(ly, 0.86, 0.636, 0.86, wy) * (1. - band);
   float pil = 0.;
 #ifdef FACADE_WIN
-  // white-quoined pilasters between the bays
   #ifdef BANDED
-  stripe = max(stripe, step(0.5, fl) * fcA(0.74, fract(ly / 0.86)) * fcA(1.0, abs(du)) * (1. - band));       // stone bands up both sides of the window
+  stripe = max(stripe, up1 * fcP(ly, 0.86, 0.636, 0.86, wy) * (1. - fcP(fu + P * .5, P, P * .5 - 1., P * .5 + 1., wu)) * (1. - band));       // stone bands up both sides of the window
   #else
-  pil = fcA(P * 0.5 - 0.3, abs(du)) * step(0.5, fl);                    // stone pilasters
+  pil = up1 * fcP(fu, P, P * .5 - .3, P * .5 + .3, wu);                    // white-quoined stone pilasters between the bays
   #endif
 #endif
-  float white = max(max(band, stripe), pil);
-  col = mix(col, STONE * (0.94 + 0.06 * fcH(vec2(floor(fu / 0.9), floor(fy / 0.45)))), white * vert);
-  col = mix(col, GRANITE * (0.9 + 0.2 * fcH(vec2(floor(fu / 1.1 + 0.5 * mod(floor(fy / 0.45), 2.)), floor(fy / 0.45)))), st);
+  float white = max(max(band, stripe), pil), nearW = 1. - smoothstep(.12, .45, max(wu, wy));
+  col = mix(col, STONE * (0.97 + 0.06 * (fcH(vec2(floor(fu / 0.9), floor(fy / 0.45))) - .5) * nearW), white * vert);
+  col = mix(col, GRANITE * (1.0 + 0.2 * (fcH(vec2(floor(fu / 1.1 + 0.5 * mod(floor(fy / 0.45), 2.)), floor(fy / 0.45))) - .5) * nearW), st);
   // mouldings throw a small shadow on the brick below, and catch light on top
   col *= 1. - 0.38 * vert * (1. - st) * smoothstep(4.30, 4.68, ly) * (1. - band);
   col *= 1. - 0.16 * band * smoothstep(4.95, 5.08, ly);
@@ -2676,32 +2709,32 @@ function facadeMaterial(windows, bay = STATION_BAY, banded = false) {
   // one window per bay and storey: arched on the ground floor
   float hw = fl < 0.5 ? 0.72 : 0.6;
   float y0 = fl < 0.5 ? 0.75 : fl < 1.5 ? 0.85 : 0.8, y1 = fl < 0.5 ? 3.95 : fl < 1.5 ? 3.95 : fl < 2.5 ? 3.55 : 3.2;
-  float ax = abs(du);
-  float body = (1. - fcA(hw, ax)) * fcA(y0, ly) * (1. - fcA(fl < 0.5 ? y1 - hw : y1, ly));
-  float arch = fl < 0.5 ? (1. - fcA(hw, length(vec2(du, max(ly - (y1 - hw), 0.))))) * fcA(y1 - hw, ly) : 0.;
-  float glass = max(body, arch);
-  float fb = 0.16;
-  float fbody = (1. - fcA(hw + fb, ax)) * fcA(y0 - fb, ly) * (1. - fcA((fl < 0.5 ? y1 - hw : y1) + (fl < 0.5 ? 0. : 0.38), ly));
-  float farch = fl < 0.5 ? (1. - fcA(hw + fb, length(vec2(du, max(ly - (y1 - hw), 0.))))) * fcA(y1 - hw, ly) : 0.;
-  float frame = max(fbody, farch) * (1. - glass);
-  // glazing bars: a centre mullion and a transom
-  float bars = (1. - fcA(0.045, ax)) + (1. - fcA(0.045, abs(ly - mix(y0, y1, 0.64))));
-  bars += 1. - fcA(0.03, abs(ax - hw * 0.5)); bars += 1. - fcA(0.03, abs(ly - mix(y0, y1, 0.32)));
-  float sash = max(clamp(bars, 0., 1.), max(fcA(hw - 0.09, ax), 1. - fcA(y0 + 0.09, ly))) * glass * vert;
+  float fb = 0.16, hw1 = hw, hw2 = hw + fb;
+  if (fl < 0.5) { float a = max(ly - (y1 - hw), 0.); hw1 = sqrt(max(hw * hw - a * a, 0.)); hw2 = sqrt(max((hw + fb) * (hw + fb) - a * a, 0.)); }      // the arch narrows the opening
+  float glass = fcP(fu + P * .5, P, P * .5 - hw1, P * .5 + hw1, wu) * fcL(ly, y0, y1, wy);
+  float frame = max(fcP(fu + P * .5, P, P * .5 - hw2, P * .5 + hw2, wu) * fcL(ly, y0 - fb, fl < 0.5 ? y1 + fb : y1 + 0.38, wy) - glass, 0.);
+  // glazing bars: a centre mullion, quarter bars and two transoms, plus the sash itself
+  float bu2 = fcP(fu + P * .5, P, P * .5 - .045, P * .5 + .045, wu) + fcP(fu + P * .5, P, P * .5 - hw * .5 - .03, P * .5 - hw * .5 + .03, wu) + fcP(fu + P * .5, P, P * .5 + hw * .5 - .03, P * .5 + hw * .5 + .03, wu)
+            + fcP(fu + P * .5, P, P * .5 - hw, P * .5 - hw + .09, wu) + fcP(fu + P * .5, P, P * .5 + hw - .09, P * .5 + hw, wu);
+  float t1 = mix(y0, y1, .64), t2 = mix(y0, y1, .32), bv = fcL(ly, t1 - .045, t1 + .045, wy) + fcL(ly, t2 - .03, t2 + .03, wy) + fcL(ly, y0, y0 + .09, wy);
+  float sash = clamp(1. - (1. - min(bu2, 1.)) * (1. - min(bv, 1.)), 0., 1.) * vert; if (wu > .5) sash = mix(sash, .26, smoothstep(.5, 1.2, wu)) * vert;
   // the sash sits 25 cm back in the wall: the reveal shades its top and one side
-  float reveal = smoothstep(0.42, 0.0, (fl < 0.5 ? y1 - hw + sqrt(max(hw * hw - du * du, 0.)) : y1) - ly) * 0.75 + smoothstep(0.2, 0.0, du + hw) * 0.5;
+  float nr = 1. - smoothstep(.10, .5, wu), reveal = smoothstep(0.42, 0.0, (fl < 0.5 ? y1 - hw + sqrt(max(hw * hw - du * du, 0.)) : y1) - ly) * 0.75 + mix(.16, smoothstep(0.2, 0.0, du + hw) * 0.5, nr);
   glass *= vert; frame *= vert;
   col = mix(col, STONE, frame);
-  col *= 1. - 0.30 * frame * smoothstep(0.0, 0.1, y0 - ly) ;                                   // under the sill
-  // blinds drawn to different heights behind the panes
-  vec2 pane = vec2(floor(fu / P + 0.5), fl); float blind = step(0.24, fcH(pane + 1.9)) * smoothstep(0.02, 0.05, abs(du) - 0.38 * hw * step(0.6, fcH(pane + 4.2)));       // net curtains, some drawn aside
-  col = mix(col, mix(GLASS, vec3(0.42, 0.41, 0.37) * (0.86 + 0.14 * sin(du * 38.)), blind * 0.8), glass);
-  col = mix(col, vec3(0.80, 0.79, 0.75), sash);
+  // each window's own habits, blending to the average once windows are smaller than a few pixels
+  vec2 pane = vec2(floor(fu / P + 0.5), fl); float one = 1. - smoothstep(.30, .9, wu);
+  float drawn = smoothstep(0.38 * hw - .04, 0.38 * hw + .04, ax);
+  float blind = mix(.60, step(0.24, fcH(pane + 1.9)) * mix(1., mix(.62, drawn, nr), step(0.6, fcH(pane + 4.2))), one);       // net curtains, some drawn aside
+  float fold = .14 * sin(du * 38.) * (1. - smoothstep(.02, .07, wu));
+  col = mix(col, mix(GLASS, vec3(0.42, 0.41, 0.37) * (0.86 + fold), blind * 0.8), glass);
+  col = mix(col, vec3(0.80, 0.79, 0.75), sash * glass);
   col *= 1. - clamp(reveal, 0., 0.85) * glass;
   glass *= 1. - sash;
   fcGlass = glass;
-  vec2 wid = vec2(floor(fu / P + 0.5), fl + floor(on.x * 2. + on.z * 5.) * 13.);
-  fcLit = glass * step(0.28, fcH(wid)) * (0.55 + 0.45 * fcH(wid + 3.1)) * (0.85 + 0.15 * smoothstep(y1, y0, ly));
+  float face = on.x < -.7 ? 0. : on.x > .7 ? 1. : on.z > .7 ? 2. : on.z < -.7 ? 3. : 4.;          // which wall, as a whole number (a floor of the raw normal flips from pixel to pixel)
+  vec2 wid = pane + vec2(0., face * 13.);
+  fcLit = glass * mix(.56, step(0.28, fcH(wid)) * (0.55 + 0.45 * fcH(wid + 3.1)), one) * (0.85 + 0.15 * smoothstep(y1, y0, ly));
 #endif
   diffuseColor.rgb = col;`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix(0.86, 0.1, fcGlass);')
@@ -2808,7 +2841,7 @@ const station = new THREE.Group();
     for (const z of [-4.2, 4.2]) add(new THREE.ConeGeometry(0.14, 3.2, 6), copperMat, -1.9, H + 13.6, z);
     for (const s of [-1, 1]) {
       // turrets: brick with stone bands, a stone top storey with three small lights, wide dark eaves, a low copper dome
-      const zc = s * 15.7; zb(zc - 3, zc + 3, 0, 17.3, x0 - 0.8, x0 + 6, facT); zb(zc - 3.1, zc + 3.1, 17.3, 22.3, x0 - 0.9, x0 + 5.3, stoneMat);
+      const zc = s * 15.7; zb(zc - 3.06, zc + 3.06, 0, 17.3, x0 - 0.8, x0 + 6, facT); zb(zc - 3.1, zc + 3.1, 17.3, 22.3, x0 - 0.9, x0 + 5.3, stoneMat);
       for (const k of [-1, 0, 1]) { stoneWindow(x0 - 0.92, 20.6, zc + k * 1.65, 0.62, 1.3, -1); box(0.3, 2.2, 0.42, stoneMat, x0 - 1.0, 19.6, zc + k * 1.65 + 0.82); box(0.34, 0.5, 0.95, stoneMat, x0 - 1.02, 18.9, zc + k * 1.65); }
       zb(zc - 3.7, zc + 3.7, 22.3, 22.75, x0 - 1.6, x0 + 6, copperMat); roof(x0 - 1.4, x0 + 5.8, zc - 3.5, zc + 3.5, 22.75, 1.0, 1.9, 1.9);
       add(new THREE.LatheGeometry([[1.75, 0], [1.7, 0.5], [1.45, 1.1], [0.95, 1.6], [0.3, 1.85], [0, 1.9]].map(([r, y]) => new THREE.Vector2(r, y)), 18), copperMat, x0 + 2.2, 23.5, zc);
@@ -2858,18 +2891,25 @@ const station = new THREE.Group();
   // ---- towers half way out: banded brick, a stone top storey and a bell-shaped slate roof with a copper cap; a big archway below ----
   // windows as real joinery on any wall: M maps (along the wall, up, out)
   const paneMat = new THREE.MeshStandardMaterial({ color: 0x9a9c98, roughness: 0.14, emissive: 0xffc680, emissiveIntensity: 0 }), sashMat = new THREE.MeshStandardMaterial({ color: 0xe9e8e2, roughness: 0.6 }); glowMats.push(paneMat);
+  // glazing bars are drawn on the pane and box-filtered: as thin geometry they crawled and blinked from across the yard. uv: 0…1 over the sash (the arch runs on past 1)
+  paneMat.customProgramCacheKey = () => 'pane'; paneMat.defines = { USE_UV: '' }; paneMat.onBeforeCompile = sh => { patchStation(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FACADE_GLSL.replace(/varying[^;]*;/g, '').replace(/vec3 fcUp[^\n]*\n/, '')).replace('#include <map_fragment>', `
+  float pbar = 0.; { vec2 w = max(fwidth(vUv), vec2(1e-4)); float bx = fcL(vUv.x, 0., .085, w.x) + fcL(vUv.x, .46, .54, w.x) + fcL(vUv.x, .915, 1., w.x), by = fcL(vUv.y, 0., .035, w.y) + fcL(vUv.y, .325, .355, w.y) + fcL(vUv.y, .665, .695, w.y) + fcL(vUv.y, .965, 1., w.y);
+    pbar = 1. - (1. - min(bx, 1.)) * (1. - min(by, 1.)); float sh_ = fcL(vUv.x, .54, .60, w.x) + fcL(vUv.x, .085, .15, w.x) + fcL(vUv.y, .30, .325, w.y) + fcL(vUv.y, .635, .665, w.y);
+    diffuseColor.rgb = mix(diffuseColor.rgb * (1. - .35 * min(sh_, 1.)), vec3(.81, .80, .75), pbar); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix(roughnessFactor, .6, pbar);').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= 1. - pbar;'); };
+  const pane = (w, h, u, y, o) => new THREE.PlaneGeometry(w, h).translate(u, y, o);
   const wallAt = (cx, cz, nx, nz) => new THREE.Matrix4().makeBasis(new THREE.Vector3(nz, 0, -nx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 0, nz)).setPosition(cx, 0, cz);
   const on = (M, geo, mat, cast = false) => add(geo.applyMatrix4(M), mat, 0, 0, 0, cast), onBox = (M, w, h, d, mat, u, y, o, cast) => on(M, new THREE.BoxGeometry(w, h, d).translate(u, y, o), mat, cast);
   function sashWin(M, u, y, w, h, head = 0) {                 // head 1: arched, 2: small pediment
     const t = 0.2, H2 = head === 1 ? h - w / 2 : h;
-    onBox(M, w, H2, 0.04, paneMat, u, y + H2 / 2, 0.03); for (const s of [-1, 1]) onBox(M, t, H2, 0.26, stoneMat, u + s * (w / 2 + t / 2), y + H2 / 2, 0.08); onBox(M, w + 0.8, 0.2, 0.42, stoneMat, u, y - 0.1, 0.14);
-    if (head === 1) { on(M, new THREE.CircleGeometry(w / 2, 14, 0, Math.PI).translate(u, y + H2, 0.045), paneMat); on(M, new THREE.RingGeometry(w / 2, w / 2 + 0.34, 16, 1, 0, Math.PI).translate(u, y + H2, 0.17), stoneMat); onBox(M, 0.3, 0.55, 0.3, stoneMat, u, y + h + 0.12, 0.12); for (const a of [0.75, 2.4]) on(M, new THREE.BoxGeometry(0.26, 0.5, 0.22).rotateZ(a - Math.PI / 2).translate(u + Math.cos(a) * (w / 2 + 0.3), y + H2 + Math.sin(a) * (w / 2 + 0.3), 0.1), stoneMat); }
+    on(M, pane(w, H2, u, y + H2 / 2, 0.05), paneMat); for (const s of [-1, 1]) onBox(M, t, H2, 0.26, stoneMat, u + s * (w / 2 + t / 2), y + H2 / 2, 0.08); onBox(M, w + 0.8, 0.2, 0.42, stoneMat, u, y - 0.1, 0.14);
+    if (head === 1) { { const c = new THREE.CircleGeometry(w / 2, 14, 0, Math.PI), q = c.attributes.position, v = c.attributes.uv; for (let i = 0; i < q.count; i++) v.setXY(i, q.getX(i) / w + 0.5, 1 + q.getY(i) / H2); on(M, c.translate(u, y + H2, 0.05), paneMat); } on(M, new THREE.RingGeometry(w / 2, w / 2 + 0.34, 16, 1, 0, Math.PI).translate(u, y + H2, 0.17), stoneMat); onBox(M, 0.3, 0.55, 0.3, stoneMat, u, y + h + 0.12, 0.12); for (const a of [0.75, 2.4]) on(M, new THREE.BoxGeometry(0.26, 0.5, 0.22).rotateZ(a - Math.PI / 2).translate(u + Math.cos(a) * (w / 2 + 0.3), y + H2 + Math.sin(a) * (w / 2 + 0.3), 0.1), stoneMat); }
     else { onBox(M, w + 0.5, 0.26, 0.34, stoneMat, u, y + h + 0.13, 0.12); if (head === 2) on(M, new THREE.ExtrudeGeometry(new THREE.Shape([[-w / 2 - 0.45, 0], [w / 2 + 0.45, 0], [0, 0.55]].map(q => new THREE.Vector2(...q))), { depth: 0.36, bevelEnabled: false }).translate(u, y + h + 0.26, 0), stoneMat); }
-    for (const x of [-w / 2 + 0.05, 0, w / 2 - 0.05]) onBox(M, 0.09, H2, 0.07, sashMat, u + x, y + H2 / 2, 0.07); for (const k of [0.02, 0.34, 0.68, 0.98]) onBox(M, w, 0.08, 0.07, sashMat, u, y + H2 * k, 0.07);
   }
   for (const s of [-1, 1]) {
-    const zc = s * 14 * P, z0 = zc - 1.5 * P, z1 = zc + 1.5 * P, x0 = -10.2, x1 = 8.0, xm = x0 + 10.2, M = wallAt(x0 - 0.02, zc, -1, 0);
-    block(x0, x1, z0, z1, WALL, facP);
+    const zc = s * 14 * P, z0 = zc - 1.5 * P, z1 = zc + 1.5 * P, x0 = -10.2, x1 = 7.9, xm = x0 + 10.2, M = wallAt(x0 - 0.02, zc, -1, 0);
+    block(x0, x1, z0, z1, WALL - 0.04, facP);
     for (let y = 0.95; y < WALL - 0.4; y += 0.86) for (const k of [-1, 1]) onBox(M, 1.15, 0.24, 0.12, stoneMat, k * (1.5 * P - 0.6), y, 0.02);
     for (const u of [-2.3, 0, 2.3]) { if (u) sashWin(M, u * 0.72, 6.6, 1.15, 2.7, 2); if (u) sashWin(M, u * 0.72, 11.9, 1.15, 2.1); }
     on(M, new THREE.CircleGeometry(1.75, 20, 0, Math.PI).translate(0, 2.4, 0.05), ironMat); onBox(M, 3.5, 2.4, 0.06, ironMat, 0, 1.2, 0.03); on(M, new THREE.RingGeometry(1.75, 2.4, 22, 1, 0, Math.PI).translate(0, 2.4, 0.16), stoneMat); for (const k of [-1, 1]) onBox(M, 0.62, 2.4, 0.3, stoneMat, k * 2.07, 1.2, 0.05); onBox(M, 0.6, 1.0, 0.34, stoneMat, 0, 4.9, 0.05);
@@ -2882,8 +2922,8 @@ const station = new THREE.Group();
 
   // ---- low end pavilions ----
   for (const s of [-1, 1]) {
-    const zc = s * 35 * P, z0 = zc - 1.5 * P, z1 = zc + 1.5 * P, x0 = -9.4, x1 = 8.0, H = 17;
-    block(x0, x1, z0, z1, H, facB);
+    const zc = s * 35 * P, z0 = zc - 1.5 * P, z1 = zc + 1.5 * P, x0 = -9.4, x1 = 8.1, H = 17;
+    block(x0, x1, z0 - (s < 0 ? 0.1 : 0), z1 + (s > 0 ? 0.1 : 0), H, facB);
     cornice(x0, x1, z0, z1, H);
     roof(x0 - 0.2, x1 + 0.2, z0 - 0.2, z1 + 0.2, H + 1.15, 6.5, 5.5, 3.2);
   }
@@ -2897,10 +2937,10 @@ const station = new THREE.Group();
   const canopyMat = new THREE.MeshStandardMaterial({ color: 0x6f665f, roughness: 0.5, metalness: 0.4, side: THREE.DoubleSide });
   for (const s of [-1, 1]) {
     const zc = s * 25 * P, x0 = -13.8, H = 17.2, xc = -2.4, hw = 7.2, ch = 6.0;
-    const out = [[8, -hw - ch - 1.5], [x0 + ch, -hw - ch - 1.5], [x0 + ch, -hw - ch], [x0, -hw], [x0, hw], [x0 + ch, hw + ch], [x0 + ch, hw + ch + 1.5], [8, hw + ch + 1.5]];
+    const out = [[7.9, -hw - ch - 1.5], [x0 + ch, -hw - ch - 1.5], [x0 + ch, -hw - ch], [x0, -hw], [x0, hw], [x0 + ch, hw + ch], [x0 + ch, hw + ch + 1.5], [7.9, hw + ch + 1.5]];
     const prism = (pts, y, h, mat) => add(new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z))), { depth: h, bevelEnabled: false }).rotateX(-Math.PI / 2), mat, 0, y, zc);
     const grow = d => out.map(([x, z]) => { const l = Math.hypot(x - xc, z); return [x + (x - xc) / l * d * (x > 7 ? 0.2 : 1), z + z / l * d]; });
-    prism(out, 0, H, facP); prism(grow(0.35), H - 0.4, 0.4, stoneMat); prism(grow(0.9), H, 0.45, copperMat); prism(grow(0.45), H + 0.45, 0.95, copperMat);
+    prism(out, 0, H - 0.05, facP); prism(grow(0.35), H - 0.4, 0.4, stoneMat); prism(grow(0.9), H, 0.45, copperMat); prism(grow(0.45), H + 0.45, 0.95, copperMat);
     const F = wallAt(x0 - 0.02, zc, -1, 0), k = Math.SQRT1_2, faces = [[F, 2 * hw, true], [wallAt(x0 + ch / 2 - 0.02, zc + hw + ch / 2, -k, k), ch * 1.414, false], [wallAt(x0 + ch / 2 - 0.02, zc - hw - ch / 2, -k, -k), ch * 1.414, false]];
     for (const [M, w, front] of faces) {
       for (const y of [6.7, 11.6]) { for (const u of [-1.75, 0, 1.75]) sashWin(M, u, y, 1.1, y < 9 ? 2.7 : 3.1, 1); onBox(M, 5.6, 0.22, 0.6, stoneMat, 0, y - 0.32, 0.25); for (let u = -2.6; u <= 2.61; u += 0.26) onBox(M, 0.03, 0.7, 0.03, ironMat, u, y + 0.15, 0.52); onBox(M, 5.3, 0.05, 0.05, ironMat, 0, y + 0.5, 0.52); }
@@ -2933,7 +2973,7 @@ const station = new THREE.Group();
     add(new THREE.CylinderGeometry(DR, DR, DH, 8).rotateY(Math.PI / 8), copperMat, xc, D0 + DH / 2, zc); add(new THREE.CylinderGeometry(DR + 0.7, DR + 0.4, 0.6, 8).rotateY(Math.PI / 8), copperMat, xc, D0 + DH, zc);
     for (let i = 0; i < 8; i++) {
       const a = i / 8 * Math.PI * 2, nx = Math.sin(a), nz = Math.cos(a), M = wallAt(xc + nx * (apo + 0.02), zc + nz * (apo + 0.02), nx, nz);
-      for (const u of [-1.5, 0, 1.5]) { onBox(M, 0.75, 1.15, 0.05, paneMat, u, D0 + 2.0, 0.03); for (const q of [-0.42, 0, 0.42]) onBox(M, 0.09, 1.25, 0.12, sashMat, u + q, D0 + 2.0, 0.05); for (const q of [-0.6, 0.6]) onBox(M, 0.95, 0.1, 0.12, sashMat, u, D0 + 2.0 + q, 0.05); }
+      for (const u of [-1.5, 0, 1.5]) { on(M, pane(0.75, 1.15, u, D0 + 2.0, 0.055), paneMat); for (const q of [-0.42, 0.42]) onBox(M, 0.09, 1.25, 0.12, sashMat, u + q, D0 + 2.0, 0.05); for (const q of [-0.6, 0.6]) onBox(M, 0.95, 0.1, 0.12, sashMat, u, D0 + 2.0 + q, 0.05); }
       const L = wallAt(xc + nx * 9.8, zc + nz * 9.8, nx, nz), y = D0 + DH + 2.0; onBox(L, 1.9, 1.9, 1.8, copperMat, 0, y, -0.9, true);
       const L2 = L.clone().multiply(new THREE.Matrix4().makeTranslation(0, y + 0.25, 0.05)); on(L2, new THREE.TorusGeometry(0.98, 0.26, 8, 20), copperMat, true); on(L2, new THREE.CircleGeometry(0.9, 20).translate(0, 0, 0.04), paneMat); on(L2, new THREE.BoxGeometry(0.06, 1.8, 0.04).translate(0, 0, 0.07), copperMat); on(L2, new THREE.BoxGeometry(1.8, 0.06, 0.04).translate(0, 0, 0.07), copperMat); on(L2, new THREE.ConeGeometry(0.22, 0.6, 6).translate(0, 1.5, 0), copperMat);
     }
@@ -3107,8 +3147,10 @@ const cityFar = new THREE.Group();
   // podium: Marunouchi's 31 m ("100 shaku") street wall, with the tower set back above it.
   // The podiums are warm stone with punched windows (not the tower's glass): all of
   // them go into one merged mesh with world-unit UVs, one draw call in total.
+  const placed = [];           // footprints of the filler buildings, so that no two stand in each other
   function makeBuilding(x, z, w, d, h, taper, style = (rng() * 3) | 0, flatRoof = false, podium = 0) {
     // styles from the old catalogue map to a family of facades; the pick is steady per building
+    placed.push([x - w / 2, x + w / 2, z - d / 2, z + d / 2]);
     const far = this === true, r = ((x * 7.3 + z * 3.1) % 1 + 1) % 1, fam = style >= 10 ? style - 10 : h > 70 ? [[0, 3, 5], [1, 1, 3], [2, 3, 1]][style][(r * 3) | 0] : [[0, 5, 4], [4, 1, 4], [2, 4, 2]][style][(r * 3) | 0];
     const roofs = (w2, d2, seed) => { if (flatRoof) return; cityBox(x, z, w2 * 0.42, d2 * 0.42, h, 4, FAM.plant, { far, seed }); cityBox(x + w2 * 0.3, z - d2 * 0.28, w2 * 0.16, d2 * 0.2, h, 2.4, FAM.plant, { far, seed }); };
     if (podium && h > podium + 15 && w > 22 && d > 22) {
@@ -3283,7 +3325,7 @@ const cityFar = new THREE.Group();
     for (let z = z0; z <= z1; z += 6) { const e = corridorEdges(z); if (x1 > e.left - 6 && x0 < e.right + 6) return false; }
     return true;
   };
-  const lotOK = (x0, x1, z0, z1) => clearOfRail(x0, x1, z0, z1) && !hits(x0, x1, z0, z1, 3) &&
+  const lotOK = (x0, x1, z0, z1) => clearOfRail(x0, x1, z0, z1) && !hits(x0, x1, z0, z1, 3) && !placed.some(([a, b, c, d]) => x0 < b + 0.5 && x1 > a - 0.5 && z0 < d + 0.5 && z1 > c - 0.5) &&
     riverDist((x0 + x1) / 2, (z0 + z1) / 2) > 22 + Math.max(x1 - x0, z1 - z0) / 2;
   const blockPave = [];
   // blocks between consecutive streets
@@ -3360,7 +3402,7 @@ const cityFar = new THREE.Group();
   // pavements: every block is a slightly raised, lighter slab, so the
   // streets read from above like on the map
   {
-    const geos = blockPave.map(([x0, x1, z0, z1]) => new THREE.BoxGeometry(x1 - x0, 0.16, z1 - z0).translate((x0 + x1) / 2, 0.08, (z0 + z1) / 2));
+    const geos = blockPave.map(([x0, x1, z0, z1], i) => new THREE.BoxGeometry(x1 - x0, 0.16, z1 - z0).translate((x0 + x1) / 2, 0.08 + (i % 5) * 0.006, (z0 + z1) / 2));
     const pave = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(geos), worldMat(paverTex, 2.4, { color: 0xd8d4cc, roughness: 0.92 }));
     pave.receiveShadow = true; pave.userData.noFade = true;
     cityFar.add(pave);
@@ -4556,7 +4598,7 @@ const PAINT = { frame: lin(0x5b5d60), dark: lin(0x34363a), black: lin(0x1b1c1e),
 /* one bogie, centred at z = bz. half = half the wheel-back gauge line,
    wb = wheelbase, r = wheel radius, fx = side-frame centre line */
 function addBogie(K, bz, { half, wb, r, fx, bolt = true, motor = true, covers = false }) {
-  const ry = RAIL_Y, wy = ry + r, seg = 18;
+  const ry = RAIL_Y, wy = ry + r, seg = 28;
   for (const az of [-wb / 2, wb / 2]) {
     const z = bz + az;
     K.rev(0, 0, wy, z, [[-half + 0.02, 0.085], [half - 0.02, 0.085]], 8, PAINT.axle);                // axle
@@ -4986,11 +5028,12 @@ function noseStations(S) {
   for (let s = S.cap + 0.2; s < S.cabin - 0.1; s += 0.24) st.push(s);
   st.push(S.cabin); return st;
 }
-// how the skin's width is shared out round the ring: by the real length of each facet, so no part of the side gets coarse paint
+// how the skin's width is shared out: by the real length of each facet, so no part of the side gets coarse paint. Both
+// flanks wear the same half (belly → crown, u 0 → 1), the left one mirrored: half the texture for the same detail
 const noseUCache = {};
 function noseU(type, rings) {
   if (noseUCache[type]) return noseUCache[type];
-  const N = rings[0].length, w = new Float64Array(N);
+  const N = (rings[0].length + 1) / 2, w = new Float64Array(N);
   for (const R of rings) for (let k = 1; k < N; k++) w[k] += Math.hypot(R[k][0] - R[k - 1][0], R[k][1] - R[k - 1][1]);
   for (let k = 1; k < N; k++) w[k] = w[k - 1] + Math.max(w[k] / rings.length, 0.012);
   return (noseUCache[type] = w.map(v => v / w[N - 1]));
@@ -4999,9 +5042,9 @@ function leadGeo(type) {
   if (leadGeoCache[type]) return leadGeoCache[type];
   const S = SHINK[type], L = S.lead, st = noseStations(S);
   const pos = [], uv = [], idx = []; let N = 0;
-  const rings = st.map(s => noseSection(type, s).ring), U = noseU(type, rings); N = U.length;
-  st.forEach((s, i) => rings[i].forEach(([x, y], k) => { pos.push(x, y, L / 2 - s); uv.push(U[k], 1 - skinRow(S, s)); }));
-  for (let i = 0; i < st.length - 1; i++) for (let k = 0; k < N - 1; k++) { const a = i * N + k, b = a + N; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  const rings = st.map(s => noseSection(type, s).ring), U = noseU(type, rings), M = U.length - 1; N = 2 * M + 1;
+  st.forEach((s, i) => rings[i].forEach(([x, y], k) => { pos.push(x, y, L / 2 - s); uv.push(U[k > M ? 2 * M - k : k], 1 - skinRow(S, s)); }));
+  for (let i = 0; i < st.length - 1; i++) for (let k = 0; k < N - 1; k++) { const a = i * N + k, b = a + N; if (k < M) idx.push(a, b, a + 1, a + 1, b, b + 1); else idx.push(a, b + 1, a + 1, a, b, b + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
   { // the seam under the belly and the join with the plain body: true normals
     const nn = g.attributes.normal, last = (st.length - 1) * N;
@@ -5035,14 +5078,14 @@ const soft = d => Math.min(1, Math.max(0, d / 0.015 + 0.5));
 const leadSkinCache = {};
 function leadSkin(type) {
   if (leadSkinCache[type]) return leadSkinCache[type];
-  const S = SHINK[type], V = SHINK_LIV[type], w_ = shinkWin(type), W = 768, H = 1024, body = S.body;
+  const S = SHINK[type], V = SHINK_LIV[type], w_ = shinkWin(type), W = 512, H = 1024, body = S.body;
   const A = new Uint8ClampedArray(W * H * 4), B = new Uint8ClampedArray(W * H); B.fill(0);
   const DW = W / 2, DH = H / 2, D = new Uint8ClampedArray(DW * DH * 4);
   const hexC = {}, hx = h => hexC[h] || (hexC[h] = [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
   const c3 = [0, 0, 0], set = (c, k = 1) => { if (k <= 0) return; const q = typeof c === 'string' ? hx(c) : c; c3[0] += (q[0] - c3[0]) * k; c3[1] += (q[1] - c3[1]) * k; c3[2] += (q[2] - c3[2]) * k; };
-  const INK = [34, 38, 44], GLASS = [12, 17, 21], FRAME = [9, 11, 13], LENS = [240, 243, 242];
+  const LOW = hx(V.low), INK = [34, 38, 44], GLASS = [12, 17, 21], FRAME = [9, 11, 13], LENS = [240, 243, 242];
   const crown = q => { const Q = sectionAt(type, q); return Q.zt + Q.can; }, gy0 = crown(S.glass.s - S.glass.a), gy1 = crown(S.glass.s + S.glass.a);
-  const G = S.glass, C = S.crew, HO = S.housing, sk0 = w_.skirtY, p = { s: 0, x: 0, y: 0, ax: 0, Q: null };
+  const G = S.glass, C = S.crew, HO = S.housing, sk0 = w_.skirtY, p = { s: 0, x: 0, y: 0, ax: 0, Q: null }, doors = [[C ? C.s : -9, 0.33, 0.11], [S.door || -9, 0.42, 0.15]].filter(d => d[0] > 0);
   let y = 0; const cov = (lo, hi) => Math.max(0, Math.min(1, (y - lo) / 0.014 + 0.5)) * Math.max(0, Math.min(1, (hi - y) / 0.014 + 0.5));
   const st = noseStations(S), rings = st.map(s => noseSection(type, s).ring), U = noseU(type, rings); let sti = 0;
   const colK = new Uint16Array(W), colF = new Float32Array(W); for (let c = 0, k = 0; c < W; c++) { const u = (c + 0.5) / W; while (k < U.length - 2 && U[k + 1] < u) k++; colK[c] = k; colF[c] = (u - U[k]) / (U[k + 1] - U[k]); }   // the loft as it is built: paint the facets, not the ideal surface
@@ -5053,9 +5096,9 @@ function leadSkin(type) {
     while (sti < st.length - 2 && st[sti + 1] < s) sti++;
     const v0 = skinRow(S, st[sti]), v1 = skinRow(S, st[sti + 1]), tt = ((row + 0.5) / H - v0) / (v1 - v0), RA = rings[sti], RB = rings[sti + 1];
     for (let col = 0; col < W; col++) {
-      const k = colK[col], fr = colF[col], a = ring[k], q = ring[k + 1], A0 = RA[k], A1 = RA[k + 1], B0 = RB[k], B1 = RB[k + 1], near = fr + tt < 1, on = i => (near ? A0[i] + (A1[i] - A0[i]) * fr + (B0[i] - A0[i]) * tt : B1[i] + (B0[i] - B1[i]) * (1 - fr) + (A1[i] - B1[i]) * (1 - tt)), x = on(0), ax = Math.abs(x), ph = a[2] < 0 || q[2] < 0 ? 0 : a[2] + (q[2] - a[2]) * fr;
-      y = on(1); p.x = x; p.y = y; p.ax = ax;
-      let rough = 0.18, metal = 0.08, lamp = 0; const lw = hx(V.low); c3[0] = lw[0]; c3[1] = lw[1]; c3[2] = lw[2];
+      const k = colK[col], fr = colF[col], a = ring[k], q = ring[k + 1], A0 = RA[k], A1 = RA[k + 1], B0 = RB[k], B1 = RB[k + 1], near = fr + tt < 1, x = near ? A0[0] + (A1[0] - A0[0]) * fr + (B0[0] - A0[0]) * tt : B1[0] + (B0[0] - B1[0]) * (1 - fr) + (A1[0] - B1[0]) * (1 - tt), ax = Math.abs(x), ph = a[2] < 0 || q[2] < 0 ? 0 : a[2] + (q[2] - a[2]) * fr;
+      y = near ? A0[1] + (A1[1] - A0[1]) * fr + (B0[1] - A0[1]) * tt : B1[1] + (B0[1] - B1[1]) * (1 - fr) + (A1[1] - B1[1]) * (1 - tt); p.x = x; p.y = y; p.ax = ax;
+      let rough = 0.18, metal = 0.08, lamp = 0; c3[0] = LOW[0]; c3[1] = LOW[1]; c3[2] = LOW[2];
       V.nose(p, set, cov);
       if (y > roofY) set(V.roof, back);
       if (hasSkirt) { const k = cov(-9, sk); set(V.skirt, k); if (k > 0.5) rough = 0.55; if (k > 0.5 && s > S.noseLen - 1.2 && Math.abs((s - 1.6) % 1.2 - 0.6) < aaS) set(INK, 0.6); set(INK, 0.55 * cov(sk - 0.012, sk + 0.012)); }
@@ -5069,7 +5112,7 @@ function leadSkin(type) {
       if (cd < 1 && ax < 0.006 && !S.noseSkirt) set(INK, 0.24);
       if (Math.abs(s - S.joint) < aaS) set(INK, 0.3);
       // crew door (and the passenger door next to it on the N700)
-      for (const [ds, dw, ww] of [[C ? C.s : -9, 0.33, 0.11], [S.door || -9, 0.42, 0.15]]) if (ds > 0 && ax > 1 && y > 1.58 && y < 3.64) {
+      if (ax > 1 && y > 1.58 && y < 3.64) for (const [ds, dw, ww] of doors) {
         const u = Math.abs(s - ds), v = Math.max(1.62 - y, y - 3.6), e = Math.max(u - dw, v); if (Math.abs(e) < 0.012) set(INK, 0.85);
         const wy = (y - 2.93) / 0.31, wx = u / ww; if (wx ** 4 + wy ** 4 < 1.35) set(FRAME); if (wx ** 4 + wy ** 4 < 1) { set(GLASS); rough = 0.05; metal = 0; }
       }
@@ -5096,7 +5139,7 @@ function leadSkin(type) {
             }
           }
         }
-        else if (ax > 0.4 && s > HO.pts[0][0] - 0.1 && s < HO.pts[2][0] + 0.6) {
+        else if (ax > 0.4 && y > 1.2 && s > HO.pts[0][0] - 0.1 && s < HO.pts[2][0] + 0.6) {
           const d = polyD(HO.pts, s, y), kh = soft(d); if (kh > 0) {
             set(HO.clear ? [54, 60, 66] : [48, 54, 60], kh); if (HO.clear) set([172, 181, 188], soft(d - 0.03)); if (kh > 0.5) { rough = 0.06; metal = HO.clear ? 0.12 : 0.45; }
             for (const [ls, ly, rs, ry, code] of HO.lens) { const r2 = Math.hypot((s - ls) / rs, (y - ly) / ry), m = Math.min(rs, ry), k1 = soft((1.3 - r2) * m) * kh, k0 = soft((1 - r2) * m) * kh; if (k1 > 0) { set([150, 156, 160], k1); if (k1 > 0.5) metal = 0.8; } if (k0 > 0) { set(code < 1 ? [120, 24, 20] : LENS, k0); if (k0 > 0.5) { metal = 0; lamp = code; } } }
@@ -5231,7 +5274,10 @@ function pantoBake(profKey) {
   // noise screens either side of the pantograph (the E7 / E8 do without)
   const scr = { e5: '#1b9298', e6: '#d9dde0', e2: '#c9cccd', n700: '#dfe1e2', n700s: '#dfe1e2' }[profKey];
   if (scr) for (const sx of [-1, 1]) {
-    K.plateX([[-2.6, P.topY - 0.32], [-1.5, P.topY + 0.42], [1.5, P.topY + 0.42], [2.6, P.topY - 0.32]], sx * (P.halfW - 0.5) - 0.03, sx * (P.halfW - 0.5) + 0.03, lin(parseInt(scr.slice(1), 16)));
+    // a fairing, not a plank: it grows out of the shoulder, leans in and runs out fore and aft
+    const col = lin(parseInt(scr.slice(1), 16)), [half, flat, top] = { e5: [3.1, 1.7, 0.44], e6: [2.8, 1.5, 0.44], e2: [2.5, 1.9, 0.40] }[profKey] || [3.3, 1.2, 0.36], n = 14;
+    const at = i => { const z = -half + 2 * half * i / n, h = 1 - smst(flat, half, Math.abs(z)); return [[sx * (P.halfW - 0.36), P.topY - 0.36, z], [sx * (P.halfW - 0.46 - 0.12 * h), P.topY - 0.33 + (top + 0.33) * h, z], [sx * (P.halfW - 0.51 - 0.12 * h), P.topY - 0.33 + (top + 0.33) * h, z], [sx * (P.halfW - 0.56), P.topY - 0.36, z]]; };
+    for (let i = 0; i < n; i++) { const a = at(i), b = at(i + 1); for (let k = 0; k < 3; k++) { const nn = k === 0 ? [sx * 0.97, 0.24, 0] : k === 1 ? [0, 1, 0] : [-sx, 0, 0], q = [a[k], b[k], b[k + 1], a[k + 1]]; K.quad(...(sx > 0 ? q.reverse() : q), nn, null, k === 2 ? col.map(v => v * 0.6) : col); } }
   }
   return (pantoCache[profKey] = K.geo());
 }
@@ -5578,22 +5624,70 @@ function addTrain(typeKey, line, dir, phase, terminal = false) {
    from the texture's real door locations, so it reads from far away. */
 // (commuters: four doors, 4.94 m apart, the same on both sides; Shinkansen:
 // one at each end of a car, the lead car's only at its coupled end)
-const doorGapTex = canvasTex(256, 384, (g, w, h) => {
-  // what you see through an open door: ceiling with its light line, the far
-  // doors with daylight in their windows, seat ends, straps, a steel pole, the floor
-  let q = g.createLinearGradient(0, 0, 0, h); q.addColorStop(0, '#d9d8d2'); q.addColorStop(0.16, '#c6c5bf'); q.addColorStop(0.8, '#a9a8a2'); q.addColorStop(1, '#8b8a86'); g.fillStyle = q; g.fillRect(0, 0, w, h);
-  g.fillStyle = '#fffdf2'; g.fillRect(0, h * 0.045, w, h * 0.025); g.fillStyle = 'rgba(70,72,74,.35)'; g.fillRect(0, h * 0.115, w, 3);
-  g.fillStyle = '#8f9396'; g.fillRect(w * 0.20, h * 0.16, w * 0.60, h * 0.66); g.fillStyle = '#c3c6c8'; g.fillRect(w * 0.22, h * 0.175, w * 0.275, h * 0.635); g.fillRect(w * 0.505, h * 0.175, w * 0.275, h * 0.635);
-  for (const x of [0.265, 0.55]) { const r = g.createLinearGradient(0, h * 0.24, 0, h * 0.5); r.addColorStop(0, '#dbe6ec'); r.addColorStop(1, '#9fb0b6'); g.fillStyle = '#24282b'; g.beginPath(); g.roundRect(w * x - 4, h * 0.235, w * 0.185 + 8, h * 0.28, 8); g.fill(); g.fillStyle = r; g.beginPath(); g.roundRect(w * x, h * 0.245, w * 0.185, h * 0.26, 6); g.fill(); }
-  g.fillStyle = '#33363a'; g.fillRect(w * 0.497, h * 0.175, 2.5, h * 0.635);
-  g.fillStyle = '#f4f2ec'; g.fillRect(w * 0.40, h * 0.12, w * 0.2, h * 0.035); g.fillStyle = '#2e6fae'; g.fillRect(w * 0.42, h * 0.128, w * 0.16, h * 0.02);             // display over the door
-  for (const s of [0, 1]) { const x = s ? w * 0.84 : 0; g.fillStyle = '#4f7f62'; g.fillRect(x, h * 0.60, w * 0.16, h * 0.13); g.fillStyle = '#3c6550'; g.fillRect(x, h * 0.46, w * 0.12 + (s ? 10 : 0), h * 0.14); g.fillStyle = 'rgba(210,214,216,.85)'; g.fillRect(s ? x - 2 : x + w * 0.16, h * 0.30, 5, h * 0.46); }
-  for (let k = 0; k < 6; k++) { const x = w * (0.06 + k * 0.175); g.fillStyle = 'rgba(60,60,60,.7)'; g.fillRect(x, h * 0.12, 2, h * 0.09); g.strokeStyle = '#e8e6de'; g.lineWidth = 3; g.beginPath(); g.arc(x + 1, h * 0.235, 7, 0, 7); g.stroke(); }
-  q = g.createLinearGradient(0, h * 0.81, 0, h); q.addColorStop(0, '#6d6c69'); q.addColorStop(1, '#97958f'); g.fillStyle = q; g.fillRect(0, h * 0.815, w, h * 0.185); g.fillStyle = '#d8b82e'; g.fillRect(0, h - 9, w, 5); g.fillStyle = '#5c5e60'; g.fillRect(0, h - 4, w, 4);
-  q = g.createLinearGradient(0, 0, w, 0); q.addColorStop(0, 'rgba(0,0,0,.55)'); q.addColorStop(0.09, 'rgba(0,0,0,.12)'); q.addColorStop(0.2, 'rgba(0,0,0,0)'); q.addColorStop(0.8, 'rgba(0,0,0,0)'); q.addColorStop(0.91, 'rgba(0,0,0,.12)'); q.addColorStop(1, 'rgba(0,0,0,.55)'); g.fillStyle = q; g.fillRect(0, 0, w, h);
-});
-const doorGapMat = new THREE.MeshBasicMaterial({ map: doorGapTex, color: 0xb8b4aa });
-const doorGapGeo = new THREE.PlaneGeometry(1, 1);
+/* The opening is a strip that follows the body's own section (sill to
+   gutter, or the Shinkansen's rounded flank), so it lies on the skin all
+   the way up. What is behind it is worked out per pixel: a ray from the
+   eye through the opening into a small room — jambs, floor, ceiling with
+   its light, stanchions, the doors on the far side. */
+const DOOR_H = 1.95;
+const doorGapMats = {}, doorGapGeos = {};
+function doorGapMat(shink) {
+  if (doorGapMats[shink]) return doorGapMats[shink];
+  const m = doorGapMats[shink] = new THREE.MeshBasicMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  m.customProgramCacheKey = () => 'door' + shink;
+  m.onBeforeCompile = s => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDq, vDd;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+  { mat4 M = modelMatrix * instanceMatrix; float w = length(M[0].xyz); vec3 e = (M * vec4(position, 1.)).xyz - cameraPosition;
+    vDd = vec3(dot(e, M[0].xyz) / w, dot(e, normalize(M[1].xyz)), dot(e, normalize(M[2].xyz))); vDq = vec3(position.x * w, uv.y, w); }`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vDq, vDd;
+float dBox(vec2 p, vec2 c, vec2 h, float r) { vec2 q = abs(p - c) - h + r; return smoothstep(.012, -.012, length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r); }
+vec3 doorRoom(vec3 d, vec2 q, float w) {
+  const float H = ${DOOR_H.toFixed(2)}, W = ${shink ? '.84' : '1.30'}, D = ${shink ? '2.75' : '2.55'}, B = ${shink ? '.95' : '2.10'}, C = H + ${shink ? '.10' : '.22'};
+  float iz = 1. / max(-d.z, 1e-3), hw = w * .5;
+  // the jambs, 12 cm deep
+  vec2 j = q + d.xy * iz * .12;
+  if (abs(j.x) > hw) { float s = abs(q.x + d.x * iz * .02) > hw ? 1. : 0.; return mix(${shink ? 'vec3(.52, .51, .49)' : 'vec3(.40, .41, .42)'}, vec3(.10), s) * (.7 + .3 * q.y / H); }
+  if (j.y > H - .03) return vec3(.30);
+  float cx = ${shink ? '(w - W) * .5' : '0.'}; vec3 o = vec3(q.x + cx, q.y, 0.);        // in the room's own frame
+  float tz = D * iz, tx = ((d.x > 0. ? B : -B) - o.x) / (abs(d.x) < 1e-4 ? 1e-4 : d.x), ty = ((d.y > 0. ? C : 0.) - o.y) / (abs(d.y) < 1e-4 ? 1e-4 : d.y), t = min(tz, min(tx, ty));
+  vec3 h = o + d * t, c; float deep = clamp(-h.z / D, 0., 1.);
+  if (t == ty && d.y < 0.) {
+    c = ${shink ? 'mix(vec3(.30, .30, .31), vec3(.36, .35, .33), step(.5, fract(h.x * 1.6)) * .3)' : 'vec3(.40, .40, .39)'} * (1.15 - .35 * deep);
+    c = mix(c, vec3(.72, .55, .10), step(-.17, h.z) * step(h.z, -.12)); c += .20 * smoothstep(.35, .0, abs(h.z + D * .5)) * exp(-h.x * h.x * .8);
+  } else if (t == ty) {
+    c = vec3(.78, .77, .74) * (.8 + .2 * deep); c = mix(c, vec3(1.5, 1.45, 1.32), ${shink ? 'dBox(h.xz, vec2(0., -D * .5), vec2(.28, .28), .05)' : 'smoothstep(.10, .07, abs(abs(h.z + D * .5) - .55))'});
+  } else if (t == tx) {
+    c = ${shink ? 'vec3(.62, .57, .50) * (.72 + .28 * smoothstep(0., 1.9, h.y))' : 'mix(vec3(.55, .55, .53), vec3(.62, .62, .60), smoothstep(.3, 1.6, h.y))'};
+    ${shink ? 'float dr = dBox(h.zy, vec2(-D * .5, .98), vec2(.44, .98), .03); c = mix(c, vec3(.40, .42, .44), dr); c = mix(c, vec3(.80, .79, .72), dBox(h.zy, vec2(-D * .5, 1.25), vec2(.17, .42), .04));'
+      : 'c = mix(c, vec3(.16, .36, .25), (step(h.y, .46) * step(.10, h.y) + step(h.y, .95) * step(.52, h.y)) * step(.62, abs(h.z + D * .5) - 0.) ); c = mix(c, vec3(.30, .36, .40), dBox(h.zy, vec2(-D * .5, 1.02), vec2(.42, .95), .04) * .7);'}
+  } else {
+    // the far side: its doors, with daylight in the windows
+    float u = h.x; c = ${shink ? 'vec3(.60, .56, .50)' : 'vec3(.60, .60, .585)'} * (.78 + .22 * smoothstep(0., 1.8, h.y));
+    float leaf = dBox(vec2(u, h.y), vec2(0., H * .5), vec2(W * .5, H * .5), .05); c = mix(c, ${shink ? 'vec3(.70, .69, .66)' : 'vec3(.66, .67, .68)'} * (.8 + .2 * h.y / H), leaf);
+    ${shink ? 'c *= 1. - .6 * smoothstep(.012, .004, abs(abs(u) - W * .5)) * step(h.y, H); c = mix(c, vec3(.05), dBox(vec2(u, h.y), vec2(0., 1.32), vec2(.13, .33), .07)); c = mix(c, uDay, dBox(vec2(u, h.y), vec2(0., 1.32), vec2(.105, .305), .06));'
+      : 'c *= 1. - .7 * smoothstep(.010, .003, abs(u)) * leaf; float g = dBox(vec2(abs(u), h.y), vec2(.325, 1.32), vec2(.225, .40), .05); c = mix(c, vec3(.06), dBox(vec2(abs(u), h.y), vec2(.325, 1.32), vec2(.245, .42), .06)); c = mix(c, uDay * (.7 + .3 * h.y / H), g); c = mix(c, vec3(.16, .36, .25), step(.95, abs(u)) * step(h.y, .92) * step(.12, h.y) * .9); c = mix(c, uDay * .8, dBox(vec2(abs(u), h.y), vec2(1.75, 1.35), vec2(.62, .40), .06)); c = mix(c, vec3(.05, .16, .30), dBox(vec2(abs(u), h.y), vec2(.22, 1.86), vec2(.17, .055), .01));'}
+  }
+  c *= .62 + .38 * smoothstep(0., .5, -h.z);                                                   // corners by the opening are darker
+  ${shink ? '' : `// stanchions either side of the door, and the grab poles by the seats
+  for (int k = 0; k < 2; k++) { vec2 a = vec2(k == 0 ? -.72 : .72, -.34), f = a - o.xz, dd = normalize(d.xz); float al = dot(f, dd), off = abs(f.x * dd.y - f.y * dd.x); if (al > 0. && al < length(h.xz - o.xz)) c = mix(c, vec3(.75, .77, .78) * (.55 + .45 * smoothstep(.018, .004, off)), smoothstep(.018, .013, off)); }`}
+  return c;
+}
+uniform vec3 uDay;`.replace('uniform vec3 uDay;', '').replace('varying vec3 vDq, vDd;', 'varying vec3 vDq, vDd;\nuniform vec3 uDay;'))
+      .replace('#include <map_fragment>', 'diffuseColor.rgb = pow(doorRoom(normalize(vDd), vDq.xy, vDq.z), vec3(2.0)) * .95;');
+    s.uniforms.uDay = doorDay;
+  };
+  return m;
+}
+const doorDay = { value: new THREE.Color(0.80, 0.90, 1.0) };
+function doorGapGeo(key) {
+  if (doorGapGeos[key]) return doorGapGeos[key];
+  const { P, side, halfWAt } = profileOf(key), y0 = P.kind === 's' ? 1.63 : P.sillY + 0.1, ys = [y0, ...side.map(q => q[1]).filter(y => y > y0 + 0.03 && y < y0 + DOOR_H - 0.03), y0 + DOOR_H].sort((a, b) => a - b), pos = [], uv = [], idx = [];
+  ys.forEach((y, i) => { const x = halfWAt(y) + 0.012; pos.push(-0.5, y, x, 0.5, y, x); uv.push(0, y - y0, 1, y - y0); if (i) { const a = i * 2 - 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); } });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  return (doorGapGeos[key] = g);
+}
 function attachDoors(t) {
   const s = t.platSideLocal, n = t.cars.length;
   t.doorLocal = [];     // per door: [carIndex, localZ]
@@ -5605,10 +5699,9 @@ function attachDoors(t) {
     if (front) t.doorLocal.push([i, z]);
     if (back) t.doorLocal.push([i, -z]);
   }
-  const im = new THREE.InstancedMesh(doorGapGeo, doorGapMat, t.doorLocal.length);
-  im.visible = false; im.frustumCulled = false;
-  t.group.add(im);
-  t.doorMesh = im;
+  // coupled trains of two types have two body sections, so one strip each
+  const by = {}; t.doorLocal.forEach((d, i) => (by[t.carProf[d[0]]] = by[t.carProf[d[0]]] || []).push(i));
+  t.doorMeshes = Object.entries(by).map(([k, list]) => { const im = new THREE.InstancedMesh(doorGapGeo(k), doorGapMat(!!t.type.shink), list.length); im.visible = false; im.frustumCulled = false; t.group.add(im); return { im, list }; });
 }
 const _dm = new THREE.Matrix4(), _dq = new THREE.Quaternion(), _dp = new THREE.Vector3(), _ds = new THREE.Vector3();
 const _yAxis = new THREE.Vector3(0, 1, 0);
@@ -5616,20 +5709,20 @@ function updateDoorMesh(t, dt) {
   const k0 = t.doorK;
   const rate = dt / 1.1;
   t.doorK = t.doorTarget > t.doorK ? Math.min(t.doorTarget, t.doorK + rate) : Math.max(t.doorTarget, t.doorK - rate);
-  const im = t.doorMesh;
-  im.visible = t.group.visible && t.doorK > 0.001;
-  if (!im.visible || (k0 === t.doorK && !t.doorDirty)) return;
+  const show = t.group.visible && t.doorK > 0.001; for (const { im } of t.doorMeshes) im.visible = show;
+  if (!show || (k0 === t.doorK && !t.doorDirty)) return;
   t.doorDirty = false;
-  const s = t.platSideLocal, e = smooth(t.doorK);
+  const s = t.platSideLocal, e = smooth(t.doorK), dir = s > 0 ? -1 : 1;
   _dq.setFromAxisAngle(_yAxis, s > 0 ? Math.PI / 2 : -Math.PI / 2);
-  t.doorLocal.forEach(([ci, z], i) => {
-    const D = t.carDoor[ci];
-    _dp.set(s * (D.x + 0.03), (D.y[0] + D.y[1]) / 2, z);
-    _ds.set(Math.max(0.001, D.w * e), D.y[1] - D.y[0], 1);
-    _dm.compose(_dp, _dq, _ds).premultiply(t.cars[ci].matrix);
-    im.setMatrixAt(i, _dm);
-  });
-  im.instanceMatrix.needsUpdate = true;
+  for (const { im, list } of t.doorMeshes) {
+    list.forEach((i, n) => {
+      const [ci, z] = t.doorLocal[i], w = Math.max(0.001, t.carDoor[ci].w * e);
+      // commuters: two leaves part from the middle; Shinkansen: one leaf slides away
+      _dp.set(0, 0, z + (t.type.shink ? dir * (w - t.carDoor[ci].w) / 2 : 0)); _ds.set(w, 1, 1);
+      im.setMatrixAt(n, _dm.compose(_dp, _dq, _ds).premultiply(t.cars[ci].matrix));
+    });
+    im.instanceMatrix.needsUpdate = true;
+  }
 }
 // world position of door i (on the platform edge just outside it)
 const _dw = new THREE.Vector3();
@@ -7451,6 +7544,17 @@ const cine = (() => {
   }
   // does a catenary mast stand in the picture's middle?
   const masted = (P, T) => { const dx = T.x - P.x, dz = T.z - P.z, L = Math.hypot(dx, dz) || 1; for (const [x, z] of GANTRY_LEGS) { const a = ((x - P.x) * dx + (z - P.z) * dz) / L; if (a > 0 && a < L && a < 40 && Math.abs((x - P.x) * dz - (z - P.z) * dx) / L < 0.6 + a * 0.05) return true; } return false; };
+  // room to run alongside for the whole take: a lane well clear of the car side, no track, platform, roof or mast in it
+  function lane(t, back, dur, h, near, far) {
+    const sg = runSign(t), first = sgn(), s0 = leadS(t) - sg * back, s1 = ahead(t, dur + 0.5) - sg * back;
+    for (const side of [first, -first]) for (let n = 0; n < 5; n++) {
+      const w = halfW(t) + far + (near - far) * n / 4; let ok = true;
+      for (let q = Math.min(s0, s1), e = Math.max(s0, s1), st = Math.max(3, (e - q) / 40); ok && q <= e + 0.1; q += st) { frameAt(t, q, H); const [px, pz] = off(H, side); _l.set(H.x + px * w, H.y + h, H.z + pz * w); ok = free(_l) && !GANTRY_LEGS.some(([x, z]) => Math.hypot(x - _l.x, z - _l.z) < 1.3 + st * 0.5 && Math.abs((x - _l.x) * H.fz - (z - _l.z) * H.fx) < 1.0); }
+      if (ok) return { side, w };
+    }
+    return null;
+  }
+  const _l = new THREE.Vector3();
   function sit(t) {
     if (!t || !t.group.visible) return 'none';
     if (t.state === 'enter') return t.sStop - t.sHead > 230 ? 'come' : 'arrive';
@@ -7459,11 +7563,11 @@ const cine = (() => {
   }
   // what suits the moment, and how often
   const DECK_OF = {
-    come:   { roadside: 5, lead: 3, heli: 2.5, vantage: 2.5, wheel: 1.5, mount: 2, cab: 1 },
-    arrive: { platform: 4, roadside: 3, crane: 2, wheel: 2, mount: 1.5, lead: 1.5, vantage: 1 },
-    stand:  { doors: 3, portrait: 3.5, platform: 2.5, crane: 2.2, vantage: 1.2, city: 2 },
-    start:  { wheel: 3.5, platform: 2.5, portrait: 2, crane: 2, roadside: 1.5, mount: 1.5 },
-    go:     { roadside: 4, mount: 3, lead: 2, heli: 2.5, wheel: 2, vantage: 2.5, cab: 1 },
+    come:   { roadside: 5, lead: 3, heli: 3, bird: 3.5, vantage: 2.5, wheel: 1.5, mount: 2, cab: 1 },
+    arrive: { platform: 4, roadside: 3, crane: 3, bird: 2, wheel: 2, mount: 1.5, lead: 1.5, vantage: 1 },
+    stand:  { doors: 3, portrait: 3.5, platform: 2.5, crane: 3.2, vantage: 1.2, city: 2.4 },
+    start:  { wheel: 3.5, platform: 2.5, portrait: 2, crane: 3, bird: 1.5, roadside: 1.5, mount: 1.5 },
+    go:     { roadside: 4, mount: 3, lead: 2, heli: 3, bird: 3.5, wheel: 2, vantage: 2.5, cab: 1 },
     none:   { city: 5, vantage: 1 },
   };
   /* Each maker returns { dur, pos(τ, s, P), aim(τ, s, T, P), fov, … } or null.
@@ -7473,60 +7577,67 @@ const cine = (() => {
     // planted by the track: a long lens on the headlights, then the whip past
     roadside(t) {
       const sg = runSign(t), hit = R(2.4, 4.6); let sc = ahead(t, hit); if (t.state === 'enter' && sc > t.sStop - 14) sc = t.sStop + R(5, 18); if (t.state === 'depart' && t.speed < 9) sc += R(10, 40);
-      frameAt(t, sc, F); const side = sgn(), d = R(3.0, 9), [px, pz] = off(F, side), x = F.x + px * d, z = F.z + pz * d, y = floorAt(x, z, F.y) + (Math.random() < 0.55 ? R(0.55, 1.1) : R(1.5, 3.2)), size = R(3.4, 6.4), fx = F.fx, fz = F.fz;
-      return { dur: hit + R(2.4, 4.2), stiff: R(4, 6.5), hand: 1, buzz: 1, tight: 0.8, track: true, pos: (k, s, P) => P.set(x, y, z),
+      frameAt(t, sc, F); const side = sgn(), d = R(6, 16), [px, pz] = off(F, side), x = F.x + px * d, z = F.z + pz * d, y = floorAt(x, z, F.y) + (Math.random() < 0.55 ? R(0.55, 1.1) : R(1.5, 3.2)), size = R(6.5, 11), fx = F.fx, fz = F.fz;
+      return { dur: hit + R(2.4, 4.2), stiff: R(4, 6), hand: 0, tight: 0.8, track: true, pos: (k, s, P) => P.set(x, y, z),
         aim: (k, s, T, P) => { frameAt(t, s, G); const q = (G.x - P.x) * fx + (G.z - P.z) * fz; frameAt(t, s - sg * clamp((q + 9) * 0.75, 1, Math.min(60, t.len * 0.4)), G); T.set(G.x, G.y + 1.9, G.z); },
-        fov: (k, dist) => clamp(2 * Math.atan(size / dist) / RAD, 10, 56) };
+        fov: (k, dist) => clamp(2 * Math.atan(size / dist) / RAD, 14, 58) };
     },
     // running ahead of the face and slowly losing ground
     lead(t, still) {
-      const sg = runSign(t), side = sgn(), a = still ? R(6, 15) : R(10, 22), lat = R(2.6, 7) * side, h = Math.random() < 0.4 ? R(0.7, 1.4) : R(1.8, 4.4), dr = still ? R(-0.25, 0.25) : R(0.4, 1.7), sw = R(-0.45, 0.45), up = R(-0.05, 0.22), f = still ? R(24, 40) : R(26, 44), back = R(1, 7);
+      const sg = runSign(t), side = sgn(), a = still ? R(12, 24) : R(18, 34), lat = R(4.5, 11) * side, h = Math.random() < 0.3 ? R(1.0, 1.7) : R(2.2, 5.5), dr = still ? R(-0.2, 0.2) : R(0.3, 1.2), sw = R(-0.3, 0.3), up = R(-0.03, 0.15), f = still ? R(32, 46) : R(36, 50), back = R(3, 10);
       const y0 = (() => { frameAt(t, leadS(t) + sg * a, F); const [px, pz] = off(F, 1); return Math.max(0, floorAt(F.x + px * lat, F.z + pz * lat, F.y) - F.y); })();
-      return { dur: R(5, 9), stiff: R(3, 5), hand: still ? 0.55 : 0.8, buzz: still ? 0 : 0.35, pos: (k, s, P) => { frameAt(t, s + sg * Math.max(4.5, a - dr * k), G); const [px, pz] = off(G, 1), l = lat + sw * k; P.set(G.x + px * l, G.y + y0 + h + up * k, G.z + pz * l); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 2.0, G.z); }, fov: () => f };
+      return { dur: R(5, 9), stiff: R(3, 4.5), hand: 0, pos: (k, s, P) => { frameAt(t, s + sg * Math.max(9, a - dr * k), G); const [px, pz] = off(G, 1), l = lat + sw * k; P.set(G.x + px * l, G.y + y0 + h + up * k, G.z + pz * l); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 2.0, G.z); }, fov: () => f };
     },
     portrait: t => make.lead(t, true),
-    // a hand's breadth above the ballast, beside a bogie
+    // low down in the next lane, keeping pace with the wheels
     wheel(t) {
-      const sg = runSign(t), side = sgn(), i = 0.5 + ((Math.random() * Math.min(3, t.cars.length)) | 0), w = halfW(t) + R(0.55, 1.0), h = R(0.45, 0.95), fwd = Math.random() < 0.7 ? 1 : -1, f = R(46, 60), slip = R(-0.9, 0.9), look = R(9, 22);
-      return { dur: R(4, 7), stiff: 9, hand: 0.5, buzz: 1.2, ride: true, tight: 0.35, pos: (k, s, P) => { frameAt(t, s - sg * (i * t.carLen + 2 - slip * k), G); const [px, pz] = off(G, side); P.set(G.x + px * w, G.y + RAIL_Y + h, G.z + pz * w); }, aim: (k, s, T) => { frameAt(t, s - sg * (i * t.carLen + 2 - slip * k) + sg * fwd * look, G); const [px, pz] = off(G, side), l = halfW(t) * 0.8; T.set(G.x + px * l, G.y + 1.5, G.z + pz * l); }, fov: () => f };
+      const sg = runSign(t), i = 0.5 + ((Math.random() * Math.min(3, t.cars.length)) | 0), h = R(1.0, 1.7), dur = R(5, 8), b = i * t.carLen + 2, L = lane(t, b, dur, h, 1.9, 5.5); if (!L) return null;
+      const fwd = Math.random() < 0.7 ? 1 : -1, f = R(44, 56), slip = R(-0.6, 0.6), look = R(12, 26);
+      return { dur, stiff: 6, hand: 0, ride: true, tight: 0.35, pos: (k, s, P) => { frameAt(t, s - sg * (b - slip * k), G); const [px, pz] = off(G, L.side); P.set(G.x + px * L.w, G.y + h, G.z + pz * L.w); }, aim: (k, s, T) => { frameAt(t, s - sg * (b - slip * k) + sg * fwd * look, G); const [px, pz] = off(G, L.side), l = halfW(t) * 0.8; T.set(G.x + px * l, G.y + 1.9, G.z + pz * l); }, fov: () => f };
     },
-    // bolted to the body side, the train curving away in front (or behind)
+    // gliding along at window height, the train curving away in front (or behind)
     mount(t) {
-      const sg = runSign(t), side = sgn(), i = R(0.9, 2.6), w = halfW(t) + R(0.42, 0.7), h = R(2.2, 3.3), fwd = Math.random() < 0.65 ? 1 : -1, f = R(44, 62);
-      return { dur: R(4.5, 7.5), stiff: 10, hand: 0.35, buzz: 0.8, ride: true, tight: 0.3, pos: (k, s, P) => { frameAt(t, s - sg * i * t.carLen, G); const [px, pz] = off(G, side); P.set(G.x + px * w, G.y + h, G.z + pz * w); }, aim: (k, s, T) => { frameAt(t, s - sg * i * t.carLen + sg * fwd * 34, G); const [px, pz] = off(G, side); T.set(G.x + px * 1.2, G.y + 2.0, G.z + pz * 1.2); }, fov: () => f };
+      const sg = runSign(t), i = R(0.9, 2.6), h = R(2.6, 4.2), dur = R(5, 8.5), b = i * t.carLen, L = lane(t, b, dur, h, 2.2, 6.5); if (!L) return null;
+      const fwd = Math.random() < 0.65 ? 1 : -1, f = R(44, 58), look = R(24, 40);
+      return { dur, stiff: 6, hand: 0, ride: true, tight: 0.3, pos: (k, s, P) => { frameAt(t, s - sg * b, G); const [px, pz] = off(G, L.side); P.set(G.x + px * L.w, G.y + h, G.z + pz * L.w); }, aim: (k, s, T) => { frameAt(t, s - sg * b + sg * fwd * look, G); const [px, pz] = off(G, L.side); T.set(G.x + px * 1.2, G.y + 2.0, G.z + pz * 1.2); }, fov: () => f };
     },
     // rising off the ground
     crane(t) {
-      const sg = runSign(t), side = sgn(), a = R(4, 16), lat = R(3, 6), h0 = R(0.7, 1.6), h1 = R(5.5, 12), out = R(1, 7), dur = R(6, 9), f = R(34, 48), back = R(0, 14), down = Math.random() < 0.3; frameAt(t, ahead(t, 1), F); const f0 = { ...F };
+      const sg = runSign(t), side = sgn(), a = R(8, 22), lat = R(4.5, 9), h0 = R(1.0, 2.0), h1 = R(6.5, 14), out = R(2, 8), dur = R(7, 10), f = R(42, 54), back = R(0, 14), down = Math.random() < 0.3; frameAt(t, ahead(t, 1), F); const f0 = { ...F };
       const base = floorAt(f0.x + off(f0, side)[0] * lat, f0.z + off(f0, side)[1] * lat, f0.y);
-      return { dur, stiff: 3, hand: 0.4, buzz: 0.3, pos: (k, s, P) => { let u = clamp(k / dur, 0, 1); u = u * u * (3 - 2 * u); if (down) u = 1 - u; const [px, pz] = off(f0, side), l = lat + out * u; P.set(f0.x + f0.fx * a + px * l, base + h0 + (h1 - h0) * u, f0.z + f0.fz * a + pz * l); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 2, G.z); }, fov: () => f };
+      return { dur, stiff: 3, hand: 0, pos: (k, s, P) => { let u = clamp(k / dur, 0, 1); u = u * u * (3 - 2 * u); if (down) u = 1 - u; const [px, pz] = off(f0, side), l = lat + out * u; P.set(f0.x + f0.fx * a + px * l, base + h0 + (h1 - h0) * u, f0.z + f0.fz * a + pz * l); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 2, G.z); }, fov: () => f };
     },
     // a helicopter on a long lens
     heli(t) {
-      const sg = runSign(t), r = R(75, 150), alt = R(24, 62), az = R(0, 6.28), da = R(0.6, 2.4) * RAD * sgn(), f = R(9, 17), back = R(0, t.len * 0.35), lag = R(-2, 3); let ax = 0, az0 = 0, ay = 0, init = false;
-      return { dur: R(6, 10), stiff: 2.2, hand: 0.35, sway: 1, pos: (k, s, P) => { frameAt(t, s - sg * back, G); if (!init) { ax = G.x; az0 = G.z; ay = G.y; init = true; } P.set(G.x + Math.cos(az + da * k) * r + G.fx * lag * k, G.y + alt, G.z + Math.sin(az + da * k) * r + G.fz * lag * k); void ax; void ay; void az0; }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
+      const sg = runSign(t), r = R(75, 150), alt = R(34, 78), az = R(0, 6.28), da = R(0.6, 2.4) * RAD * sgn(), f = R(13, 23), back = R(0, t.len * 0.35), lag = R(-2, 3); let ax = 0, az0 = 0, ay = 0, init = false;
+      return { dur: R(6, 10), stiff: 2.2, hand: 0.08, pos: (k, s, P) => { frameAt(t, s - sg * back, G); if (!init) { ax = G.x; az0 = G.z; ay = G.y; init = true; } P.set(G.x + Math.cos(az + da * k) * r + G.fx * lag * k, G.y + alt, G.z + Math.sin(az + da * k) * r + G.fz * lag * k); void ax; void ay; void az0; }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
+    },
+    // straight up: a drone over the line, keeping station with the train
+    bird(t) {
+      const sg = runSign(t), alt = R(30, 62), fore = R(-15, 55), side = sgn(), lat = R(6, 34), dur = R(6, 10), f = R(36, 48), back = R(5, t.len * 0.4), slip = R(-3, 3), climb = R(-0.8, 1.2);
+      return { dur, stiff: 2.4, hand: 0, pos: (k, s, P) => { frameAt(t, s + sg * (fore + slip * k), G); const e = corridorEdges(G.z), [px, pz] = off(G, side); P.set(clamp(G.x + px * lat, e.left - 2, e.right + 2), G.y + alt + climb * k, G.z + pz * lat); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
     },
     // someone waiting on the platform
     platform(t) {
-      const p = platformOf(t.line), sg = runSign(t), u = t.state === 'enter' ? R(-6, t.len * 0.55) : R(0, t.len * 0.5), z0 = (frameAt(t, (sg > 0 || t.state === 'enter' ? t.sStop - u : t.sStop - t.len + u), F), F.z), s0 = Math.sign(platX(p, z0) - F.x) || 1, l = Math.random() < 0.6 ? s0 * R(1.45, 1.8) : -s0 * R(1.45, 1.75), h = R(1.15, 1.75), v = R(-0.45, 0.45), f = R(30, 48), y = platY(p) + PLAT_Y; if (platTaper(p, z0) < 0.9) return null;
-      return { dur: R(5, 9), stiff: R(2.6, 4.4), hand: 1.15, buzz: 0.8, tight: 1, onDeck: true, pos: (k, s, P) => { const z = z0 + v * k; P.set(platX(p, z) + l, y + h, z); }, aim: (k, s, T, P) => { // the face while it comes; its side once it is beside us
+      const p = platformOf(t.line), sg = runSign(t), u = t.state === 'enter' ? R(-6, t.len * 0.55) : R(0, t.len * 0.5), z0 = (frameAt(t, (sg > 0 || t.state === 'enter' ? t.sStop - u : t.sStop - t.len + u), F), F.z), s0 = Math.sign(platX(p, z0) - F.x) || 1, l = Math.random() < 0.6 ? s0 * R(1.45, 1.8) : -s0 * R(1.45, 1.75), h = R(1.35, 1.75), v = R(-0.35, 0.35), f = R(42, 56), y = platY(p) + PLAT_Y; if (platTaper(p, z0) < 0.9) return null;
+      return { dur: R(5, 9), stiff: R(2.6, 4), hand: 0.1, tight: 1, onDeck: true, pos: (k, s, P) => { const z = z0 + v * k; P.set(platX(p, z) + l, y + h, z); }, aim: (k, s, T, P) => { // the face while it comes; its side once it is beside us
         frameAt(t, s, G); const q = (G.x - P.x) * G.fx + (G.z - P.z) * G.fz; frameAt(t, s - sg * clamp(q + 16, 0, t.len * 0.5), G); T.set(G.x, G.y + 2.2, G.z); }, fov: () => f };
     },
     // people and open doors
     doors(t) {
       if (t.doorK < 0.5) return null; const p = platformOf(t.line), i = (Math.random() * t.doorLocal.length) | 0, D = doorWorld(t, i, new THREE.Vector3(), 0).clone(); if (D.z < p.z0 + 14 || D.z > p.z1 - 14) return null;
-      const dz = R(4.5, 11) * sgn(), l = (Math.sign(platX(p, D.z) - D.x) || 1) * R(-0.4, 1.7), y = platY(p) + PLAT_Y, h = R(1.05, 1.7), v = -Math.sign(dz) * R(0.1, 0.45), f = R(22, 38);
-      return { dur: R(4.5, 8), stiff: 2.6, hand: 0.9, tight: 1, onDeck: true, pos: (k, s, P) => { const z = D.z + dz + v * k; P.set(platX(p, z) + (Math.abs(l) < 1.35 ? Math.sign(l || 1) * 1.5 : l), y + h, z); }, aim: (k, s, T) => T.set(D.x, y + 1.15, D.z), fov: () => f };
+      const dz = R(6.5, 14) * sgn(), l = (Math.sign(platX(p, D.z) - D.x) || 1) * R(-0.4, 1.7), y = platY(p) + PLAT_Y, h = R(1.05, 1.7), v = -Math.sign(dz) * R(0.1, 0.45), f = R(30, 44);
+      return { dur: R(4.5, 8), stiff: 2.6, hand: 0.1, tight: 1, onDeck: true, pos: (k, s, P) => { const z = D.z + dz + v * k; P.set(platX(p, z) + (Math.abs(l) < 1.35 ? Math.sign(l || 1) * 1.5 : l), y + h, z); }, aim: (k, s, T) => T.set(D.x, y + 1.15, D.z), fov: () => f };
     },
     // places with a view over the yard
     vantage(t) {
       const spots = [[-84, 33.4, 140], [-79, 32.8, 128], [platX(PLATFORMS[4], PLATFORMS[4].z0) + 1, 14, PLATFORMS[4].z0 - 12], [platX(PLATFORMS[3], PLATFORMS[3].z1), 13.4, PLATFORMS[3].z1 + 16], [26, 30, 190], [-34, 27, -190], [40, 24, -150], [6, 38, 260], [-6, 46, -290], [58, 44, 40]];
       const v = spots[(Math.random() * spots.length) | 0], mv = [R(-0.5, 0.5), R(-0.05, 0.12), R(-0.5, 0.5)], sg = runSign(t), back = R(0, t.len * 0.4), z = R(5, 13);
-      return { dur: R(6, 10), stiff: 2.4, hand: 0.6, any: true, pos: (k, s, P) => P.set(v[0] + mv[0] * k, v[1] + mv[1] * k, v[2] + mv[2] * k), aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: (k, dist) => clamp(2 * Math.atan(z / dist) / RAD, 7, 40) };
+      return { dur: R(6, 10), stiff: 2.4, hand: 0.1, any: true, pos: (k, s, P) => P.set(v[0] + mv[0] * k, v[1] + mv[1] * k, v[2] + mv[2] * k), aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: (k, dist) => clamp(2 * Math.atan(z / dist) / RAD, 7, 40) };
     },
     cab(t) {
       const e = new THREE.Vector3(), g = new THREE.Vector3(), a = new THREE.Vector3();
-      return { dur: R(4.5, 7), stiff: 7, hand: 0.35, buzz: 0.5, cab: true, any: true, sure: true, pos: (k, s, P) => { const f = rig.shotFov; shotPose(t, 'cab', e, g, a); rig.shotFov = f; P.copy(e); }, aim: (k, s, T) => T.copy(g), fov: () => 60 };
+      return { dur: R(4.5, 7), stiff: 5, hand: 0, cab: true, any: true, sure: true, pos: (k, s, P) => { const f = rig.shotFov; shotPose(t, 'cab', e, g, a); rig.shotFov = f; P.copy(e); }, aim: (k, s, T) => T.copy(g), fov: () => 60 };
     },
     // the station and the streets round it
     city() {
@@ -7535,9 +7646,10 @@ const cine = (() => {
         { p: [-126, 1.6, -30], q: [-120, 1.7, -38], a: [-72, 14, -82], b: [-72, 22, -85], f: [38, 30] }, { p: [-121, 9, -99], q: [-118, 10, -95], a: [-76, 18.6, -85], b: [-76, 18.8, -85], f: [15, 12] },
         { p: [-137, 0.9, -16], q: [-133, 0.9, -16], a: [-90, 2.2, 6], b: [-84, 2.4, -2], f: [26, 26] }, { p: [-204.4, 1.6, 150], q: [-204.4, 1.6, 143], a: [-214, 9, 0], b: [-213, 6, 0], f: [40, 36] },
         { p: [-84, 34, 134], q: [-81, 34.5, 130], a: [-66, 16, 20], b: [-62, 14, -30], f: [34, 30] }, { p: [-30, 78, 210], q: [-14, 80, 205], a: [0, 12, 0], b: [6, 12, -20], f: [34, 32] }, { p: [-150, 62, 60], q: [-150, 60, 40], a: [-60, 12, -10], b: [-58, 12, -30], f: [30, 28] },
+        { p: [-178, 74, 96], q: [-160, 70, 112], a: [-60, 14, 0], b: [-52, 12, -14], f: [38, 36] }, { p: [40, 96, -210], q: [28, 92, -196], a: [6, 10, -20], b: [2, 10, 10], f: [40, 38] }, { p: [-128, 58, -150], q: [-134, 56, -128], a: [-68, 18, -62], b: [-68, 16, -20], f: [40, 38] },
         { p: [163, 2.2, 120], q: [161, 2.2, 112], a: [112, 26, 30], b: [112, 24, 20], f: [44, 40] },
       ], c = L[(Math.random() * L.length) | 0], dur = R(6, 9);
-      return { dur, stiff: 2.2, hand: 0.7, any: true, away: true, pos: (k, s, P) => { const u = k / dur; P.set(lerp(c.p[0], c.q[0], u), lerp(c.p[1], c.q[1], u), lerp(c.p[2], c.q[2], u)); }, aim: (k, s, T) => { const u = k / dur, e = u * u * (3 - 2 * u); T.set(lerp(c.a[0], c.b[0], e), lerp(c.a[1], c.b[1], e), lerp(c.a[2], c.b[2], e)); }, fov: k => lerp(c.f[0], c.f[1], k / dur) };
+      return { dur, stiff: 2.2, hand: 0.15, any: true, away: true, pos: (k, s, P) => { const u = k / dur; P.set(lerp(c.p[0], c.q[0], u), lerp(c.p[1], c.q[1], u), lerp(c.p[2], c.q[2], u)); }, aim: (k, s, T) => { const u = k / dur, e = u * u * (3 - 2 * u); T.set(lerp(c.a[0], c.b[0], e), lerp(c.a[1], c.b[1], e), lerp(c.a[2], c.b[2], e)); }, fov: k => lerp(c.f[0], c.f[1], k / dur) };
     },
   };
   const dealt = [], _p = new THREE.Vector3(), _t = new THREE.Vector3();
@@ -7574,16 +7686,16 @@ const cine = (() => {
   }
   function cut(t) {
     const c = S.next; S.take = c; S.next = null; S.planFor = ''; S.k = 0; S.hid = 0; S.cutIn = 0; S.seed = Math.random() * 50; dealt.push(c.kind); if (dealt.length > 6) dealt.shift();
-    const s = t && t.group.visible ? leadS(t) : 0; c.pos(0, s, _P); c.aim(0, s, _T, _P); _d.copy(_T).sub(_P); const dist = _d.length();
+    S.sg = t ? runSign(t) : 1; const s = t && t.group.visible ? leadS(t) : 0; c.pos(0, s, _P); c.aim(0, s, _T, _P); _d.copy(_T).sub(_P); const dist = _d.length();
     S.py = S.yaw = Math.atan2(_d.x, _d.z); S.pp = S.pitch = Math.asin(clamp(_d.y / dist, -1, 1)); S.vy = S.vp = 0; S.fov = c.fov(0, dist);
     // he hasn't quite found it yet
-    S.yaw += R(-0.05, 0.05) * S.fov * RAD; S.pitch += R(-0.04, 0.03) * S.fov * RAD; S.lean = R(-1.1, 1.1) * (c.hand > 0.7 ? 1 : 0.4); S.cx = R(-0.07, 0.07); S.cyo = R(-0.02, 0.06); S.lx = 0; S.fresh = true;
+    S.yaw += R(-0.02, 0.02) * S.fov * RAD; S.pitch += R(-0.015, 0.015) * S.fov * RAD; S.lean = c.hand ? R(-0.4, 0.4) : 0; S.cx = R(-0.07, 0.07); S.cyo = R(-0.02, 0.06); S.lx = 0; S.fresh = true;
   }
   return {
     get on() { return prefs.cine !== false; }, S, dealt, sit,
     get take() { return S.take; },
-    // a held camera for the plain shots too
-    breathe(now, k) { const a = 0.32 * RAD * k * calm * clamp(camera.fov / 40, 0.4, 1.2); camera.rotateY(a * (n1(now * 0.4, 3) + n1(now * 1.4, 5) * 0.35)); camera.rotateX(a * (n1(now * 0.36, 7) + n1(now * 1.6, 9) * 0.35)); camera.rotateZ(a * n1(now * 0.28, 11)); },
+    // a slow drift for the plain shots of the yard
+    breathe(now, k) { if (!k) return; const a = 0.32 * RAD * k * calm * clamp(camera.fov / 40, 0.4, 1.2); camera.rotateY(a * (n1(now * 0.4, 3) + n1(now * 1.4, 5) * 0.35)); camera.rotateX(a * (n1(now * 0.36, 7) + n1(now * 1.6, 9) * 0.35)); camera.rotateZ(a * n1(now * 0.28, 11)); },
     reset() { S.take = S.next = S.plan = null; S.planFor = ''; },
     // → true when it has placed the camera
     update(t, dt, now) {
@@ -7595,7 +7707,7 @@ const cine = (() => {
       }
       if (S.next && (!c || (S.cutIn && S.k >= S.cutIn))) cut(t);
       const q = S.take; if (!q || (!q.away && !(q.train && q.train.group.visible))) return false; if (S.k > q.dur + 6) { S.take = null; return false; }
-      S.k += dt; const k = S.k, tr = q.away ? null : q.train, s = tr ? leadS(tr) : 0; q.pos(k, s, _P); q.aim(k, s, _T, _P);
+      S.k += dt; const k = S.k, tr = q.away ? null : q.train, s = tr ? (S.sg > 0 ? tr.sHead : tr.sHead - tr.len) : 0; if (tr && runSign(tr) !== S.sg) S.cutIn = S.cutIn || S.k;      // it is leaving the other way: hold this end until the cut, don't whip round q.pos(k, s, _P); q.aim(k, s, _T, _P);
       _d.copy(_T).sub(_P); const dist = Math.max(1, _d.length()); let yw = Math.atan2(_d.x, _d.z), pt = Math.asin(clamp(_d.y / dist, -1, 1));
       // zoom late; never let the picture fill completely
       const want = q.fov(k, dist); S.fov += (want - S.fov) * (1 - Math.exp(-dt * (want > S.fov ? 2.6 : 1.1)));
@@ -7603,15 +7715,12 @@ const cine = (() => {
       // room in front of a moving train
       let lead = 0; if (tr && tr.speed > 2 && !q.ride && !q.cab) { frameAt(tr, s, H); lead = (Math.cos(yw) * H.fx - Math.sin(yw) * H.fz) * clamp(tr.speed / 14, 0, 1) * 0.11; }
       S.lx += (lead + S.cx - S.lx) * (1 - Math.exp(-dt * 1.4)); yw += S.lx * Math.min(hf, 70) * RAD; pt -= S.cyo * S.fov * RAD;
-      // the operator: a spring with some feed-forward, so he lags and overshoots a little
-      const ry = wrap(yw - S.py) / Math.max(dt, 1e-3), rp = (pt - S.pp) / Math.max(dt, 1e-3); S.py = yw; S.pp = pt; const w = q.stiff, z = 0.72, ff = S.fresh ? 0 : 0.72; S.fresh = false;
+      // the operator: a critically damped spring with feed-forward: he lags a touch and never wobbles
+      const ry = wrap(yw - S.py) / Math.max(dt, 1e-3), rp = (pt - S.pp) / Math.max(dt, 1e-3); S.py = yw; S.pp = pt; const w = q.stiff, z = 1, ff = S.fresh ? 0 : 0.85; S.fresh = false;
       for (let i = 0, n = Math.ceil(dt / 0.012), h = dt / n; i < n; i++) { S.vy += (w * w * wrap(yw - S.yaw) + 2 * z * w * (ff * ry - S.vy)) * h; S.yaw += S.vy * h; S.vp += (w * w * (pt - S.pitch) + 2 * z * w * (ff * rp - S.vp)) * h; S.pitch += S.vp * h; }
-      // breath, hands, and the ground shaking as it goes past
-      const hand = q.hand * calm, sd = S.seed, zoom = clamp(S.fov / 40, 0.35, 1.2), amp = hand * 0.55 * zoom * RAD;
-      let near = 1e9; if (tr && tr.speed > 1) for (const cr of tr.cars) near = Math.min(near, cr.position.distanceTo(_P)); const rumble = (q.buzz || 0) * calm * clamp((tr ? tr.speed : 0) / 22, 0, 1) * Math.exp(-Math.max(0, near - 4) / 11);
-      const sy = amp * (n1(now * 0.42, sd) * 1.5 + n1(now * 1.35, sd + 3) * 0.55 + n1(now * 4.1, sd + 5) * 0.10) + rumble * 0.0042 * zoom * n1(now * 13, sd + 7), sp = amp * (n1(now * 0.37, sd + 11) * 1.1 + n1(now * 1.6, sd + 13) * 0.5 + n1(now * 4.7, sd + 17) * 0.12) + rumble * 0.0055 * zoom * n1(now * 15, sd + 19);
-      const roll = (S.lean * 0.7 + n1(now * 0.3, sd + 23) * 0.9 * hand + (q.sway || 0) * n1(now * 0.21, sd + 29) * 1.6 + rumble * 0.5 * n1(now * 11, sd + 31)) * RAD * calm - clamp(S.vy, -1, 1) * 0.018 * hand;
-      const b = 0.022 * hand; _P.x += b * n1(now * 0.6, sd + 37) + rumble * 0.012 * n1(now * 14, sd + 41); _P.y += b * 0.8 * n1(now * 0.75, sd + 43) + rumble * 0.016 * n1(now * 16, sd + 47) + (q.sway || 0) * 0.6 * n1(now * 0.25, sd + 51); _P.z += b * n1(now * 0.55, sd + 53);
+      // a steady head: takes that follow a train are locked off; the distant ones only drift a little
+      const hand = q.hand * calm, sd = S.seed, amp = hand * 0.55 * clamp(S.fov / 40, 0.35, 1.2) * RAD;
+      const sy = amp * n1(now * 0.42, sd) * 1.5, sp = amp * n1(now * 0.37, sd + 11) * 1.1, roll = S.lean * RAD * calm;
       const Y = S.yaw + sy, X = clamp(S.pitch + sp, -1.5, 1.5); _d.set(Math.sin(Y) * Math.cos(X), Math.sin(X), Math.cos(Y) * Math.cos(X));
       camera.position.copy(_P); rig.pos.copy(_P); rig.tgt.copy(_P).addScaledVector(_d, clamp(dist, 6, 260)); camera.lookAt(rig.tgt); camera.rotateZ(roll); controls.target.copy(rig.tgt); rig.fov = S.fov; applyFov(S.fov); setNear(q.ride ? 0.22 : 0.5);
       if (Math.abs(_P.z) > 440 && !q.away) S.hid = 9;                       // running out of town
@@ -7708,7 +7817,7 @@ function updateRig(dt, now) {
   camera.lookAt(rig.tgt);
   controls.target.copy(rig.tgt);
   applyFov(rig.fov);
-  if (cine.on) cine.breathe(now, shot === 'cab' ? 0.35 : 0.5);
+  if (cine.on) cine.breathe(now, followTrain ? 0 : 0.2);
 }
 function enterManual() {
   rig.lastTouch = simNow;
@@ -8515,7 +8624,7 @@ function animate(now = performance.now()) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => { if (renderer.getContext().isContextLost()) again(); }, 2000); });
 }
 animate();
-if (/[?&]debug\b/.test(location.search)) window.__sim = {
+if (/[?&]debug\b/.test(location.search)) window.__sim = { station,
   renderer, scene, camera, controls, trains, THREE, corridorEdges, placeCars, setTravel, cutU, lineBlocked, LINES, lineSpan, lineXAt, trunkOf, crowd, get traffic() { return traffic; }, PLATFORMS, platX, platTaper, platformOf,
   get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; },
   simulate(sec) {        // run the dispatcher headless (tests)
