@@ -3438,7 +3438,9 @@ const cityFar = new THREE.Group();
   };
   const lotOK = (x0, x1, z0, z1) => clearOfRail(x0, x1, z0, z1) && !hits(x0, x1, z0, z1, 3) && !placed.some(([a, b, c, d]) => x0 < b + 0.5 && x1 > a - 0.5 && z0 < d + 0.5 && z1 > c - 0.5) &&
     riverDist((x0 + x1) / 2, (z0 + z1) / 2) > 22 + Math.max(x1 - x0, z1 - z0) / 2;
-  const blockPave = [];
+  // kerbs: a pavement reaches this far into the nominal width of a street
+  const KERB = 1.2, TILT = -0.0625, halfRoad = e => e.w / 2 - (e.ts || e.paved ? 0 : KERB), lanesOf = e => e.w > 30 ? 1 : Math.max(1, Math.min(3, Math.floor(halfRoad(e) / 2.8)));
+  const blockPave = [];                             // x0 x1 z0 z1, lean of the left and the right kerb
   // blocks between consecutive streets
   const blocksOf = (xs, zs) => {
     const out = [];
@@ -3464,7 +3466,7 @@ const cityFar = new THREE.Group();
     const w = xe - x0, d = z1 - z0;
     if (w < 10 || d < 10) continue;
     const onPlaza = x0 < -50 && xe > PLAZA.x0 && z0 < PLAZA.z1 + 4 && z1 > PLAZA.z0 - 4;
-    if (!onPlaza) blockPave.push([x0 - 2, xe + 2, z0 - 2, z1 + 2]);
+    if (!onPlaza) blockPave.push([x0 - KERB, xe + 2, z0 - KERB, z1 + KERB]);
     const parts = d > 100 ? 2 : 1;
     for (let k = 0; k < parts; k++) {
       const za = z0 + d * k / parts + 3, zb = z0 + d * (k + 1) / parts - 3, xa = x0 + 3, xb = xe - 3;
@@ -3478,11 +3480,11 @@ const cityFar = new THREE.Group();
   for (const [ox0, ox1, z0, z1] of [EW_E, EXT_EN, EXT_ES].flatMap(q => blocksOf(NS_E, q))) {
     const zc = (z0 + z1) / 2, x0 = SOTO(zc) + ox0, x1 = SOTO(zc) + ox1, w = x1 - x0, d = z1 - z0;
     if (w < 10 || d < 10) continue;
-    blockPave.push([x0 - 2, x1 + 2, z0 - 2, z1 + 2]);
+    blockPave.push([x0 - KERB, x1 + KERB, z0 - KERB, z1 + KERB, TILT, TILT]);
     const nx = Math.max(1, Math.round(w / 22)), nz = Math.max(1, Math.round(d / 22));
     for (let a = 0; a < nx; a++) for (let c = 0; c < nz; c++) {
       if (rng() < 0.08) continue;                   // the odd open lot
-      const xa = x0 + w * a / nx + 1, xb = x0 + w * (a + 1) / nx - 1, za = z0 + d * c / nz + 1, zb = z0 + d * (c + 1) / nz - 1;
+      const za = z0 + d * c / nz + 1, zb = z0 + d * (c + 1) / nz - 1, lean = TILT * ((za + zb) / 2 - zc), xa = x0 + w * a / nx + 1 + lean, xb = x0 + w * (a + 1) / nx - 1 + lean;
       if (!lotOK(xa, xb, za, zb)) continue;
       let h = 18 + rng() * 38;
       if (rng() < 0.12) h = 70 + rng() * 60;
@@ -3514,7 +3516,7 @@ const cityFar = new THREE.Group();
   for (let z0 = -1205; z0 < 1200; z0 += 38) {
     const z1 = z0 + 30, zc = (z0 + z1) / 2; if (Math.abs(zc) < 330) continue;
     const xa = Math.max(corridorEdges(z0).right, corridorEdges(z1).right) + 10, xb = SOTO(zc) - 13; if (xb - xa < 24) continue;
-    blockPave.push([xa - 2, xb + 2, z0 - 2, z1 + 2]);
+    blockPave.push([xa - 2, xb + 3 + KERB, z0 - 2, z1 + 2, 0, TILT]);
     const n = Math.max(1, Math.round((xb - xa) / 27)), w = (xb - xa) / n;
     for (let i = 0; i < n; i++) {
       const x0 = xa + w * i + 1, x1 = xa + w * (i + 1) - (i % 3 === 2 ? 6 : 1); if (rng() < 0.07 || !lotOK(x0, x1, z0, z1)) continue;
@@ -3547,14 +3549,15 @@ const cityFar = new THREE.Group();
   // pavements: every block is a slightly raised, lighter slab, so the
   // streets read from above like on the map
   {
+    for (let i = blockPave.length - 1; i >= 0; i--) { const [a, b, c, d] = blockPave[i], ox = Math.min(b, SITE.x1) - Math.max(a, SITE.x0), oz = Math.min(d, SITE.z1) - Math.max(c, SITE.z0); if (ox <= 0 || oz <= 0) continue; if (ox * oz > 0.4 * (b - a) * (d - c)) blockPave.splice(i, 1); else if (b > SITE.x1 + 3) { blockPave[i][0] = SITE.x1 + 1; blockPave[i][4] = 0; } }     // no paving on the building site
     for (let i = blockPave.length - 1; i >= 0; i--) {
-      const [x0, x1, z0, z1] = blockPave[i], near = (a, b, c, d, m) => { for (let u = 0; u <= 4; u++) for (let v = 0; v <= 4; v++) if (riverDist(lerp(a, b, u / 4), lerp(c, d, v / 4)) < m) return true; return false; };
+      const [x0, x1, z0, z1, tl = 0, tr = 0] = blockPave[i], near = (a, b, c, d, m) => { for (let u = 0; u <= 4; u++) for (let v = 0; v <= 4; v++) if (riverDist(lerp(a, b, u / 4), lerp(c, d, v / 4)) < m) return true; return false; };
       if (z0 > -250 || !near(x0, x1, z0, z1, RIVER_HW + 14)) continue;
       blockPave.splice(i, 1); const nx = Math.ceil((x1 - x0) / 5), nz = Math.ceil((z1 - z0) / 5);
-      for (let b = 0; b < nz; b++) { let from = -1; for (let a = 0; a <= nx; a++) { const X = q => x0 + (x1 - x0) * q / nx, Z = q => z0 + (z1 - z0) * q / nz, ok = a < nx && !near(X(a), X(a + 1), Z(b), Z(b + 1), RIVER_HW + 1); if (ok && from < 0) from = a; if (!ok && from >= 0) { blockPave.push([X(from), X(a), Z(b), Z(b + 1)]); from = -1; } } }
+      for (let b = 0; b < nz; b++) { let from = -1; for (let a = 0; a <= nx; a++) { const X = q => x0 + (x1 - x0) * q / nx, Z = q => z0 + (z1 - z0) * q / nz, ok = a < nx && !near(X(a), X(a + 1), Z(b), Z(b + 1), RIVER_HW + 1); if (ok && from < 0) from = a; if (!ok && from >= 0) { { const k = (Z(b) + Z(b + 1) - z0 - z1) / 2, sh = q => lerp(tl, tr, q / nx); blockPave.push([X(from) + sh(from) * k, X(a) + sh(a) * k, Z(b), Z(b + 1), sh(from), sh(a)]); } from = -1; } } }
     }
     const walk = []; for (const s of [-1, 1]) { const A = riverBank(s, RIVER_HW + 0.4), B = riverBank(s, RIVER_HW + 11), p = [], ix = []; A.forEach((a, i) => { p.push(a[0], 0, a[1], B[i][0], 0, B[i][1]); if (i) { const k = i * 2 - 2; ix.push(...(s > 0 ? [k, k + 2, k + 1, k + 1, k + 2, k + 3] : [k, k + 1, k + 2, k + 1, k + 3, k + 2])); } }); const w = new THREE.BufferGeometry(); w.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); w.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(p.length / 3 * 2), 2)); w.setIndex(ix); w.computeVertexNormals(); walk.push(w.toNonIndexed().translate(0, -0.032, 0)); }
-    const geos = blockPave.map(([x0, x1, z0, z1], i) => new THREE.BoxGeometry(x1 - x0, 0.16, z1 - z0).translate((x0 + x1) / 2, 0.08 + (i % 5) * 0.006, (z0 + z1) / 2));
+    const geos = blockPave.map(([x0, x1, z0, z1, tl = 0, tr = 0], i) => { const g = new THREE.BoxGeometry(x1 - x0, 0.16, z1 - z0), P = g.attributes.position; for (let k = 0; k < P.count; k++) P.setX(k, P.getX(k) + P.getZ(k) * (P.getX(k) < 0 ? tl : tr)); return g.translate((x0 + x1) / 2, 0.08 + (i % 5) * 0.006, (z0 + z1) / 2); });
     const pave = new THREE.Mesh(BufferGeometryUtils.mergeGeometries([...geos.map(g => g.toNonIndexed()), ...walk]), worldMat(paverTex, 2.4, { color: 0xd8d4cc, roughness: 0.92, side: THREE.DoubleSide }));
     pave.receiveShadow = true; pave.userData.noFade = true;
     cityFar.add(pave);
@@ -3685,22 +3688,31 @@ const cityFar = new THREE.Group();
 
   // Yaesu redevelopment site: bare ground, site huts, two tower cranes
   {
-    const lot = new THREE.Mesh(new THREE.BoxGeometry(SITE.x1 - SITE.x0, 0.08, SITE.z1 - SITE.z0),
-      new THREE.MeshStandardMaterial({ color: 0x9a8a72, roughness: 1 }));
-    lot.position.set((SITE.x0 + SITE.x1) / 2, 0.04, (SITE.z0 + SITE.z1) / 2); lot.receiveShadow = true;
-    cityNear.add(lot);
-    const huts = [], crane = [];
-    for (let i = 0; i < 5; i++) huts.push(new THREE.BoxGeometry(10, 3, 4).translate(SITE.x0 + 8 + i * 12, 1.5, SITE.z0 + 8));
-    for (const [cx, cz, h] of [[SITE.x0 + 25, SITE.z0 + 50, 62], [SITE.x0 + 55, SITE.z1 - 45, 70]]) {
-      crane.push(new THREE.BoxGeometry(1.8, h, 1.8).translate(cx, h / 2, cz),
-        new THREE.BoxGeometry(46, 1.4, 1.4).translate(cx - 10, h + 0.7, cz),
-        new THREE.BoxGeometry(3, 3, 3).translate(cx, h + 2, cz));
+    const X0 = SITE.x0, X1 = SITE.x1, Z0 = SITE.z0, Z1 = SITE.z1, BX = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z), M = (list, mat) => { const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(list), mat); m.castShadow = m.receiveShadow = true; m.userData.noFade = true; cityNear.add(m); return m; };
+    M([BX(X1 - X0, 0.08, Z1 - Z0, (X0 + X1) / 2, 0.04, (Z0 + Z1) / 2)], worldMat(asphaltTex, 9, { color: 0xc4ad88, roughness: 1 })).castShadow = false;
+    // white hoarding all round, a gate on the street side
+    const fence = [], post = [];
+    for (const [ax, az, bx, bz] of [[X0, Z0, X1, Z0], [X1, Z0, X1, Z1], [X1, Z1, X0, Z1], [X0, Z1, X0, Z0]]) { const L = Math.hypot(bx - ax, bz - az), n = Math.round(L / 6), ux = (bx - ax) / L, uz = (bz - az) / L, yaw = Math.atan2(ux, uz); for (let i = 0; i < n; i++) { const c = (i + 0.5) * L / n; if (bx === X1 && ax === X1 && i === (n >> 2)) continue; fence.push(new THREE.BoxGeometry(0.06, 3, L / n - 0.03).rotateY(yaw).translate(ax + ux * c, 1.5, az + uz * c)); post.push(BX(0.12, 3.1, 0.12, ax + ux * i * L / n, 1.55, az + uz * i * L / n)); } }
+    for (let i = 0; i < 5; i++) for (const y of [0, 2.7]) fence.push(BX(5.6, 2.5, 2.4, X0 + 8 + i * 6.2, y + 1.3, Z0 + 5));
+    M(fence, new THREE.MeshStandardMaterial({ color: 0xe9eae8, roughness: 0.6 })); 
+    // the tower going up: columns, girders, decks in on the lower floors, nets on the edge
+    const steel = [], deckS = [], fl = 4.2, cx0 = X0 + 16, cx1 = X1 - 12, cz0 = Z0 + 34, cz1 = Math.min(Z1 - 28, Z0 + 34 + 72), nx = 5, nz = 7, FL = 13;
+    const gx = i => cx0 + (cx1 - cx0) * i / nx, gz = j => cz0 + (cz1 - cz0) * j / nz, top = (i, j) => FL - (i < 2 ? 3 : 0) - (j > 4 ? 2 : 0);
+    for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) { const t = top(i, j); steel.push(BX(0.7, t * fl + 1.2, 0.7, gx(i), (t * fl + 1.2) / 2, gz(j))); for (let f = 1; f <= t; f++) { if (i < nx && f <= top(i + 1, j)) steel.push(BX((cx1 - cx0) / nx, 0.6, 0.3, (gx(i) + gx(i + 1)) / 2, f * fl, gz(j))); if (j < nz && f <= top(i, j + 1)) steel.push(BX(0.3, 0.6, (cz1 - cz0) / nz, gx(i), f * fl, (gz(j) + gz(j + 1)) / 2)); } }
+    for (let f = 1; f <= 8; f++) deckS.push(BX(cx1 - cx0, 0.16, cz1 - cz0, (cx0 + cx1) / 2, f * fl + 0.4, (cz0 + cz1) / 2));
+    M([...steel, ...post], new THREE.MeshStandardMaterial({ color: 0x6d5148, roughness: 0.75, metalness: 0.25 })); M(deckS, new THREE.MeshStandardMaterial({ color: 0xa7a8a4, roughness: 0.9 }));
+    // two luffing-jib cranes: lattice masts and jibs, cab, winch house and counterweight
+    const red = [], white = [], dark = [];
+    const lattice = (list, a, b, w, step) => { const A = new THREE.Vector3(...a), D = new THREE.Vector3(...b).sub(A), L = D.length(), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), D.normalize()), m = new THREE.Matrix4().compose(A, q, new THREE.Vector3(1, 1, 1)), rod = (p, r, t) => { const P0 = new THREE.Vector3(...p), d = new THREE.Vector3(...r).sub(P0), l = d.length(); list.push(new THREE.BoxGeometry(t, l, t).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate(...P0.addScaledVector(d, l / 2).toArray()).applyMatrix4(m)); }, h = w / 2;
+      for (const [x, z] of [[-h, -h], [h, -h], [h, h], [-h, h]]) rod([x, 0, z], [x, L, z], 0.16); const n = Math.round(L / step); for (let i = 0; i < n; i++) { const y0 = L * i / n, y1 = L * (i + 1) / n, s = i % 2 ? -h : h; rod([s, y0, -h], [-s, y1, -h], 0.09); rod([s, y0, h], [-s, y1, h], 0.09); rod([-h, y0, s], [-h, y1, -s], 0.09); rod([h, y0, s], [h, y1, -s], 0.09); } };
+    for (const [cx, cz, h, yaw, up] of [[X0 + 10, cz0 + 22, 68, 0.6, 1.05], [cx1 - 4, cz1 + 6, 76, -2.2, 0.8]]) {
+      lattice(white, [cx, 0, cz], [cx, h, cz], 2, 2.6); const ux = Math.sin(yaw), uz = Math.cos(yaw), J = 40, tip = [cx + ux * J * Math.cos(up), h + 2 + J * Math.sin(up), cz + uz * J * Math.cos(up)], mid = [cx + (tip[0] - cx) * 0.5, h + 2 + (tip[1] - h - 2) * 0.5, cz + (tip[2] - cz) * 0.5];
+      lattice(red, [cx, h + 2, cz], mid, 1.3, 2); lattice(white, mid, tip, 1.3, 2);
+      const R = (w, a, d, f, y, list) => list.push(new THREE.BoxGeometry(w, a, d).rotateY(yaw).translate(cx + ux * f, h + y, cz + uz * f)); R(3.2, 1, 9, -2.4, 1, red); R(2.8, 2.2, 3.4, -3.4, 2.6, white); R(3, 2.4, 1.6, -6.2, 1.6, dark); R(1.5, 2, 1.8, 1.8, 2.2, white);
+      lattice(red, [cx - ux * 2, h + 1.5, cz - uz * 2], [cx - ux * 4, h + 12, cz - uz * 4], 0.9, 2);
+      const rope = (a, b) => { const P0 = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(P0), l = d.length(); dark.push(new THREE.BoxGeometry(0.06, l, 0.06).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate(...P0.addScaledVector(d, l / 2).toArray())); }; rope([cx - ux * 4, h + 12, cz - uz * 4], tip); rope(tip, [tip[0], h - 14, tip[2]]); dark.push(BX(0.7, 1.2, 0.7, tip[0], h - 14.5, tip[2]));
     }
-    const hm = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(huts), new THREE.MeshStandardMaterial({ color: 0xdcdcd8, roughness: 0.8 }));
-    const cm = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(crane), new THREE.MeshStandardMaterial({ color: 0xe0b020, roughness: 0.6, metalness: 0.3 }));
-    cm.castShadow = true;
-    lot.userData.noFade = hm.userData.noFade = cm.userData.noFade = true;
-    cityNear.add(hm, cm);
+    M(white, new THREE.MeshStandardMaterial({ color: 0xe8e6df, roughness: 0.6, metalness: 0.2 })); M(red, new THREE.MeshStandardMaterial({ color: 0xc2391f, roughness: 0.6, metalness: 0.2 })); M(dark, new THREE.MeshStandardMaterial({ color: 0x4a4d50, roughness: 0.8 }));
   }
   /* ---- street traffic ----
      The same street grid the blocks were cut from becomes a road graph:
@@ -3803,7 +3815,7 @@ const cityFar = new THREE.Group();
     const cars = [];
     const mk = (kind, o) => { const K = KINDS[kind];
       return Object.assign({ kind, K, col: K.cols[(Math.random() * K.cols.length) | 0], vmax: (kind === 'bus' ? 9 : 11) + Math.random() * 4, v: 0,
-        ox: 0, oz: 0, yaw: 0, init: false }, o); };
+        ox: 0, oz: 0, yaw: 0, init: false, ln: kind === 'bus' ? 0.99 : Math.random() }, o); };
     // street cars, spread over the live edges
     for (let i = 0; i < 560 && live.length; i++) {
       const e = live[(Math.random() * live.length) | 0];
@@ -3895,12 +3907,13 @@ const cityFar = new THREE.Group();
     for (const v of cars) v.rgb = c.setHex(v.col).toArray();
     const _fw = new THREE.Vector3();
     const green = (n, axis, t) => (Math.floor((t + n.ph) / 20) % 2 === 0) === (axis === 'ns');
+    const laneAt = (E, v) => { const n = lanesOf(E); return E.w > 30 ? E.w / 4 : ((v.ln * n | 0) + 0.5) * halfRoad(E) / n; };       // from the middle of the street
     let clock = 0, frame = 0, sigUpdate = null;
     function update(dt) {
       clock += dt;
       // followers: per edge+direction, sorted
       const lanes = new Map();
-      for (const v of cars) if (v.mode === 'grid') { const k = v.e.id * 2 + (v.fwd ? 1 : 0); (lanes.get(k) || lanes.set(k, []).get(k)).push(v); }
+      for (const v of cars) if (v.mode === 'grid') { const k = (v.e.id * 2 + (v.fwd ? 1 : 0)) * 4 + (v.ln * lanesOf(v.e) | 0); (lanes.get(k) || lanes.set(k, []).get(k)).push(v); }
       for (const L of lanes.values()) { L.sort((a, b) => a.s - b.s); L.forEach((v, i) => { v.lead = L[i + 1] || null; }); }
       for (const P of POOLS) {
         P.timer -= dt;
@@ -3941,7 +3954,7 @@ const cityFar = new THREE.Group();
         if (v.mode === 'grid') {
           const E = v.e, sg = v.fwd ? 1 : -1, s = v.fwd ? v.s : E.len - v.s;
           x = E.a.x + E.dx * s; z = E.a.z + E.dz * s; dx = E.dx * sg; dz = E.dz * sg;
-          lane = Math.max(2.2, E.w / 4);
+          lane = laneAt(E, v);
         } else if (v.mode === 'plz') {
           const path = v.path;
           // follow whoever is ahead in the plaza (same heading, a lane width aside at most)
@@ -3965,7 +3978,7 @@ const cityFar = new THREE.Group();
             x = g.ax + g.dx * u; z = g.az + g.dz * u; dx = g.dx; dz = g.dz; lane = 1.6;
           } else {
             const E = v.e, sg = v.fwd ? 1 : -1, s = v.fwd ? v.s : E.len - v.s;
-            x = E.a.x + E.dx * s; z = E.a.z + E.dz * s; dx = E.dx * sg; dz = E.dz * sg; lane = Math.max(2.2, E.w / 4);
+            x = E.a.x + E.dx * s; z = E.a.z + E.dz * s; dx = E.dx * sg; dz = E.dz * sg; lane = laneAt(E, v);
           }
         } else if (v.mode === 'park') {
           x = v.px0; z = v.pz0; dx = Math.sin(v.pyaw); dz = Math.cos(v.pyaw); lane = 0;
@@ -4030,7 +4043,7 @@ const cityFar = new THREE.Group();
         }
         // street lamps every ~32m on both kerbs of the wider streets
         if (e.w >= 12) for (let d = 14; d < e.len - 8; d += 32) for (const sd of [-1, 1]) {
-          const off = e.w / 2 + 0.6;
+          const off = halfRoad(e) + 0.45;
           lampP.push([e.a.x + e.dx * d + e.dz * off * sd, e.a.z + e.dz * d - e.dx * off * sd, yaw]);
         }
       }
@@ -4039,15 +4052,15 @@ const cityFar = new THREE.Group();
       for (const e of live) {
         const yaw = Math.atan2(e.dx, e.dz), cut = n => n.e.length > 2 ? Math.max(...n.e.map(q => q.w)) / 2 + 5.2 : 1, a = cut(e.a), b = e.len - cut(e.b), y = e.paved ? 0.22 : 0.03; if (b - a < 4) continue;
         const line = (off, w, d0, d1) => dash.push(new THREE.PlaneGeometry(w, d1 - d0).rotateX(-Math.PI / 2).rotateY(yaw).translate(e.a.x + e.dx * (d0 + d1) / 2 + e.dz * off, y, e.a.z + e.dz * (d0 + d1) / 2 - e.dx * off));
-        for (const sd of [-1, 1]) { line(sd * (e.w / 2 - 0.55), 0.13, a, b); if (e.w >= 14) for (let d = a + 3; d < b - 5; d += 10) line(sd * e.w / 4, 0.13, d, d + 5); }
+        for (const sd of [-1, 1]) { line(sd * (halfRoad(e) - 0.35), 0.13, a, b); for (let q = 1; q < lanesOf(e); q++) for (let d = a + 3; d < b - 5; d += 10) line(sd * halfRoad(e) * q / lanesOf(e), 0.13, d, d + 5); }
         // stop lines across the approaching half (traffic keeps left)
-        if (e.a.e.length > 2) line(-e.w / 4 + 0.1, 0.4, a, a + 0.001); if (e.b.e.length > 2) line(e.w / 4 - 0.1, 0.4, b, b + 0.001);
+        { const h = halfRoad(e); if (e.a.e.length > 2) line(-h / 2 + 0.05, h - 0.5, a, a + 0.42); if (e.b.e.length > 2) line(h / 2 - 0.05, h - 0.5, b - 0.42, b); }
       }
       for (const n of nodes) {
         if (n.e.length < 3) continue;
         for (const e of n.e) {
           const out = e.a === n ? 1 : -1, ex = e.dx * out, ez = e.dz * out, yaw = Math.atan2(ex, ez);
-          const W = e.w * 0.85, d0 = Math.max(...n.e.map(q => q.w)) / 2 + 2.2;
+          const W = halfRoad(e) * 2 - 0.5, d0 = Math.max(...n.e.map(q => q.w)) / 2 + 1.6;
           for (let k = -W / 2 + 0.4; k < W / 2; k += 0.9)
             zebra.push(new THREE.PlaneGeometry(0.45, 3).rotateX(-Math.PI / 2).rotateY(yaw).translate(n.x + ex * d0 + ez * k, 0.035, n.z + ez * d0 - ex * k));
         }
@@ -4065,12 +4078,12 @@ const cityFar = new THREE.Group();
         const sig = [];
         for (const n of nodes) {
           if (n.e.length < 3 || !n.e.every(e => live.includes(e))) continue;
-          const hx = Math.max(...n.e.map(q => q.w)) / 2 + 1.5;
+          const hx = Math.max(...n.e.map(q => q.w)) / 2 - 0.6;
           for (const e of n.e) {
             const out = e.a === n ? 1 : -1, tx = -e.dx * out, tz = -e.dz * out;     // travel direction towards the node
             const lx = tz, lz = -tx;                                                 // the driver's left
-            const px = n.x + tx * hx + lx * (e.w / 2 + 1.0), pz = n.z + tz * hx + lz * (e.w / 2 + 1.0);
-            const reach = e.w / 4 + 1.0;
+            const ho = halfRoad(e), px = n.x + tx * hx + lx * (ho + 0.5), pz = n.z + tz * hx + lz * (ho + 0.5);
+            const reach = ho / 2 + 0.5;
             sig.push({ n, axis: e.axis, px, pz, hx: px - lx * reach, hz: pz - lz * reach, lx, lz, tx, tz });
           }
         }
@@ -4117,7 +4130,7 @@ const cityFar = new THREE.Group();
         for (const e of live) {
           if (e.w < 12 || e.ts || e.paved) continue;
           for (let d = 12; d < e.len - 12; d += 18) for (const sd of [-1, 1]) {
-            const off = (e.w / 2 + 1.8) * sd, x = e.a.x + e.dx * d + e.dz * off, z = e.a.z + e.dz * d - e.dx * off;
+            const off = (halfRoad(e) + 0.75) * sd, x = e.a.x + e.dx * d + e.dz * off, z = e.a.z + e.dz * d - e.dx * off;
             const ce = corridorEdges(z);
             if (x > ce.left - 2 && x < ce.right + 2) continue;
             if (avoid.some(([a, b, c, f]) => x > a - 1 && x < b + 1 && z > c - 1 && z < f + 1)) continue;
@@ -4134,8 +4147,8 @@ const cityFar = new THREE.Group();
           if (e.w < 12 || e.ts || e.paved) continue; const yaw = Math.atan2(e.dx, e.dz);
           const ok = (d, off) => { const x = e.a.x + e.dx * d + e.dz * off, z = e.a.z + e.dz * d - e.dx * off, ce = corridorEdges(z); return x > ce.left - 2 && x < ce.right + 2 || avoid.some(([a, b, c, f]) => x > a - 1 && x < b + 1 && z > c - 1 && z < f + 1) || (z < -250 && riverDist(x, z) < RIVER_HW + 5) ? null : [x, z]; };
           for (const sd of [-1, 1]) {
-            for (let d = 14; d + 6 < e.len - 11; d += 6) { const m = ok(d + 3, (e.w / 2 - 1.74) * sd); if (!m || (d / 6 | 0) % 7 === 3) continue; const g = new THREE.PlaneGeometry(6, 0.86); g.attributes.uv.array.forEach((v, i, A) => { if (i % 2 === 0) A[i] = v * 3; }); pipe.push(g.rotateY(yaw + Math.PI / 2).translate(m[0], 0.59, m[1])); }
-            if (Math.abs(e.a.z + e.b.z) < 1300) for (let d = 21; d + 5 < e.len - 12; d += 18) { const m = ok(d, (e.w / 2 + 1.8) * sd); if (!m) continue; q3(bed, m[0], 0.1, m[1], 1.3, 0.28, 8.2, yaw); q3(leafy, m[0], 0.38, m[1], 1.05, 0.42, 7.9, yaw); }
+            for (let d = 14; d + 6 < e.len - 11; d += 6) { const m = ok(d + 3, (halfRoad(e) + 0.2) * sd); if (!m || (d / 6 | 0) % 7 === 3) continue; const g = new THREE.PlaneGeometry(6, 0.86); g.attributes.uv.array.forEach((v, i, A) => { if (i % 2 === 0) A[i] = v * 3; }); pipe.push(g.rotateY(yaw + Math.PI / 2).translate(m[0], 0.59, m[1])); }
+            if (Math.abs(e.a.z + e.b.z) < 1300) for (let d = 21; d + 5 < e.len - 12; d += 18) { const m = ok(d, (halfRoad(e) + 0.75) * sd); if (!m) continue; q3(bed, m[0], 0.1, m[1], 0.92, 0.28, 8.2, yaw); q3(leafy, m[0], 0.38, m[1], 0.74, 0.42, 7.9, yaw); }
           }
         }
         if (pipe.length) {
@@ -4196,7 +4209,7 @@ const cityFar = new THREE.Group();
       for (let i = 0; i < 360 && live.length; i++) {
         const e = live[(Math.random() * live.length) | 0];
         peds.push({ mode: 'walk', e, fwd: Math.random() < 0.5, s: Math.random() * e.len, side: Math.random() < 0.5 ? 1 : -1,
-          v: 1.1 + Math.random() * 0.5, look: makeLook(), ph: Math.random() * 6, lat: 0.6 + Math.random() * 1.6 });
+          v: 1.1 + Math.random() * 0.5, look: makeLook(), ph: Math.random() * 6, lat: Math.random() });
       }
       // plaza: entrances (north / centre / south) ↔ plaza corners, bus stops, street crossings
       const P0 = PLAZA, ents = [[-77, -86], [-77, -6], [-77, 6], [-77, 86], [-77, -40], [-77, 40]];
@@ -4213,8 +4226,9 @@ const cityFar = new THREE.Group();
       }
       const figs = makePeople(260, cityNear);
       // where a sidewalk walker is: edge, along-distance, side → world x/z and unit vectors
+      const latOf = (E, l) => E.ts || E.paved ? 0.6 + l * 1.4 : E.a.x < 0 ? 0.1 + l * 2.2 : 0.1 + l * 0.55;
       const pedPos = (E, fwd, s, side, lat) => {
-        const sg = fwd ? 1 : -1, ss = fwd ? s : E.len - s, off = (E.w / 2 + lat) * side;
+        const sg = fwd ? 1 : -1, ss = fwd ? s : E.len - s, off = (E.w / 2 + latOf(E, lat)) * side;
         return { x: E.a.x + E.dx * ss + E.dz * sg * off, z: E.a.z + E.dz * ss - E.dx * sg * off };
       };
       function pedJunction(p, n, hx) {
@@ -4237,11 +4251,11 @@ const cityFar = new THREE.Group();
         } else {
           // the new street's sidewalk on the corner facing back the way we came
           side = (dnz * -dox - dnx * -doz) > 0 ? 1 : -1;
-          const s0 = Math.min(ne.len * 0.4, E.w / 2 + 1.2);
+          const s0 = Math.min(ne.len * 0.4, E.w / 2 + 0.4);
           const t = pedPos(ne, nf, s0, side, p.lat);
           if (!towards) {
             // across the street we were walking along, on the near crosswalk
-            const c = { x: here.x - ux * 2 * (E.w / 2 + p.lat), z: here.z - uz * 2 * (E.w / 2 + p.lat) };
+            const c = { x: here.x - ux * 2 * (E.w / 2 + latOf(E, p.lat)), z: here.z - uz * 2 * (E.w / 2 + latOf(E, p.lat)) };
             q.push({ x: c.x, z: c.z, axis: E.axis === 'ns' ? 'ew' : 'ns', n });
           }
           q.push({ x: t.x, z: t.z, axis: null, n });
@@ -4272,7 +4286,7 @@ const cityFar = new THREE.Group();
             const E = p.e, n = p.fwd ? E.b : E.a;
             if (n.e.length > 2) {
               // a junction ahead: stop at the kerb, then cross / turn the corner on foot
-              let hx = 0; for (const q of n.e) if (q.axis !== E.axis) hx = Math.max(hx, q.w); hx = hx / 2 + 1.2;
+              let hx = 0; for (const q of n.e) if (q.axis !== E.axis) hx = Math.max(hx, q.w); hx = hx / 2 + 1.6;
               if (p.s >= E.len - hx) pedJunction(p, n, hx);
             } else if (p.s >= E.len) {
               const opts = n.e.filter(q => q !== E), ne = opts.length ? opts[(Math.random() * opts.length) | 0] : E;
@@ -4280,7 +4294,7 @@ const cityFar = new THREE.Group();
               p.fwd = ne.a === n; p.e = ne;
             }
             if (!p.q) {
-              const E2 = p.e, s = p.fwd ? p.s : E2.len - p.s, sg = p.fwd ? 1 : -1, off = (E2.w / 2 + p.lat) * p.side;
+              const E2 = p.e, s = p.fwd ? p.s : E2.len - p.s, sg = p.fwd ? 1 : -1, off = (E2.w / 2 + latOf(E2, p.lat)) * p.side;
               x = E2.a.x + E2.dx * s + E2.dz * sg * off; z = E2.a.z + E2.dz * s - E2.dx * sg * off;
             } else { x = p.x; z = p.z; }
           } else {
