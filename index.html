@@ -2934,7 +2934,7 @@ const station = new THREE.Group();
   const copperMat = new THREE.MeshStandardMaterial({ color: 0x5a3b30, roughness: 0.55, metalness: 0.25 });      // still brown: the copper dates from the 2012 restoration
   upBy(copperMat, 1.6);
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x2a2d32, roughness: 0.6, metalness: 0.3 });
-  const winGlass = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.12, emissive: 0xffc680, emissiveIntensity: 0 });
+  const winGlass = new THREE.MeshStandardMaterial({ color: 0x566068, roughness: 0.10, metalness: 0.75, emissive: 0xffc680, emissiveIntensity: 0 });
   glowMats.push(winGlass);
   // the concourse behind the entrance doors: ceiling lights, a row of ticket gates, people, a pale floor
   const hallMat = (() => { const t = canvasTex(256, 284, (g, w, h) => { const F = (c, x, y, a, b) => { g.fillStyle = c; g.fillRect(x, y, a, b); }, v = g.createLinearGradient(0, 0, 0, h); v.addColorStop(0, '#8d7a5c'); v.addColorStop(.34, '#a8946e'); v.addColorStop(.62, '#7d6c52'); v.addColorStop(.64, '#8f8775'); v.addColorStop(1, '#5c564b'); F(v, 0, 0, w, h);
@@ -4379,6 +4379,7 @@ const cityFar = new THREE.Group();
       const poleG = new THREE.CylinderGeometry(0.09, 0.12, 8, 6).translate(0, 4, 0);
       const headG = new THREE.BoxGeometry(0.35, 0.18, 1.3).translate(0, 8, -0.5);
       const pm = new THREE.InstancedMesh(poleG, new THREE.MeshStandardMaterial({ color: 0x5a6066, roughness: 0.5, metalness: 0.6 }), lampP.length);
+      for (const [x, z] of lampP) POSTS.push([x, z, 0.12, 0, 8]);
       const hm = new THREE.InstancedMesh(headG, lampHeadMat, lampP.length);
       const mm = new THREE.Matrix4();
       lampP.forEach(([x, z, yaw], i) => { mm.makeRotationY(yaw + Math.PI / 2).setPosition(x, 0.15, z); pm.setMatrixAt(i, mm); hm.setMatrixAt(i, mm); });
@@ -5761,7 +5762,7 @@ function pantoBake(profKey) {
     // a fairing, not a plank: it grows out of the shoulder, leans in and runs out fore and aft
     const col = lin(parseInt(scr.slice(1), 16)), [half, flat, top] = { e5: [3.1, 1.7, 0.44], e6: [2.8, 1.5, 0.44], e2: [2.5, 1.9, 0.40] }[profKey] || [3.3, 1.2, 0.36], n = 14;
     const at = i => { const z = -half + 2 * half * i / n, h = 1 - smst(flat, half, Math.abs(z)); return [[sx * (P.halfW - 0.36), P.topY - 0.36, z], [sx * (P.halfW - 0.46 - 0.12 * h), P.topY - 0.33 + (top + 0.33) * h, z], [sx * (P.halfW - 0.51 - 0.12 * h), P.topY - 0.33 + (top + 0.33) * h, z], [sx * (P.halfW - 0.56), P.topY - 0.36, z]]; };
-    for (let i = 0; i < n; i++) { const a = at(i), b = at(i + 1); for (let k = 0; k < 3; k++) { const nn = k === 0 ? [sx * 0.97, 0.24, 0] : k === 1 ? [0, 1, 0] : [-sx, 0, 0], q = [a[k], b[k], b[k + 1], a[k + 1]]; K.quad(...(sx > 0 ? q.reverse() : q), nn, null, k === 2 ? col.map(v => v * 0.6) : col); } }
+    for (let i = 0; i < n; i++) { const a = at(i), b = at(i + 1); for (let k = 0; k < 3; k++) { const nn = k === 0 ? [sx * 0.97, 0.24, 0] : k === 1 ? [0, 1, 0] : [-sx, 0, 0], q = [a[k], b[k], b[k + 1], a[k + 1]]; K.quad(...(sx > 0 ? q.reverse() : q), nn, [0.03, 0.94, 0.0305, 0.9405], k === 2 ? col.map(v => v * 0.6) : col); } }
   }
   return (pantoCache[profKey] = K.geo());
 }
@@ -8277,8 +8278,9 @@ const cine = (() => {
         { p: [-137, 0.9, -16], q: [-133, 0.9, -16], a: [-90, 5.6, 6], b: [-84, 6.4, -2], f: [28, 28] }, { p: [-204.4, 1.6, 150], q: [-204.4, 1.6, 143], a: [-214, 9, 0], b: [-213, 6, 0], f: [40, 36] },
         { p: [-84, 34, 134], q: [-81, 34.5, 130], a: [-66, 16, 20], b: [-62, 14, -30], f: [34, 30] }, { p: [-30, 78, 210], q: [-14, 80, 205], a: [0, 12, 0], b: [6, 12, -20], f: [34, 32] }, { p: [-150, 62, 60], q: [-150, 60, 40], a: [-60, 12, -10], b: [-58, 12, -30], f: [30, 28] },
         { p: [-178, 74, 96], q: [-160, 70, 112], a: [-60, 14, 0], b: [-52, 12, -14], f: [38, 36] }, { p: [40, 96, -210], q: [28, 92, -196], a: [6, 10, -20], b: [2, 10, 10], f: [40, 38] }, { p: [-128, 58, -150], q: [-134, 56, -128], a: [-68, 18, -62], b: [-68, 16, -20], f: [40, 38] },
-        { p: [163, 2.2, 120], q: [161, 2.2, 112], a: [112, 26, 30], b: [112, 24, 20], f: [44, 40] },
-      ], c = L[(Math.random() * L.length) | 0], dur = R(6, 9);
+        { p: [163.2, 2.2, 114.5], q: [163.6, 2.2, 107], a: [112, 26, 30], b: [112, 24, 20], f: [44, 40] },
+      ].filter(c => ![0, 0.5, 1].some(u => veiled({ x: lerp(c.p[0], c.q[0], u), y: lerp(c.p[1], c.q[1], u), z: lerp(c.p[2], c.q[2], u) }, { x: lerp(c.a[0], c.b[0], u), y: lerp(c.a[1], c.b[1], u), z: lerp(c.a[2], c.b[2], u) }, lerp(c.f[0], c.f[1], u), 0.7)));
+      if (!L.length) return null; const c = L[(Math.random() * L.length) | 0], dur = R(6, 9); cine.cityLeft = L.length;
       return { dur, stiff: 2.2, hand: 0.15, any: true, away: true, pos: (k, s, P) => { const u = k / dur; P.set(lerp(c.p[0], c.q[0], u), lerp(c.p[1], c.q[1], u), lerp(c.p[2], c.q[2], u)); }, aim: (k, s, T) => { const u = k / dur, e = u * u * (3 - 2 * u); T.set(lerp(c.a[0], c.b[0], e), lerp(c.a[1], c.b[1], e), lerp(c.a[2], c.b[2], e)); }, fov: k => lerp(c.f[0], c.f[1], k / dur) };
     },
   };
