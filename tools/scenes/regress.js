@@ -19,7 +19,7 @@ for (let k = 0; k < 360; k++) {
   }
   const vis = S.trains.filter(t => t.group.visible);
   for (let i = 0; i < vis.length; i++) for (let j = i + 1; j < vis.length; j++) if (vis[i].line === vis[j].line && vis[i].dir === vis[j].dir) { const a = vis[i], b = vis[j], f = a.sHead > b.sHead ? a : b, r = f === a ? b : a; if (f.sHead - f.len < r.sHead) log.overlap++; }
-  if (k % 10 === 0) { const c = S.traffic.cars; for (let i = 0; i < c.length; i++) for (let j = i + 1; j < c.length; j++) if (c[i].x !== undefined && Math.hypot(c[i].x - c[j].x, c[i].z - c[j].z) < 1.2) log.carClash++; }
+  if (k % 10 === 0) { const c = S.traffic.cars; for (let i = 0; i < c.length; i++) for (let j = i + 1; j < c.length; j++) if (c[i].init && c[j].init && Math.abs(c[i].py - c[j].py) < 3 && Math.hypot(c[i].px - c[j].px, c[i].pz - c[j].pz) < 1.2) log.carClash++; }
 }
 log.states = S.trains.map(t => t.typeKey[0] + t.typeKey[1] + ':' + t.line + ':' + t.state).join(' ');
 return { log };

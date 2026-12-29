@@ -2926,7 +2926,12 @@ const station = new THREE.Group();
     box(x1 - x0 + 0.5, 0.35, z1 - z0 + 0.5, stoneMat, (x0 + x1) / 2, y + 0.17, (z0 + z1) / 2);
     box(x1 - x0 + 1.1, 0.4, z1 - z0 + 1.1, copperMat, (x0 + x1) / 2, y + 0.55, (z0 + z1) / 2);
     box(x1 - x0 + 0.7, 0.42, z1 - z0 + 0.7, copperMat, (x0 + x1) / 2, y + 0.95, (z0 + z1) / 2);
+    balustrade(x0 - 0.1, z0 + 0.2, z1 - 0.2, y + 1.1);
   }
+  // the copper balustrade that runs along the eaves above the gutter: posts, a coping, rows of small arched openings (a picture on a slim box)
+  const balMat = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.2, map: canvasTex(256, 64, (g, w, h) => { g.fillStyle = '#5f3d31'; g.fillRect(0, 0, w, h); g.fillStyle = '#7a5344'; g.fillRect(0, 0, w, 6); g.fillStyle = '#442a21'; g.fillRect(0, 6, w, 3); g.fillRect(0, h - 9, w, 3); g.fillStyle = '#6f4a3c'; g.fillRect(0, 0, 26, h); g.fillStyle = '#3c241c'; g.fillRect(26, 9, 2, h - 18); g.fillRect(w - 2, 9, 2, h - 18); for (let i = 0; i < 11; i++) { const x = 36 + i * 20; g.fillStyle = '#17100d'; g.beginPath(); g.roundRect(x, 15, 11, h - 28, 5); g.fill(); g.fillStyle = 'rgba(150,108,88,.6)'; g.fillRect(x + 11, 16, 1.6, h - 30); } }) });
+  balMat.map.wrapS = THREE.RepeatWrapping; upBy(balMat, 1.2);
+  function balustrade(x, z0, z1, y) { const l = z1 - z0; if (l < 6) return; const g = new THREE.BoxGeometry(0.28, 1.05, l), u = g.attributes.uv, n = Math.max(1, Math.round(l / 3.4)); for (let i = 0; i < 8; i++) u.setX(i, u.getX(i) * n); for (let i = 8; i < u.count; i++) u.setXY(i, 0.02, 0.96); add(g, balMat, x, y + 0.52, (z0 + z1) / 2); }
   // white stone quoins up the corners of a projecting block
   function quoins(x0, x1, z0, z1, h) {
     for (const x of [x0, x1]) for (const z of [z0, z1]) box(0.75, h - 0.9, 0.75, stoneMat, x, 0.9 + (h - 0.9) / 2, z);
@@ -3017,7 +3022,12 @@ const station = new THREE.Group();
       }
       zb(-2.5, 2.5, 6.0, 7.5, xf - 0.05, xb, stoneMat); zb(-2.5, 2.5, 7.5, 7.75, xf - 0.25, xb, stoneMat);
       const tri = new THREE.Shape([[-2.5, 7.75], [2.5, 7.75], [0, 9.0]].map(q => new THREE.Vector2(...q))); add(new THREE.ExtrudeGeometry(tri, { depth: 3.2, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(xb, 0, 0), stoneMat, 0, 0, 0);
-      zb(-2.4, 2.4, 0.9, 6.0, xb - 0.15, xb, ironMat); zb(-1.2, 1.2, 0.9, 4.3, xb - 0.2, xb - 0.1, winGlass); for (let k = -4; k <= 4; k++) box(0.06, 3.4, 0.06, ironMat, xb - 0.28, 2.6, k * 0.29, false);
+      // inside it: panelled doors with lit glass, a fanlight, side lights, a pair of lanterns
+      const lobby = new THREE.MeshStandardMaterial({ roughness: 0.45, emissive: 0xffd9a0, emissiveIntensity: 0.55, map: canvasTex(256, 280, (g, w, h) => { g.fillStyle = '#4a3226'; g.fillRect(0, 0, w, h); const pn = (x, y, a, b) => { const q = g.createLinearGradient(0, y, 0, y + b); q.addColorStop(0, '#d9b98a'); q.addColorStop(0.35, '#a98a63'); q.addColorStop(1, '#4b3d2f'); g.fillStyle = q; g.fillRect(x, y, a, b); g.fillStyle = 'rgba(255,240,205,.8)'; g.fillRect(x + a * 0.3, y + 6, a * 0.25, 5); };
+        for (const [x, a] of [[14, 46], [196, 46]]) for (let j = 0; j < 4; j++) pn(x, 78 + j * 46, a, 41); for (const x of [72, 130]) { pn(x + 6, 84, 42, 118); g.fillStyle = '#5b3e2f'; g.fillRect(x + 6, 212, 42, 54); g.fillStyle = '#c9a45a'; g.fillRect(x === 72 ? x + 48 : x, 168, 4, 22); } for (let i = 0; i < 6; i++) pn(14 + i * 38.5, 16, 34, 48); g.fillStyle = '#2f2019'; g.fillRect(126, 78, 4, 200); g.fillRect(0, 68, w, 6); }) }); lobby.emissiveMap = lobby.map;
+      { const g = new THREE.PlaneGeometry(4.8, 5.1).rotateY(-Math.PI / 2); add(g, lobby, xb - 0.16, 3.45, 0, false); }
+      const lantern = new THREE.MeshStandardMaterial({ color: 0xfff0d0, emissive: 0xffdca0, emissiveIntensity: 1.6 }); for (const s of [-1, 1]) { box(0.3, 0.5, 0.3, lantern, xf + 1.7, 5.0, s * 0.9, false); box(0.05, 0.75, 0.05, ironMat, xf + 1.7, 5.6, s * 0.9, false); }
+      for (const s of [-1, 1]) { zb(s * 1.95 - 0.35, s * 1.95 + 0.35, 1.75, 1.9, xf + 0.3, xf + 0.6, stoneMat); }
       zb(-2.6, 2.6, 0, 0.9, xf - 0.2, xb, stoneMat); for (let k = 0; k < 4; k++) zb(-3.4, 3.4, 0, 0.72 - k * 0.18, xf - 0.55 - k * 0.38, xf, stoneMat);
     }
     // planted bed with clipped hedges, two flagpoles
@@ -3026,6 +3036,7 @@ const station = new THREE.Group();
       zb(s * 11 - 6.2, s * 11 + 6.2, 0, 0.5, X - 6.4, X - 1.6, stoneMat); zb(s * 11 - 5.9, s * 11 + 5.9, 0.5, 1.05, X - 6.1, X - 1.9, hedge);
       add(new THREE.CylinderGeometry(0.06, 0.1, 13.5, 8), stoneMat, X - 7.4, 6.75, s * 7.4); const f = new THREE.PlaneGeometry(2.7, 1.8, 8, 1), fp = f.attributes.position; for (let i = 0; i < fp.count; i++) { const u = fp.getX(i) + 1.35; fp.setZ(i, Math.sin(u * 2.6) * 0.16 * u); fp.setY(i, fp.getY(i) - u * u * 0.10); } f.computeVertexNormals(); add(f.rotateY(Math.PI / 2 + 0.35 * s).translate(-0.3, 0, -1.3), flag, X - 7.4, 12.3, s * 7.4);
     }
+    { let q = 5; const rr = () => (q = q * 16807 % 2147483647) / 2147483647; plantTrees(TREE.pine, [-15.4, -12.2, -8.6, 8.6, 12.2, 15.4].map((z, i) => [X - 66 + (i % 2) * 0.9 - 0.4, 0.5, z, 0.40 + (i % 3) * 0.06]), scene, 0.27, rr); }
   }
 
   // ---- towers half way out: banded brick, a stone top storey and a bell-shaped slate roof with a copper cap; a big archway below ----
@@ -3929,8 +3940,8 @@ const cityFar = new THREE.Group();
     // street cars and walkers, thicker towards the station
     const nearer = () => { for (let k = 0; k < 6; k++) { const e = live[(Math.random() * live.length) | 0], d = Math.hypot((e.a.x + e.b.x) / 2, (e.a.z + e.b.z) / 2); if (Math.random() < (d < 380 ? 1 : d < 650 ? 0.45 : 0.16)) return e; } return live[(Math.random() * live.length) | 0]; };
     for (let i = 0; i < 560 && live.length; i++) {
-      const e = nearer(); 
-      cars.push(mk(pickKind(), { mode: 'grid', e, fwd: Math.random() < 0.5, s: Math.random() * e.len }));
+      for (let k = 0; k < 8; k++) { const e = nearer(), v = mk(pickKind(), { mode: 'grid', e, fwd: Math.random() < 0.5, s: 0 }); v.s = v.K.L / 2 + Math.random() * (e.len - v.K.L);
+        if (cars.some(o => o.e === e && o.fwd === v.fwd && Math.abs(o.s - v.s) < (o.K.L + v.K.L) / 2 + 3 && (o.ln * lanesOf(e) | 0) === (v.ln * lanesOf(e) | 0))) continue; cars.push(v); break; }
     }
     // traffic plazas: each visit is one polyline — street node → stub → (almost)
     // a lap of the loop → stub → street; one stop on the way (bus stop / taxi
@@ -3955,7 +3966,7 @@ const cityFar = new THREE.Group();
       const bay = bays[(Math.random() * bays.length) | 0];
       let sStop = 0, bd = 1e9;
       for (const g of path.segs) { const d = Math.hypot(g.ax - bay[0], g.az - bay[1]); if (d < bd && g.s0 > 15) { bd = d; sStop = g.s0; } }
-      Object.assign(v, { mode: 'plz', Z, path, s: 0, sStop, dwell: v.kind === 'bus' ? 14 + Math.random() * 12 : v.kind === 'taxi' ? 8 + Math.random() * 14 : 4 + Math.random() * 4, stopped: false, vmax: 7 });
+      Object.assign(v, { mode: 'plz', Z, path, s: 0, off: from ? Math.hypot(from.x - P.mouth[0], from.z - P.mouth[1]) : 0, sStop, dwell: v.kind === 'bus' ? 14 + Math.random() * 12 : v.kind === 'taxi' ? 8 + Math.random() * 14 : 4 + Math.random() * 4, stopped: false, vmax: 7 });
       Z.n++;
     }
     function leavePlaza(v) {
@@ -3966,7 +3977,7 @@ const cityFar = new THREE.Group();
     }
     for (const Z of PZ) for (let i = 0; i < 6; i++) {
       const v = mk(i < 2 ? 'bus' : i < 5 ? 'taxi' : 'car', {}); v.home = Z;
-      visit(v, Z); v.s = Math.random() * v.path.L * 0.9; if (v.s > v.sStop) v.stopped = true;
+      visit(v, Z); v.s = (i + 0.3 + Math.random() * 0.4) * v.path.L * 0.14; if (v.s > v.sStop) v.stopped = true;
       cars.push(v);
     }
     // parked cars: the open-air car park and the south island's bays
@@ -3995,8 +4006,8 @@ const cityFar = new THREE.Group();
       for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az); segs.push({ ax, az, dx: (bx - ax) / l, dz: (bz - az) / l, s0: L, l }); L += l; }
       return { segs, L, y, w }; };
     ROUTES.push(poly(RIVER, 21.65, 18), poly(KKL, 21.65, 20));
-    for (const r of ROUTES) for (let i = 0; i < Math.round(r.L / 26); i++)
-      cars.push(mk(Math.random() < 0.15 ? 'van' : Math.random() < 0.3 ? 'taxi' : 'car', { mode: 'road', r, fwd: i % 2 === 0, s: Math.random() * r.L, vmax: 18 + Math.random() * 5 }));
+    for (const r of ROUTES) for (const fwd of [true, false]) for (const ln of [0, 1]) { const n = Math.floor(r.L / 48), gap = r.L / n; for (let i = 0; i < n; i++) if (Math.random() < 0.82)
+      cars.push(mk(Math.random() < 0.15 ? 'van' : Math.random() < 0.3 ? 'taxi' : 'car', { mode: 'road', r, fwd, s: (i + 0.5 + (Math.random() - 0.5) * 0.7) * gap, vmax: ln ? 17 : 21, off: ln ? r.w * 0.36 : r.w * 0.17 })); }
 
     // instanced parts: lower body, glass cabin, roof, head- and tail-lights
     // (one per kind; only vehicles near enough and ahead of the camera are drawn)
@@ -4018,13 +4029,15 @@ const cityFar = new THREE.Group();
     for (const v of cars) v.rgb = c.setHex(v.col).toArray();
     const _fw = new THREE.Vector3();
     const green = (n, axis, t) => (Math.floor((t + n.ph) / 20) % 2 === 0) === (axis === 'ns');
+    const laneKey = (E, fwd, v) => (E.id * 2 + (fwd ? 1 : 0)) * 4 + (v.ln * lanesOf(E) | 0), none = [], claims = new Map(), phase = (n, t) => ((t + n.ph) % 20 + 20) % 20;
+    for (const n of nodes) n.cut = Math.max(...n.e.map(q => q.w), 0) / 2 + 5.4;
     const laneAt = (E, v) => { const n = lanesOf(E); return E.w > 30 ? E.w / 4 : ((v.ln * n | 0) + 0.5) * halfRoad(E) / n; };       // from the middle of the street
     let clock = 0, frame = 0, sigUpdate = null;
     function update(dt) {
       clock += dt;
       // followers: per edge+direction, sorted
-      const lanes = new Map();
-      for (const v of cars) if (v.mode === 'grid') { const k = (v.e.id * 2 + (v.fwd ? 1 : 0)) * 4 + (v.ln * lanesOf(v.e) | 0); (lanes.get(k) || lanes.set(k, []).get(k)).push(v); }
+      const lanes = new Map();                                                 // (key → its cars, last one first)
+      for (const v of cars) if (v.mode === 'grid') { const k = laneKey(v.e, v.fwd, v); (lanes.get(k) || lanes.set(k, []).get(k)).push(v); }
       for (const L of lanes.values()) { L.sort((a, b) => a.s - b.s); L.forEach((v, i) => { v.lead = L[i + 1] || null; }); }
       for (const P of POOLS) {
         P.timer -= dt;
@@ -4033,24 +4046,31 @@ const cityFar = new THREE.Group();
       for (const v of cars) {
         let x, z, y = 0.3, dx, dz, lane = 2.4;
         if (v.mode === 'grid') {
-          const e = v.e, end = v.fwd ? e.b : e.a;
-          // stop line: red for this axis, or the car ahead
-          let limit = e.len - (end.e.length > 2 ? 9 : 0.5);
-          if (end.e.length > 2 && green(end, e.axis, clock)) limit = e.len + 50;
-          if (v.s > e.len - 8 && limit < e.len) limit = e.len + 50;          // already in the junction
-          if (v.lead) limit = Math.min(limit, v.lead.s - v.lead.K.L / 2 - v.K.L / 2 - 2.5);
+          const e = v.e, end = v.fwd ? e.b : e.a, cross = end.e.length > 2, half = v.K.L / 2, hold = e.len - (cross ? end.cut + half : 0.5 + half);
+          // where to go next: mostly straight on, sometimes left, seldom right (across the oncoming lane)
+          if (!v.nx && v.s > e.len - 45) {
+            const opts = end.e.filter(q => q !== e); v.nx = e;
+            if (opts.length) { const sg = v.fwd ? 1 : -1, dx = e.dx * sg, dz = e.dz * sg; let sum = 0; const W = opts.map(q => { const k = q.a === end ? 1 : -1, nx = q.dx * k, nz = q.dz * k, w = nx * dx + nz * dz > 0.7 ? 1 : dz * nx - dx * nz > 0 ? 0.35 : 0.1; sum += w; return w; }); let u = Math.random() * sum; v.nx = opts[opts.length - 1]; for (let i = 0; i < opts.length; i++) if ((u -= W[i]) <= 0) { v.nx = opts[i]; break; } }
+          }
+          const nk = v.nx && v.nx !== e ? laneKey(v.nx, v.nx.a === end, v) : -1, tail = nk >= 0 ? (lanes.get(nk) || none)[0] : null, room = !tail || tail.s > tail.K.L / 2 + v.K.L + 4;
+          if (v.s > hold + 0.5) v.go = true;                                   // over the line already: clear the junction
+          let limit = e.len + 50;
+          if (!v.go && cross) {
+            // over the line only on green, and only when there is space beyond it that nobody else is making for
+            const Z0 = PZ.find(q => q.mouth === end), c = claims.get(nk), free = !c || c === v || !(c.go || c.e === v.nx) || (c.e === v.nx && c.s > c.K.L / 2 + v.K.L + 4) || c.mode !== 'grid';
+            if (v.nx && green(end, e.axis, clock) && phase(end, clock) > 1.6 && phase(end, clock) < 17 && room && free && !(Z0 && cars.some(o => o.mode === 'plz' && o.Z === Z0 && Math.hypot(o.px - end.x, o.pz - end.z) < 9))) { if (v.s > hold - 1.2 && !(v.lead && v.lead.s < e.len)) { v.go = true; claims.set(nk, v); } else limit = hold + 0.6; } else limit = hold;
+          }
+          if (tail && (v.go || !cross)) limit = Math.min(limit, e.len + tail.s - tail.K.L / 2 - half - 2.5);
+          if (v.lead) limit = Math.min(limit, v.lead.s - v.lead.K.L / 2 - half - 2.5);
           let want = Math.max(0, Math.min(v.vmax, (limit - v.s) * 0.9));
           if (v.uhold > 0) { v.uhold -= dt; want = 0; v.v = 0; }
-          v.v += Math.max(-6 * dt, Math.min(2.2 * dt, want - v.v));
+          v.v += Math.max(-9 * dt, Math.min(2.2 * dt, want - v.v)); if (v.v > want + 3) v.v = want + 3;
           v.s += v.v * dt;
-          if (v.s >= e.len) {                                                  // pick the next street
-            const n = end, opts = n.e.filter(q => q !== e), Z = PZ.find(q => q.mouth === n);
-            if (Z && Z.n < 8 && (!opts.length || Math.random() < 0.35)) { visit(v, Z); v.s = 0; }   // turn into the traffic plaza
-            else if (!opts.length) { v.s = 0; v.fwd = !v.fwd; v.v = 0; v.uhold = 3 + Math.random() * 5; }  // dead end (drop-off): stop, turn round
-            else {
-              const ne = opts[(Math.random() * opts.length) | 0];
-              v.s -= e.len; v.fwd = ne.a === n; v.e = ne;
-            }
+          if (v.s >= e.len) {                                                  // on to the next street
+            const n = end, Z = PZ.find(q => q.mouth === n);
+            if (Z && Z.n < 7 && (v.nx === e || Math.random() < 0.35) && !cars.some(o => o.mode === 'plz' && o.Z === Z && o.s - o.off < o.K.L / 2 + v.K.L + 3)) { visit(v, Z); v.s = 0; v.nx = null; v.go = false; }   // turn into the traffic plaza
+            else if (v.nx === e || !v.nx) { const bk = lanes.get(laneKey(e, !v.fwd, v)), t0 = bk && bk[0]; if (!t0 || t0.s > t0.K.L / 2 + half + 3) { v.s = 0; v.fwd = !v.fwd; v.v = 0; v.uhold = 3 + Math.random() * 5; v.go = false; v.nx = null; (bk || lanes.set(laneKey(e, v.fwd, v), []).get(laneKey(e, v.fwd, v))).unshift(v); } else { v.s = e.len; v.v = 0; } }  // dead end (drop-off): stop, turn round
+            else { v.s -= e.len; v.fwd = v.nx.a === n; v.e = v.nx; v.go = false; v.nx = null; const L = lanes.get(nk); if (L) { v.lead = L[0] || null; L.unshift(v); } else lanes.set(nk, [v]); }
           }
           // plaza regulars come back (out of sight) once they have been away a while
           if (v.mode === 'grid' && v.home && (v.homeT -= dt) < 0) {
@@ -4073,13 +4093,9 @@ const cityFar = new THREE.Group();
           if (v.stopped || v.s > v.sStop + 0.5) limit = path.L + 50;
           if (v.hold > 0) { v.hold -= dt; limit = v.s; if (v.hold <= 0) v.stopped = true; }
           else if (!v.stopped && v.s >= v.sStop - 0.4) { v.hold = v.dwell; limit = v.s; }
-          const hx = Math.sin(v.yaw), hz = Math.cos(v.yaw);
-          for (const o of cars) {
-            if (o === v || o.mode !== 'plz' || o.Z !== v.Z || !o.init || !v.init) continue;
-            const rx = o.px - v.px, rz = o.pz - v.pz, ahead = rx * hx + rz * hz;
-            if (ahead <= 0 || ahead > 16 || Math.abs(rx * hz - rz * hx) > 1.8) continue;
-            limit = Math.min(limit, v.s + ahead - (o.K.L + v.K.L) / 2 - 1.6);
-          }
+          const u0 = v.s - v.off;                                                // one file round the loop: measure along it
+          for (const o of cars) { if (o === v || o.mode !== 'plz' || o.Z !== v.Z) continue; const du = o.s - o.off - u0; if (du > 0 || (du === 0 && o.K.L > v.K.L)) limit = Math.min(limit, v.s + du - (o.K.L + v.K.L) / 2 - 1.6); }
+          { const e0 = v.Z.mouth && v.Z.mouth.e[0]; if (e0 && v.s > path.L - 14) { const T = (lanes.get(laneKey(e0, e0.a === v.Z.mouth, v)) || none)[0]; if (T && T.s < (T.K.L + v.K.L) / 2 + 2 || cars.some(o => o.mode === 'grid' && o.go && Math.hypot(o.px - v.Z.mouth.x, o.pz - v.Z.mouth.z) < 11)) limit = Math.min(limit, path.L - 7); } }
           const want = Math.max(0, Math.min(v.vmax, (limit - v.s) * 0.9));
           v.v += Math.max(-5 * dt, Math.min(2 * dt, want - v.v)); v.s += v.v * dt;
           if (v.s >= path.L) { leavePlaza(v); }
@@ -4111,7 +4127,7 @@ const cityFar = new THREE.Group();
           const s = v.fwd ? v.s : r.L - v.s; let g = r.segs[0];
           for (const q of r.segs) if (s >= q.s0) g = q;
           const u = s - g.s0, sg = v.fwd ? 1 : -1;
-          x = g.ax + g.dx * u; z = g.az + g.dz * u; dx = g.dx * sg; dz = g.dz * sg; y = r.y; lane = r.w / 4;
+          x = g.ax + g.dx * u; z = g.az + g.dz * u; dx = g.dx * sg; dz = g.dz * sg; y = r.y; lane = v.off;
         }
         // keep left: offset the lane to the left of travel; smooth the
         // offset and heading through turns

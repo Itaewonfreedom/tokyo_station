@@ -1,0 +1,9 @@
+// do street vehicles drive through one another? Oriented boxes, sampled twice a second; which modes meet, where
+const log = { pairs: {}, at: [] }; const C = S.traffic.cars; let n = 0, tot = 0; const T0 = globalThis.SECS || 90;
+const hit = (a, b) => { const dx = b.px - a.px, dz = b.pz - a.pz; if (dx * dx + dz * dz > 150) return false; const la = a.K.L / 2 * .94, wa = a.K.W / 2 * .9, lb = b.K.L / 2 * .94, wb = b.K.W / 2 * .9, ax = [[Math.sin(a.yaw), Math.cos(a.yaw)], [Math.cos(a.yaw), -Math.sin(a.yaw)], [Math.sin(b.yaw), Math.cos(b.yaw)], [Math.cos(b.yaw), -Math.sin(b.yaw)]];
+  for (const [x, z] of ax) { const d = Math.abs(dx * x + dz * z), ra = la * Math.abs(ax[0][0] * x + ax[0][1] * z) + wa * Math.abs(ax[1][0] * x + ax[1][1] * z), rb = lb * Math.abs(ax[2][0] * x + ax[2][1] * z) + wb * Math.abs(ax[3][0] * x + ax[3][1] * z); if (d > ra + rb) return false; } return true; };
+for (let i = 0; i < 40; i++) S.traffic.update(1 / 20);
+for (let s = 0; s < T0 * 2; s++) { for (let k = 0; k < 10; k++) S.traffic.update(1 / 20); n++;
+  const g = new Map(); for (const v of C) { if (!v.init) continue; const k = (v.px / 12 | 0) + ',' + (v.pz / 12 | 0) + ',' + (v.py > 10); (g.get(k) || g.set(k, []).get(k)).push(v); }
+  for (const v of C) { if (!v.init) continue; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const o of g.get(((v.px / 12 | 0) + a) + ',' + ((v.pz / 12 | 0) + b) + ',' + (v.py > 10)) || []) if (o !== v && C.indexOf(o) > C.indexOf(v) && hit(v, o)) { tot++; const k = [v.mode, o.mode].sort().join('+') + (v.mode === 'grid' && o.mode === 'grid' ? (v.e === o.e ? v.fwd === o.fwd ? ' same lane way' : ' opposite' : ' junction') : ''); log.pairs[k] = (log.pairs[k] || 0) + 1; if (log.at.length < 12 && Math.random() < .2) log.at.push([k, v.kind, o.kind, Math.round(v.px), Math.round(v.pz)].join(' ')); } } }
+log.perSample = +(tot / n).toFixed(2); log.cars = C.length; return { log };
