@@ -5742,7 +5742,7 @@ const SIDE_SHINK = `
     float k = (M.x - .6) / 1.15, id = floor(k), fx = fract(k) * 1.15, h = sHash(id), yy = uA[0].y - y, bd = min(abs(M.x - L * .5 - uA[3].z), abs(M.x - L * .5 + uA[3].z)); vec3 s = uC[2]; bool bog = bd < 2.0;
     s *= 1. - .55 * cLn(fx - .002, .005); s *= 1. - .10 * smoothstep(.04, 0., yy);
     if (!bog) { if (h > .45) { float lv = cIn(sBox(vec2(fx - .56, yy - .22), vec2(.31, .105), .02)); s *= 1. - lv * (.35 + .5 * smoothstep(.35, .5, abs(fract(yy / .035) - .5)) * (1. - smoothstep(.01, .03, fwidth(yy)))); } else { s *= 1. - .6 * max(cIn(sBox(vec2(fx - .16, yy - .09), vec2(.022, .014), .006)), cIn(sBox(vec2(fx - 1.0, yy - .09), vec2(.022, .014), .006))); } }
-    if (uA[3].w > .2) { float hy = uA[3].w > .5 ? .34 : .32, hole = cIn(max(hy - yy, bd - 1.45 - (yy - hy) * .6)); s = mix(s, vec3(.010, .011, .013), hole); if (uA[3].w > .5) { float cv = cIn(max(max(.36 - yy, yy - .50), bd - 1.55 + (.50 - yy) * 2.2)); s = mix(s, uC[2] * 1.15, cv * hole); } }
+    if (uA[3].w > .2) { float hy = uA[3].w > .5 ? .34 : .32, hole = cIn(max(hy - yy, bd - 1.45 - (yy - hy) * .6)); float bz = bd < 9. ? min(abs(M.x - L * .5 - uA[3].z), abs(M.x - L * .5 + uA[3].z)) : 9.; vec3 ub = vec3(.010, .011, .013); ub = mix(ub, vec3(.085, .088, .092), cIn(abs(yy - .47) - .055) * cIn(bz - 1.55)); ub = mix(ub, vec3(.14, .135, .125), cIn(length(vec2(bz - 1.25, yy - .52)) - .15)); ub = mix(ub, vec3(.05), cIn(length(vec2(bz - 1.25, yy - .52)) - .06)); ub = mix(ub, vec3(.11, .11, .105), cIn(sBox(vec2(bz, yy - .44), vec2(.30, .12), .05))); s = mix(s, ub, hole); if (uA[3].w > .5) { float cv = cIn(max(max(.36 - yy, yy - .50), bd - 1.55 + (.50 - yy) * 2.2)); s = mix(s, uC[2] * 1.15, cv * hole); } }
     sc = mix(sc, s, sk); sR = mix(sR, .6, sk); }
   sc *= 1. - .85 * cLn(y - uA[0].y, .009);
   // the row of windows
@@ -8991,8 +8991,10 @@ function animate(now = performance.now()) {
   step(dt);
   if (!appReady) return;               // the start screen covers the canvas; shaders are still compiling in the background
   updateSunShadow();
-  // the medium preset refreshes the shadow map every other frame
-  if (currentQuality === 'med') { renderer.shadowMap.autoUpdate = false; if ((shadowTick ^= 1)) renderer.shadowMap.needsUpdate = true; } else renderer.shadowMap.autoUpdate = true;
+  // the shadow map is drawn anew every other frame: always on the medium preset, on the high one while no train is moving fast nearby
+  // (a shadow half a metre behind its train would show; one of somebody strolling does not)
+  const brisk = currentQuality !== 'med' && trains.some(t => t.group.visible && t.speed > 4 && t.cars.some(c => Math.abs(c.matrixWorld.elements[14] - camera.position.z) + Math.abs(c.matrixWorld.elements[12] - camera.position.x) < 140));
+  if (!brisk) { renderer.shadowMap.autoUpdate = false; if ((shadowTick ^= 1)) renderer.shadowMap.needsUpdate = true; } else renderer.shadowMap.autoUpdate = true;
   if (bloomWanted()) {
     ensureComposer(); bloomIdle = 0;
     bloomPass.strength = 0.85 * Math.min(1, (nightBlend - 0.04) / 0.5);
