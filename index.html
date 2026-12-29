@@ -2530,17 +2530,18 @@ scene.add(detailGroup);
    vertex shader swings legs and arms from each person's phase and bends a
    forearm to look at a phone; the fragment shader draws what is too small
    to model: eyes, brows, mouth or a face mask, shirt and tie, zips, hems. */
-const personGeos = [false, true].map(lo => {
+const personGeos = [0, 1, 2].map(lo => {                    // near, across the platform, a few pixels tall
   const pos = [], part = [], limb = [], idx = [];
   // stacked elliptical rings [y, rx, rz, cx, cz]; limb = [pivot height, swing, which]
   const tube = (rings, seg, p, L = [0, 0], close = true, sq = 1) => {       // sq < 1: squarer than an ellipse
-    if (lo) { if (p === 4 || p === 5 || p === 6 || p === 10 || p === 11) return; seg = Math.max(4, seg - 5); close = false; if (rings.length > 3) rings = [rings[0], rings[(rings.length / 2) | 0], rings[rings.length - 1]]; }
+    if (lo === 2) { if (p > 3 && p !== 9 || p === 0 && rings[0][0] < 1.47 || rings[0][0] === 1.553) return; seg = 4; close = false; rings = p === 1 && !L[1] || p === 3 || p === 0 ? [rings[0], rings[(rings.length / 2) | 0], rings[rings.length - 1]] : [rings[0], rings[rings.length - 1]]; }
+    else if (lo) { if (p === 4 || p === 5 || p === 6 || p === 10 || p === 11) return; seg = Math.max(4, seg - 5); close = false; if (rings.length > 3) rings = [rings[0], rings[(rings.length / 2) | 0], rings[rings.length - 1]]; }
     const b0 = pos.length / 3;
     for (const [y, rx, rz, cx = 0, cz = 0] of rings) for (let i = 0; i < seg; i++) { const a = i / seg * Math.PI * 2; const k = v => Math.sign(v) * Math.abs(v) ** sq; pos.push(cx + k(Math.cos(a)) * rx, y, cz + k(Math.sin(a)) * rz); part.push(p); limb.push(...L); }
     for (let r = 0; r < rings.length - 1; r++) for (let i = 0; i < seg; i++) { const a = b0 + r * seg + i, b = b0 + r * seg + (i + 1) % seg, c = a + seg, d = b + seg; if (rings[0][0] < rings[rings.length - 1][0]) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c); }
     if (close) for (const r of [0, rings.length - 1]) { const [y, , , cx = 0, cz = 0] = rings[r], n = pos.length / 3; pos.push(cx, y, cz); part.push(p); limb.push(...L); for (let i = 0; i < seg; i++) { const a = b0 + r * seg + i, b = b0 + r * seg + (i + 1) % seg, up = (r === 0) !== (rings[0][0] < rings[rings.length - 1][0]); if (up) idx.push(n, b, a); else idx.push(n, a, b); } }
   };
-  const box = (x0, x1, y0, y1, z0, z1, p, L = [0, 0]) => { const b = pos.length / 3; for (const [x, y, z] of [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]) { pos.push(x, y, z); part.push(p); limb.push(...L); } for (const [a, c, d, e] of [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6], [0, 4, 7, 3], [7, 6, 2, 3], [0, 1, 5, 4]]) idx.push(b + a, b + c, b + d, b + a, b + d, b + e); };
+  const box = (x0, x1, y0, y1, z0, z1, p, L = [0, 0]) => { if (lo === 2 && y1 !== 0.60) return; const b = pos.length / 3; for (const [x, y, z] of [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]) { pos.push(x, y, z); part.push(p); limb.push(...L); } for (const [a, c, d, e] of [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6], [0, 4, 7, 3], [7, 6, 2, 3], [0, 1, 5, 4]]) idx.push(b + a, b + c, b + d, b + a, b + d, b + e); };
   for (const s of [-1, 1]) {
     const L = [0.88, s];
     tube([[0.90, 0.060, 0.076, s * 0.068], [0.74, 0.077, 0.088, s * 0.080], [0.56, 0.064, 0.075, s * 0.084, 0.006], [0.47, 0.057, 0.067, s * 0.086, 0.008], [0.34, 0.054, 0.065, s * 0.088, -0.008], [0.16, 0.049, 0.060, s * 0.091, -0.004], [0.062, 0.052, 0.071, s * 0.092, 0.006]], 9, 2, L, false);
@@ -2560,7 +2561,7 @@ const personGeos = [false, true].map(lo => {
   tube([[0.98, 0.110, 0.040, 0, -0.170], [1.02, 0.135, 0.072, 0, -0.182], [1.22, 0.140, 0.080, 0, -0.182], [1.36, 0.115, 0.055, 0, -0.160], [1.40, 0.060, 0.025, 0, -0.140]], 9, 7);       // rucksack
   box(-0.44, -0.10, 0.05, 0.60, -0.46, -0.24, 8); box(-0.42, -0.405, 0.60, 0.92, -0.345, -0.33, 8); box(-0.135, -0.12, 0.60, 0.92, -0.345, -0.33, 8); box(-0.42, -0.12, 0.905, 0.925, -0.348, -0.327, 8);         // trolley case
   tube([[0.98, 0.156, 0.115], [0.80, 0.186, 0.140, 0, 0.002], [0.50, 0.212, 0.172, 0, 0.004]], 12, 9, [0, 0], false);                                                         // skirt, or the skirts of a coat
-  { const b = pos.length / 3, Y = [0.80, 0.70], Z = [0.052, 0.140], n = [0.0056, 0.0064]; for (const [x, k, t] of [[0.166, 0, 0], [0.236, 0, 0], [0.236, 1, 0], [0.166, 1, 0], [0.166, 0, 1], [0.236, 0, 1], [0.236, 1, 1], [0.166, 1, 1]]) { pos.push(x, Y[k] + t * n[1], Z[k] + t * n[0]); part.push(10); limb.push(1.385, -0.8); } for (const f of [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6], [0, 4, 7, 3], [7, 6, 2, 3], [0, 1, 5, 4]]) idx.push(...[0, 1, 2, 0, 2, 3].map(i => b + f[i]), ...[2, 1, 0, 3, 2, 0].map(i => b + f[i])); }                                                                                             // phone
+  if (lo < 2) { const b = pos.length / 3, Y = [0.80, 0.70], Z = [0.052, 0.140], n = [0.0056, 0.0064]; for (const [x, k, t] of [[0.166, 0, 0], [0.236, 0, 0], [0.236, 1, 0], [0.166, 1, 0], [0.166, 0, 1], [0.236, 0, 1], [0.236, 1, 1], [0.166, 1, 1]]) { pos.push(x, Y[k] + t * n[1], Z[k] + t * n[0]); part.push(10); limb.push(1.385, -0.8); } for (const f of [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6], [0, 4, 7, 3], [7, 6, 2, 3], [0, 1, 5, 4]]) idx.push(...[0, 1, 2, 0, 2, 3].map(i => b + f[i]), ...[2, 1, 0, 3, 2, 0].map(i => b + f[i])); }                                                                                             // phone
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1)); g.setAttribute('aLimb', new THREE.Float32BufferAttribute(limb, 2));
   g.setIndex(idx); g.computeVertexNormals(); return g;
@@ -2671,34 +2672,36 @@ const WEAR_BOT = [0x17191d, 0x20242c, 0x2b3140, 0x2e4058, 0x465a74, 0x3a3a3c, 0x
 // trolley: the share pulling a wheeled case
 const makeLook = (trolley = 0.05, r = Math.random) => { const f = r() < 0.48, b = r(), coat = r() < 0.16, kid = r() < 0.03;
   return { top: WEAR_TOP[(r() * WEAR_TOP.length) | 0], bot: WEAR_BOT[(r() * WEAR_BOT.length) | 0], skin: r(), hair: r() * (r() < 0.12 ? 1 : 0.6), bag: b < trolley ? 3 : b < 0.36 ? 1 : b < 0.56 ? 2 : 0, long: f ? (coat ? 4 : r() < 0.4 ? 2 : r() < 0.75 ? 1 : 0) : coat ? 3 : 0, size: kid ? 0.72 : (f ? 0.90 : 0.96) + r() * 0.10 }; };
+let crowdReach = 72900;                   // squared distance beyond which nobody is drawn (shorter on the low preset)
 function makePeople(N, parent) {
-  // two meshes: the full figure near by, a coarse one (≈90 triangles) further off
+  // three meshes: the full figure near by, a coarse one across the platform, a few dozen triangles for everybody further off
   const mk = (G, n) => {
     const g = G.clone(), A = (nm, k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * k), k); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(nm, a); return a; };
     const at = { top: A('iTop', 3), bot: A('iBot', 3), look: A('iLook', 4), walk: A('iWalk', 2) }, im = new THREE.InstancedMesh(g, personMat, n);
     im.frustumCulled = false; im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; parent.add(im); return { im, at, M: im.instanceMatrix.array, n: 0, max: n };
   };
-  const near = mk(personGeos[0], Math.min(N, 100)), far = mk(personGeos[1], N), blob = new THREE.InstancedMesh(personBlobGeo, personBlobMat, N), B = blob.instanceMatrix.array, c = new THREE.Color();
+  const near = mk(personGeos[0], Math.min(N, 100)), mid = mk(personGeos[1], Math.min(N, 260)), far = mk(personGeos[2], N), blob = new THREE.InstancedMesh(personBlobGeo, personBlobMat, N), B = blob.instanceMatrix.array, c = new THREE.Color();
   blob.frustumCulled = false; blob.renderOrder = 1; blob.userData.noFade = blob.userData.noOcclude = true; parent.add(blob);
-  let nb = 0; const fw = new THREE.Vector3(), cp = new THREE.Vector3();
+  let nb = 0, reach = 72900; const fw = new THREE.Vector3(), cp = new THREE.Vector3();
   const flush = (a, n) => { a.clearUpdateRanges && a.clearUpdateRanges(); a.addUpdateRange && a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; };
   return {
-    near: near.im, far: far.im,
-    begin() { near.n = far.n = nb = 0; camera.getWorldDirection(fw); cp.copy(camera.position); },
+    near: near.im, mid: mid.im, far: far.im,
+    begin() { near.n = mid.n = far.n = nb = 0; reach = crowdReach; camera.getWorldDirection(fw); cp.copy(camera.position); },
     // ground position, heading, stride phase, 0 standing … 1 walking
     put(x, y, z, yaw, ph, amp, L) {
       const dx = x - cp.x, dy = y - cp.y, dz = z - cp.z, d2 = dx * dx + dy * dy + dz * dz;
       if (dx * dx + dz * dz < 4.4 && dy > -2.6 && dy < 1 && !rig.manual && !rig.free) return;                                                  // nobody walks through the lens
-      if (d2 > 72900 || (d2 > 400 && dx * fw.x + dy * fw.y + dz * fw.z < 0)) return;                 // behind us, or too far to make out
-      const T = d2 < (L.nr ? 1600 : 1150) && near.n < near.max ? near : far; L.nr = T === near; if (T.n >= T.max) return;
+      if (d2 > reach || (d2 > 400 && dx * fw.x + dy * fw.y + dz * fw.z < 0)) return;                 // behind us, or too far to make out
+      const T = d2 < (L.nr === 2 ? 1600 : 1150) && near.n < near.max ? near : d2 < (L.nr ? 5200 : 4200) && mid.n < mid.max ? mid : far; L.nr = T === near ? 2 : T === mid ? 1 : 0; if (T.n >= T.max) return;
       const n = T.n++, M = T.M, A = T.at, s = L.size, co = Math.cos(yaw) * s, si = Math.sin(yaw) * s, o = n * 16;
       M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 12] = x; M[o + 13] = y; M[o + 14] = z; M[o + 15] = 1;
       if (!L.t) { L.t = c.setHex(L.top).toArray(); L.b = c.setHex(L.bot).toArray(); }
-      A.top.setXYZ(n, ...L.t); A.bot.setXYZ(n, ...L.b); A.look.setXYZW(n, L.skin, L.hair, L.bag, L.long); A.walk.setXY(n, ph, amp);
+      const n3 = n * 3, n4 = n * 4, ta = A.top.array, ba = A.bot.array, la = A.look.array, wa = A.walk.array, t = L.t, b = L.b;
+      ta[n3] = t[0]; ta[n3 + 1] = t[1]; ta[n3 + 2] = t[2]; ba[n3] = b[0]; ba[n3 + 1] = b[1]; ba[n3 + 2] = b[2]; la[n4] = L.skin; la[n4 + 1] = L.hair; la[n4 + 2] = L.bag; la[n4 + 3] = L.long; wa[n * 2] = ph; wa[n * 2 + 1] = amp;
       if (d2 < 10000) { const b = nb++ * 16; B[b] = B[b + 5] = B[b + 10] = B[b + 15] = 1; B[b + 12] = x; B[b + 13] = y + 0.012; B[b + 14] = z; }
     },
     end() {
-      for (const T of [near, far]) { T.im.count = T.n; T.im.visible = T.n > 0; if (T.n) for (const a of [T.im.instanceMatrix, ...Object.values(T.at)]) flush(a, T.n); }
+      for (const T of [near, mid, far]) { T.im.count = T.n; T.im.visible = T.n > 0; if (T.n) for (const a of [T.im.instanceMatrix, ...Object.values(T.at)]) flush(a, T.n); }
       blob.count = nb; blob.visible = nb > 0; if (nb) flush(blob.instanceMatrix, nb);
     },
   };
@@ -6215,7 +6218,7 @@ function doorWorld(t, i, out, off = 0.6) {
    dwelling train counts as "boarded" when its boarders are all in. Nobody
    pops in or out: they surface from / sink into a stairwell. */
 const crowd = (() => {
-  const N = 480;
+  const N = 1300;
   const figs = makePeople(N, scene);
   const people = [];   // { pl, t, pts:[[x,y,z]], i, speed, delay, board, wait, ph, col, sink }
   // platform frame at z: centre x, usable half-width
@@ -6229,17 +6232,17 @@ const crowd = (() => {
   function toStairs(pl, x, z) {
     const st = STAIRS[PLATFORMS.indexOf(pl)]; if (!st || !st.length) return null;
     let s0 = st[0]; for (const q of st) if (Math.abs(q.entZ - z) < Math.abs(s0.entZ - z)) s0 = q;
-    const y = surf(pl), cx = platX(pl, s0.entZ), pts = [], sd = x - platX(pl, z) >= 0 ? 1 : -1, lz = s0.entZ - s0.dz * 3.2, far = Math.abs(z - lz), go = (z - s0.entZ) * s0.dz > -0.5 ? s0.botZ + s0.dz * 3 : lz;
+    const y = surf(pl), cx = platX(pl, s0.entZ), pts = [], q0 = (Math.random() - 0.5) * 1.3, w0 = Math.random() * 0.5 - 0.35, sd = x - platX(pl, z) >= 0 ? 1 : -1, lz = s0.entZ - s0.dz * 3.2, far = Math.abs(z - lz), go = (z - s0.entZ) * s0.dz > -0.5 ? s0.botZ + s0.dz * 3 : lz;
     // along the platform people keep to the lane between the columns and the edge
-    if (far > 7) for (let k = 0, n = Math.max(1, Math.ceil(Math.abs(z - go) / 20)); k <= n; k++) { const q = z + (go - z) * k / n; pts.push([platX(pl, q) + sd * Math.min(1.72, half(pl, q)), y, q]); }
+    if (far > 7) for (let k = 0, n = Math.max(1, Math.ceil(Math.abs(z - go) / 20)); k <= n; k++) { const q = z + (go - z) * k / n; pts.push([platX(pl, q) + sd * Math.min(1.72 + w0, half(pl, q)), y, q]); }
     if ((z - s0.entZ) * s0.dz > -0.5) {          // on the far side of the opening: walk round it
       const side = x - platX(pl, z) >= 0 ? 1 : -1, lane = Math.min(STAIR_HW + 0.62, half(pl, s0.z));
       pts.push([platX(pl, s0.botZ + s0.dz * 1.2) + side * lane, y, s0.botZ + s0.dz * 1.2]);
       pts.push([platX(pl, s0.z) + side * lane, y, s0.z]);
       pts.push([cx + side * lane, y, s0.entZ - s0.dz * 1.4]);
     }
-    pts.push([cx, y, s0.entZ - s0.dz * 1.0], [cx, y, s0.entZ]);
-    pts.push([platX(pl, s0.botZ), y - s0.depth, s0.botZ - s0.dz * 0.3]);
+    pts.push([cx + q0, y, s0.entZ - s0.dz * 1.0], [cx + q0, y, s0.entZ]);                  // several abreast on the stairs
+    pts.push([platX(pl, s0.botZ) + q0, y - s0.depth, s0.botZ - s0.dz * 0.3]);
     return pts;
   }
   // path up the nearest stairs to a deck point
@@ -6275,23 +6278,24 @@ const crowd = (() => {
     if (room < 1.4) return null;
     const d = Math.min(0.9, room - 0.6), w = t.carDoor[t.doorLocal[i][0]].w / 2 + 0.35;
     return { pl, door: [a.x, a.z], inx, inz,
-      queue: [[-1, 0], [1, 0], [-1, 0.75], [1, 0.75]].map(([sd, back]) => onPlat(pl, a.x + inx * (d + back) + ax * sd * w, a.z + inz * (d + back) + az * sd * w)),
+      queue: [[-1, 0], [1, 0], [-1, 0.75], [1, 0.75], [-1.5, 1.4], [1.5, 1.4]].map(([sd, back]) => onPlat(pl, a.x + inx * (d + back) + ax * sd * w, a.z + inz * (d + back) + az * sd * w)),
       out: room };
   }
   // as a train approaches: boarders come up and queue
-  function prepare(t) {
+  function prepare(t, late = false) {
     if (t._crowdPrepared) return; t._crowdPrepared = true;
     t.boarding = t.boardTotal = 0;
     const y = surf(platformOf(t.line));
     for (let i = 0; i < t.doorLocal.length; i++) {
-      if (Math.random() < 0.35) continue;
+      if (Math.random() < 0.18) continue;
       const sp = doorSpots(t, i); if (!sp) continue;
-      const n = 1 + (Math.random() < 0.45 ? 1 : 0) + (Math.random() < 0.15 ? 1 : 0);
+      const busy = Math.random(), n = busy < 0.25 ? 1 : busy < 0.55 ? 2 : busy < 0.78 ? 3 : busy < 0.92 ? 4 : 5;
       for (let k = 0; k < n; k++) {
         const [qx, qz] = sp.queue[k];
         const up = fromStairs(sp.pl, qx, qz); if (!up) continue;
         const pts = up.concat([[qx, y, qz]]);
-        const p = add(sp.pl, t, pts, { board: true, delay: Math.random() * 7 + k * 1.5, door: i, boardDelay: 1.8 + k * 0.7 + Math.random() * 0.5, speed: 1.2 + Math.random() * 0.4 });
+        const p = add(sp.pl, t, pts, { board: true, delay: Math.random() * (late ? 7 : 24) + k * 1.2, door: i, boardDelay: 1.8 + k * 0.6 + Math.random() * 0.4, speed: 1.2 + Math.random() * 0.4 });
+        if (p && late) { p.x = qx; p.y = y; p.z = qz; p.i = pts.length; p.delay = 0; }
         if (p) { t.boarding++; t.boardTotal++; }
       }
     }
@@ -6335,14 +6339,14 @@ const crowd = (() => {
     const pl = PLATFORMS[pi]; if (!STAIRS[pi].length || STAIRS[pi].some(q => Math.abs(q.z - zz) < STAIR_LEN / 2 + 1)) return;
     const h = half(pl, zz), sd = Math.random() < 0.5 ? -1 : 1, x = platX(pl, zz) + sd * Math.min(h, Math.random() < 0.7 ? 1.55 + Math.random() * 0.5 : 0.2 + Math.random() * 0.9);
     const up = fromStairs(pl, x, zz), down = toStairs(pl, x, zz + (Math.random() < 0.5 ? -1 : 1) * 12); if (!up || !down) return;
-    const mid = onPlat(pl, x, zz), p = add(pl, null, up.concat([[mid[0], surf(pl), mid[1]]], down), { amb: true, sink: true, pauseAt: up.length, linger: 10 + Math.random() * 45, face: Math.random() < 0.7 ? sd * Math.PI / 2 : Math.random() * 6.28 });
+    const mid = onPlat(pl, x, zz), p = add(pl, null, up.concat([[mid[0], surf(pl), mid[1]]], down), { amb: true, sink: true, pauseAt: up.length, linger: 25 + Math.random() * 95, face: Math.random() < 0.7 ? sd * Math.PI / 2 : Math.random() * 6.28 });
     if (p && here) { [p.x, p.y, p.z] = p.pts[p.pauseAt]; p.i = p.pauseAt + 1; p.delay = p.linger * Math.random(); p.yaw = p.face; }
   }
   function wander(dt) {
-    if (!seeded) { seeded = true; for (let n = 0; n < 130; n++) { const pi = (Math.random() * PLATFORMS.length) | 0, pl = PLATFORMS[pi]; loiter(pi, pl.off + (Math.random() - 0.5) * (pl.len - 60), true); } }
+    if (!seeded) { seeded = true; for (let n = 0; n < 460; n++) { const pi = (Math.random() * PLATFORMS.length) | 0, pl = PLATFORMS[pi]; loiter(pi, pl.off + (Math.random() - 0.5) * (pl.len - 60), true); } }
     wanderT -= dt; if (wanderT > 0) return;
-    wanderT = 0.25 + Math.random() * 0.4; amb = 0; for (const p of people) if (p.amb) amb++;
-    if (amb > 180) return;
+    wanderT = 0.10 + Math.random() * 0.2; amb = 0; for (const p of people) if (p.amb) amb++;
+    if (amb > 520) return;
     const pi = (Math.random() * PLATFORMS.length) | 0, pl = PLATFORMS[pi], near = camera.position.z + (Math.random() - 0.5) * 90, zz = Math.random() < 0.55 && near > pl.z0 + 30 && near < pl.z1 - 30 ? near : pl.off + (Math.random() - 0.5) * (pl.len - 60);      // (rather where someone is looking)
     if (Math.hypot(camera.position.x - platX(pl, zz), camera.position.z - zz) < 260) loiter(pi, zz, false);
   }
@@ -6779,7 +6783,7 @@ function updateTrain(t, dt) {
     case 'enter': {
       const dist = t.sStop - t.sHead;
       if (!t.announced && dist < 260) { t.announced = true; voice.say('arrive', t); }
-      if (dist < 520) crowd.prepare(t);                  // boarders come up to the platform
+      crowd.prepare(t, dist < 420);                  // boarders come up to the platform
       if (dist <= 0.08) {
         t.sHead = t.sStop; t.speed = 0;
         t.state = 'dwell'; t.timer = t.type.dwell; t.dwellT = 0; t.readyT = 0; t.cued = false;
@@ -7531,6 +7535,7 @@ function keepPace(ms) {
   } else if (pace.fast > pace.wait && pace.k < 0.99) { setPace(pace.k * 1.12); pace.raised = 0; }
 }
 function applyQuality(q, quiet = false) {
+  crowdReach = q === 'low' ? 25600 : 72900;
   const Q = qualities[q]; pace.k = 1; pace.hold = 3; pace.lock = 0; pace.wait = 8;
   renderer.setPixelRatio(Q.px);
   renderer.setSize(window.innerWidth, window.innerHeight);
