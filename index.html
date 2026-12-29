@@ -261,7 +261,7 @@ const TRAIN_GLOW = 0.5;        // lit car windows: warm, never blown out
 const HEMI_DAY = 0.42, HEMI_NIGHT = 0.62;
 const SUN_DAY = new THREE.Color(0xfff2dd), SUN_MOON = new THREE.Color(0x9ab4f0);
 // the hemisphere fill goes cool-sky over warm-city-ground at night
-const HEMI_SKY_D = new THREE.Color(0xd2dff2), HEMI_SKY_N = new THREE.Color(0x7d93cc);
+const HEMI_SKY_D = new THREE.Color(0xdde2e8), HEMI_SKY_N = new THREE.Color(0x7d93cc);
 const HEMI_GND_D = new THREE.Color(0x6b6257), HEMI_GND_N = new THREE.Color(0x5a4638);
 let composer = null, bloomPass = null;   // night bloom (created on demand)
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 1600);
@@ -607,83 +607,6 @@ function worldMat(tex, metres, opts = {}) {
 }
 
 
-/* ---------- facade styles for the city generator ----------
-   Drawn at 4x (512×1024) on the same 128×256 layout the night-window
-   shader reads (WIN_GRID), so lit windows still land on the panes.
-   Each style also gets a packed roughness (G) / metalness (B) map: glass
-   is smooth and reflects the sky (env map), stone and paint stay matte. */
-const FACADE_SS = 4;
-function facadeDraw(style, g, orm) {
-  const R = (a, b) => a + Math.random() * (b - a);
-  const ORM = (rough, metal) => `rgb(255,${rough * 255 | 0},${metal * 255 | 0})`;
-  const vgrad = (x, y, w, h, top, bot) => { const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, top); gr.addColorStop(1, bot); g.fillStyle = gr; g.fillRect(x, y, w, h); };
-  const glass = (x, y, w, h, dark) => {
-    if (orm) { g.fillStyle = ORM(R(0.05, 0.13), style === 0 ? 0.62 : 0.4); g.fillRect(x, y, w, h); return; }
-    // the sky reflected in the pane: light at the top, the street's darkness below
-    const k = R(0.94, 1.04), t = dark ? [58, 72, 84] : [104, 128, 146], b = dark ? [26, 34, 42] : [44, 62, 78];
-    const c = a => `rgb(${a[0] * k | 0},${a[1] * k | 0},${a[2] * k | 0})`;
-    vgrad(x, y, w, h, c(t), c(b));
-    if (Math.random() < 0.35) { g.fillStyle = 'rgba(255,255,255,.10)'; g.beginPath(); g.moveTo(x, y + h * 0.7); g.lineTo(x + w * 0.5, y); g.lineTo(x + w * 0.8, y); g.lineTo(x, y + h); g.fill(); }
-    // blinds pulled part-way down, or a dark interior seen through
-    const r = Math.random();
-    if (r < 0.22) {
-      g.fillStyle = `rgba(${R(200, 228) | 0},${R(196, 220) | 0},${R(184, 206) | 0},.85)`; const bh = h * R(0.2, 0.75); g.fillRect(x, y, w, bh);
-      g.fillStyle = 'rgba(0,0,0,.06)'; for (let yy = y; yy < y + bh; yy += 0.75) g.fillRect(x, yy, w, 0.25);
-    } else if (r < 0.32) { g.fillStyle = 'rgba(20,24,30,.35)'; g.fillRect(x, y + h * 0.35, w, h * 0.65); }
-  };
-  const noise = (n, a) => { for (let i = 0; i < n; i++) { const v = R(-1, 1); g.fillStyle = v > 0 ? `rgba(255,255,255,${a * v})` : `rgba(0,0,0,${-a * v})`; g.fillRect(R(0, 128), R(0, 256), R(0.25, 1.2), R(0.25, 1.2)); } };
-  if (style === 0) {                     // glass curtain wall: aluminium grid, dark spandrel at each floor slab
-    g.fillStyle = orm ? ORM(0.35, 0.85) : '#b9c3cb'; g.fillRect(0, 0, 128, 256);
-    for (let y = 4 - 18; y < 256; y += 18) { g.fillStyle = orm ? ORM(0.2, 0.5) : '#33414f'; g.fillRect(0, y + 16.4, 128, 1.2); }
-    for (let y = 4; y < 256 - 8; y += 18) for (let x = 4; x < 128 - 6; x += 14) glass(x, y, 12, 16, false);
-    if (!orm) {
-      for (let x = 3; x < 128; x += 14) { g.fillStyle = 'rgba(240,245,250,.55)'; g.fillRect(x, 0, 0.5, 256); g.fillStyle = 'rgba(20,30,40,.25)'; g.fillRect(x + 0.6, 0, 0.35, 256); }
-      noise(900, 0.05);
-    }
-  } else if (style === 1) {              // stone, punched windows with depth, sills and joints
-    if (orm) { g.fillStyle = ORM(0.88, 0.02); g.fillRect(0, 0, 128, 256); }
-    else {
-      g.fillStyle = '#bfb8ab'; g.fillRect(0, 0, 128, 256);
-      noise(5000, 0.07);
-      g.fillStyle = 'rgba(70,64,56,.28)';
-      for (let y = 10 - 24; y < 256; y += 24) g.fillRect(0, y + 18.5, 128, 0.35);
-      for (let y = 10 - 24; y < 256; y += 24) for (let x = -1; x < 128; x += 36) g.fillRect(x, y + 18.8, 0.35, 24);
-    }
-    for (let y = 10; y < 256 - 16; y += 24) for (let x = 8; x < 128 - 12; x += 18) {
-      glass(x, y, 11, 13, true);
-      if (orm) { g.fillStyle = ORM(0.5, 0.6); g.fillRect(x + 5.25, y, 0.5, 13); continue; }
-      g.fillStyle = 'rgba(30,26,22,.45)'; g.fillRect(x, y, 11, 0.9); g.fillRect(x, y, 0.8, 13);     // reveal shadow (window depth)
-      g.fillStyle = 'rgba(255,252,244,.55)'; g.fillRect(x - 0.6, y + 13, 12.2, 0.7);                 // sill
-      g.fillStyle = 'rgba(60,64,70,.9)'; g.fillRect(x + 5.25, y, 0.5, 13);                           // mullion
-      g.fillStyle = 'rgba(70,64,56,.10)'; g.fillRect(x + 1, y + 13.7, 9, 6);                         // rain streak under the sill
-    }
-  } else {                               // white panels, horizontal ribbon windows
-    if (orm) { g.fillStyle = ORM(0.6, 0.1); g.fillRect(0, 0, 128, 256); }
-    else {
-      g.fillStyle = '#e1dfd8'; g.fillRect(0, 0, 128, 256);
-      noise(2500, 0.04);
-      g.fillStyle = 'rgba(90,90,85,.22)'; for (let x = 0; x < 128; x += 32) g.fillRect(x, 0, 0.35, 256);
-    }
-    for (let y = 8; y < 256 - 10; y += 20) {
-      for (let x = 4; x < 128 - 8; x += 16) glass(x, y, 16, 10, false);
-      if (orm) continue;
-      g.fillStyle = 'rgba(80,84,88,.9)'; for (let x = 4; x < 128 - 8; x += 16) g.fillRect(x, y, 0.6, 10);
-      g.fillStyle = 'rgba(50,54,58,.5)'; g.fillRect(4, y, 120, 0.8);
-      vgrad(4, y + 10, 120, 5, 'rgba(60,60,55,.18)', 'rgba(60,60,55,0)');
-    }
-  }
-}
-function facadeTex(style) {
-  return canvasTex(128 * FACADE_SS, 256 * FACADE_SS, g => { g.scale(FACADE_SS, FACADE_SS); facadeDraw(style, g, false); });
-}
-function facadeORM(style) {
-  const t = canvasTex(128 * FACADE_SS / 2, 256 * FACADE_SS / 2, g => { g.scale(FACADE_SS / 2, FACADE_SS / 2); facadeDraw(style, g, true); });
-  t.colorSpace = THREE.NoColorSpace; return t;
-}
-const facadeDay = [facadeTex(0), facadeTex(1), facadeTex(2)];
-const facadeRM = [facadeORM(0), facadeORM(1), facadeORM(2)];
-// (the old three repeating "lit" canvases are gone: night windows are
-// generated per building in the shader — see cityWindowMaterial)
 
 
 /* ================================================================
@@ -719,10 +642,10 @@ const skyUniforms = {
   sunDir: { value: SUN_DIR.clone() },
   sunGlow: { value: 1 },
   moonDir: { value: new THREE.Vector3(-420, 600, -640).normalize() },
-  moonGlow: { value: 0 },
+  moonGlow: { value: 0 }, uDuskK: { value: 0 },
 };
 const SKY_VERT = `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`;
-const SKY_FRAG = `uniform vec3 topColor,bottomColor,sunDir,moonDir,uCloud; uniform float sunGlow,moonGlow,uCloudT,uCloudK; varying vec3 vP;
+const SKY_FRAG = `uniform vec3 topColor,bottomColor,sunDir,moonDir,uCloud; uniform float sunGlow,moonGlow,uCloudT,uCloudK,uDuskK; varying vec3 vP;
   float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1.,0.)), f.x), mix(h2(i + vec2(0.,1.)), h2(i + vec2(1.,1.)), f.x), f.y); }
   float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.03 + 17.1; a *= .5; } return s; }
@@ -731,6 +654,13 @@ const SKY_FRAG = `uniform vec3 topColor,bottomColor,sunDir,moonDir,uCloud; unifo
     float h = normalize(vP + vec3(0.,40.,0.)).y;
     vec3 c = mix(bottomColor, topColor, pow(max(h,0.),0.7));
     float s = max(dot(d, sunDir), 0.);
+    if (uDuskK > .001) {                                       // a low sun: gold round it, rose further along the horizon, the blue-violet of the earth's shadow opposite
+      float az = dot(normalize(d.xz + 1e-5), normalize(sunDir.xz)) * .5 + .5, e = max(d.y, 0.);
+      vec3 hz = mix(vec3(.46, .42, .58), mix(vec3(.86, .52, .46), vec3(1.12, .66, .30), smoothstep(.72, 1., az)), smoothstep(.12, .8, az));
+      vec3 mid = mix(vec3(.40, .42, .62), vec3(.80, .60, .56), smoothstep(.2, .95, az));
+      vec3 dk = mix(hz, mid, smoothstep(.02, .22, e)); dk = mix(dk, vec3(.17, .25, .47), smoothstep(.14, .72, e));
+      c = mix(c, dk, uDuskK);
+    }
     c += vec3(1.,.93,.78) * sunGlow * (pow(s, 600.) * 6. + pow(s, 24.) * .22 + pow(s, 4.) * .06);
     float m = max(dot(d, moonDir), 0.);
     c += vec3(.55,.62,.8) * moonGlow * (pow(m, 60.) * .5 + pow(m, 8.) * .08);
@@ -776,9 +706,9 @@ const envMaps = (() => {
         c += vec3(1.,.95,.85) * sunK * pow(max(dot(d, sunDir), 0.), 180.);
         gl_FragColor = vec4(c, 1.); }`,
   })));
-  const D = { top: new THREE.Color(0x86a3c6), bottom: new THREE.Color(0xe2e8ee), ground: new THREE.Color(0x6a6258), sun: 40 };
+  const D = { top: new THREE.Color(0x98abc0), bottom: new THREE.Color(0xe2e8ee), ground: new THREE.Color(0x6a6258), sun: 40 };
   const N = { top: new THREE.Color(0x13214a), bottom: new THREE.Color(0x5a5670), ground: new THREE.Color(0x2a2522), sun: 0 };
-  const K = { top: new THREE.Color(0x4f6aa8), bottom: new THREE.Color(0xe2d6c6), ground: new THREE.Color(0x5e5852), sun: 34 };
+  const K = { top: new THREE.Color(0x7c7f9c), bottom: new THREE.Color(0xe2d6c6), ground: new THREE.Color(0x5e5852), sun: 34 };
   const cubeRT = new THREE.WebGLCubeRenderTarget(64, { type: THREE.HalfFloatType });
   const cubeCam = new THREE.CubeCamera(0.1, 200, cubeRT);
   let target = null, lastB = -1, lastD = -1;
@@ -2145,7 +2075,7 @@ const plazaRects = TPLAZAS.map(P => [P.x0, P.x1, P.z0, P.z1]);
   const lawnMat = worldMat(grassTex, 2.4, { color: 0xc8d0b0, roughness: 1 });
   const paveMat = worldMat(paverTex, 4.8, { color: 0xe6e1d6, roughness: 0.9 });       // large granite slabs
   const axisMat = worldMat(paverTex, 6, { color: 0xffffff, roughness: 0.85 });
-  const roadMat = worldMat(asphaltTex, 5, { color: 0xb4b6ba, roughness: 0.95 });
+  const roadMat = worldMat(asphaltTex, 5, { color: 0xc6c1b8, roughness: 0.95 });
   const islandMat = new THREE.MeshStandardMaterial({ color: 0xa9a59c, roughness: 1 });
   const canopyMat = new THREE.MeshStandardMaterial({ color: 0x3e4247, roughness: 0.6, metalness: 0.3 });
   const flat = (w, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, d), mat); m.position.set(x, y, z); m.receiveShadow = true; park.add(m); };
@@ -2869,132 +2799,145 @@ markOccluder(station);
    towers, podiums, rooftop penthouses. Buildings lean in close where
    the corridor is slim.
 ================================================================ */
-const cityMats = [];
-// BoxGeometry faces are +x,-x,+y,-y,+z,-z (4 verts each): pin the roof/floor
-// (or every face) UVs to one plain background texel of the facade texture
-function plainUV(g, from, to) {
-  const uv = g.attributes.uv;
-  for (let i = from; i < to; i++) uv.setXY(i, 0.004, 0.004);
-  return g;
-}
-const plainTop = g => plainUV(g, 8, 16);
-const plainAll = g => plainUV(g, 0, g.attributes.uv.count);
-/* ---------- per-building night windows ----------
-   Each building has a fixed seed. In the shader, the SAME window grid the
-   day facade canvas was painted on (per style: origin, pitch, cell size,
-   cells per tile) is rebuilt from the UV, so light only ever falls inside
-   a real window cell. Floors are counted from the ground across tiles and
-   columns across the whole face, so nothing repeats. Lighting is decided
-   per floor-band and per office zone (runs of 3–6 windows), with a
-   building "character": mostly dark / a few floors on / busy office /
-   bright shops at street level; colour temperature varies a little per
-   building and zone between warm 3000K and cool 4500K — no rainbow.
-   Faces get different patterns, the grid stays the same. Nothing is
-   re-randomised per frame: it's a pure function of seed + position. */
-const WIN_GRID = [
-  // x0, pitchX, cellW, cols, y0, pitchY, cellH, rows   (canvas px, 128×256)
-  [4, 14, 12, 9, 4, 18, 16, 14],
-  [8, 18, 11, 6, 10, 24, 13, 10],
-  [4, 16, 13, 8, 8, 20, 10, 12],
-];
-const WINDOW_GLSL = `
-uniform float uSeed;
-uniform vec4 uGridX, uGridY;
+/* ---------- the office blocks ----------
+   One material for the whole city. Every wall is worked out in metres in
+   the shader: storeys, window modules, recessed panes (the reveal opens
+   and closes with the viewing angle), a room behind the glass when you are
+   near, blinds, plant floors, a crown of louvres. All grids are area-
+   filtered, so nothing shimmers or moirés in the distance. A building is a
+   family + a seed; walls carry their module count so the grid always meets
+   the corners. By night light falls inside real windows only: floors
+   switch in bands, offices in zones of 3–6 windows, warm to cool white. */
+const FAM_W = [1.5, 3.2, 1.6, 1.6, 2.7, 1.8, 3.3, 4.6, 3];       // window module by family, metres
+const FAM = { curtain: 0, stone: 1, ribbon: 2, fins: 3, tile: 4, frame: 5, podium: 6, kitte: 7, plant: 8 };
+const CITY_GLSL = `
+varying vec4 vB; varying vec2 vMod;
 float hsh(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
-vec3 cityWindow(vec2 uv, vec3 nWorld) {
-  if (abs(nWorld.y) > 0.5) return vec3(0.);
-  vec2 tile = floor(uv), f = fract(uv);
-  float px = f.x * 128., py = (1. - f.y) * 256.;
-  float cx = floor((px - uGridX.x) / uGridX.y), cy = floor((py - uGridY.x) / uGridY.y);
-  if (cx < 0. || cx >= uGridX.w || cy < 0. || cy >= uGridY.w) return vec3(0.);
-  if (px - uGridX.x - cx * uGridX.y > uGridX.z || py - uGridY.x - cy * uGridY.y > uGridY.z) return vec3(0.);
-  float col = tile.x * uGridX.w + cx;
-  float flo = tile.y * uGridY.w + (uGridY.w - 1. - cy);
-  float face = dot(floor(nWorld.xz + 0.5), vec2(1., 2.)) + 3.;
-  float s = uSeed;
-  float kind = hsh(vec3(s, 1.7, 3.1));
-  float pFloor = kind < .24 ? .3 : kind < .5 ? .42 : kind < .82 ? .88 : .3;
-  float pZone  = kind < .24 ? .3 : kind < .5 ? .85 : kind < .82 ? .62 : .45;
-  // floors switch in bands of 1–3 storeys
-  float band = floor(flo / (1. + floor(hsh(vec3(s, face, 5.3)) * 3.)));
-  bool floorOn = hsh(vec3(s, face + 11., band)) < pFloor;
-  // office zones: runs of 3–6 windows, offset per floor
-  float zw = 3. + floor(hsh(vec3(s, face, flo + 0.5)) * 4.);
-  float zone = floor((col + floor(hsh(vec3(s, flo, 9.1)) * zw)) / zw);
-  float zr = hsh(vec3(s + face * 7., flo, zone));
-  bool on = floorOn && zr < pZone;
-  bool shop = kind >= .82 && flo < 2.;
-  if (shop) on = true;
-  if (on && hsh(vec3(col, flo, s + face)) < .08) on = false;     // odd dark window
-  if (!on) return vec3(0.);
-  float temp = clamp(hsh(vec3(s, 2.2, 7.7)) * .8 + (hsh(vec3(s, zone, flo * .37)) - .5) * .25, 0., 1.);
-  vec3 warm = vec3(1., .72, .42), neutral = vec3(1., .88, .70), cool = vec3(.84, .9, 1.);
-  vec3 c = temp < .5 ? mix(warm, neutral, temp * 2.) : mix(neutral, cool, temp * 2. - 1.);
-  float lvl = shop ? 1.25 : .5 + .5 * hsh(vec3(zone, s, flo + face));
-  return c * lvl;
-}
-`;
-const winUVTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
-winUVTex.needsUpdate = true;
-winUVTex.wrapS = winUVTex.wrapT = THREE.RepeatWrapping;
-let citySeed = 0;
-/* Every city wall: what the big panes mirror changes slowly over a tower
-   (clouds, the opposite blocks, darker toward the street), and the first
-   4.4 m are shop fronts — glass bays between stone piers under a sign
-   band, lit from inside after dark. World space, so any building fits. */
-const STREET_GLSL = `
 float ctH(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float ctN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(ctH(i), ctH(i + vec2(1., 0.)), f.x), mix(ctH(i + vec2(0., 1.)), ctH(i + vec2(1., 1.)), f.x), f.y); }
-`;
-const STREET_MAP = `
-  vec3 ctW = cameraPosition + transpose(mat3(viewMatrix)) * (-vViewPosition), ctNn = normalize(transpose(mat3(viewMatrix)) * vNormal);
-  float ctU = abs(ctNn.x) > abs(ctNn.z) ? ctW.z : ctW.x, ctShop = 0., ctGlass = 0.; vec3 ctGlow = vec3(0.);
-  float ctM = ctN(vec2(ctU / 34. + ctNn.x * 7., ctW.y / 26.)) * .6 + ctN(vec2(ctU / 11., ctW.y / 9. + 3.)) * .4;
-  diffuseColor.rgb *= mix(1., .62 + .76 * ctM, smoothstep(.3, .8, texture2D(metalnessMap, vMetalnessMapUv).b * 1.6)) * (.86 + .14 * smoothstep(0., 60., ctW.y));
-  if (abs(ctNn.y) < .5 && ctW.y < 4.4) {
-    ctShop = 1.; float b = floor(ctU / 5.4), u = ctU - b * 5.4, h = ctH(vec2(b, floor(ctNn.x * 3. + ctNn.z * 5.)));
-    float px = fwidth(ctU) * .75 + 1e-4;
-    float pier = 1. - smoothstep(.42 - px, .42 + px, min(u, 5.4 - u)), sign = smoothstep(3.35, 3.38, ctW.y) * (1. - smoothstep(4.02, 4.05, ctW.y)), base = 1. - smoothstep(.38, .41, ctW.y), top = smoothstep(4.05, 4.08, ctW.y);
-    float mull = 1. - smoothstep(.035, .035 + px, abs(fract(u / 1.52 + .02) - .5) * 1.52 - .0 + .0) ; mull = max(mull, 1. - smoothstep(.03, .03 + px, abs(ctW.y - 2.6)));
-    vec3 stone = vec3(.42, .40, .37) * (.85 + .3 * ctN(ctW.xz * 3. + ctW.y * 5.)), sc = h < .3 ? vec3(.03, .04, .05) : h < .55 ? vec3(.55, .54, .5) : h < .7 ? vec3(.05, .16, .09) : h < .85 ? vec3(.28, .03, .03) : vec3(.05, .08, .2);
-    ctGlass = (1. - max(max(pier, sign), max(base, top))) * (1. - mull * .9);
-    // shelves and stock behind the pane, paler back wall above, all a little out of focus with distance
-    vec2 sh = vec2(ctU * 2.6, (ctW.y - .4) / .42), sc2 = floor(sh); float hs = ctH(sc2 + h * 31.), soft = smoothstep(.25, .9, fwidth(sh.x));
-    float goods = step(.18, hs) * smoothstep(.0, .12, fract(sh.x)) * step(fract(sh.y), .45 + .4 * ctH(sc2 + 5.)) * step(ctW.y, 2.2 + .5 * h) * (1. - soft);
-    vec3 stock = mix(vec3(.34, .30, .25), .16 + .42 * vec3(ctH(sc2 + 1.), ctH(sc2 + 2.), ctH(sc2 + 3.)), .55);
-    vec3 inside = mix(vec3(.24, .21, .17) * (.7 + .5 * smoothstep(.4, 3., ctW.y)), stock, goods * .8) * (.6 + .5 * h);
-    diffuseColor.rgb = mix(mix(stone, sc, sign * (1. - pier)), inside * .55, ctGlass); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05), mull * (1. - max(max(pier, sign), max(base, top))));
-    ctGlow = step(.22, h) * (ctGlass * inside * vec3(1., .82, .58) * 5.5 + sign * (1. - pier) * sc * 1.6);
-  }`;
-function cityWindowMaterial(style, opts) {
-  const mat = new THREE.MeshStandardMaterial({
-    map: facadeDay[style].clone(), emissiveMap: winUVTex.clone(),
-    emissive: 0xffffff, emissiveIntensity: 0, ...opts,
-  });
-  // glass reflects, walls don't: roughness / metalness come from the packed map
-  mat.roughnessMap = mat.metalnessMap = facadeRM[style].clone();
-  mat.roughness = 1; mat.metalness = 1;
-  const g = WIN_GRID[style], seed = 17 + (citySeed++) * 37.13;
-  mat.onBeforeCompile = shader => {
-    patchStation(shader);
-    shader.uniforms.uSeed = { value: seed };
-    shader.uniforms.uGridX = { value: new THREE.Vector4(g[0], g[1], g[2], g[3]) };
-    shader.uniforms.uGridY = { value: new THREE.Vector4(g[4], g[5], g[6], g[7]) };
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + WINDOW_GLSL + STREET_GLSL)
-      // mid-ground walls sit a step darker than the lit foreground at night
-      .replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= 1. - 0.5 * uDark;' + STREET_MAP)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix(roughnessFactor, mix(.75, .08, ctGlass), ctShop);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n\tmetalnessFactor *= 1. - ctShop;')
-      .replace('#include <emissivemap_fragment>',
-        'totalEmissiveRadiance *= cityWindow(vEmissiveMapUv, normalize(transpose(mat3(viewMatrix)) * normal)) * (1. - ctShop); totalEmissiveRadiance += ctGlow * (.10 + uNight);');
-  };
-  return mat;
+float ctI(float x, float a, float b) { return floor(x) * (b - a) + clamp(fract(x) - a, 0., b - a); }
+float ctBox(float x, float f, float a, float b) { return (ctI(x + .5 * f, a, b) - ctI(x - .5 * f, a, b)) / f; }        // how much of this pixel the repeating interval a…b covers
+vec3 cityLamp(vec2 cell, float s, float face) {
+  float kind = hsh(vec3(s, 1.7, 3.1)), pF = kind < .24 ? .3 : kind < .5 ? .45 : kind < .82 ? .88 : .35, pZ = kind < .24 ? .35 : kind < .5 ? .85 : kind < .82 ? .62 : .5;
+  float band = floor(cell.y / (1. + floor(hsh(vec3(s, face, 5.3)) * 3.)));
+  float zw = 3. + floor(hsh(vec3(s, face, cell.y + .5)) * 4.), zone = floor((cell.x + floor(hsh(vec3(s, cell.y, 9.1)) * zw)) / zw);
+  float on = step(hsh(vec3(s, face + 11., band)), pF) * step(hsh(vec3(s + face * 7., cell.y, zone)), pZ) * step(.08, hsh(vec3(cell, s + face)));
+  float temp = clamp(hsh(vec3(s, 2.2, 7.7)) * .8 + (hsh(vec3(s, zone, cell.y * .37)) - .5) * .25, 0., 1.);
+  vec3 c = temp < .5 ? mix(vec3(1., .72, .42), vec3(1., .88, .70), temp * 2.) : mix(vec3(1., .88, .70), vec3(.84, .9, 1.), temp * 2. - 1.);
+  return c * on * (.5 + .5 * hsh(vec3(zone, s, cell.y + face)));
 }
-function setFacadeRepeat(mat, rx, ry) {
-  mat.map.repeat.set(rx, ry);
-  mat.emissiveMap.repeat.set(rx, ry);
-  if (mat.roughnessMap) mat.roughnessMap.repeat.set(rx, ry);
+`;
+const CITY_MAP = `
+  vec3 ctW = cameraPosition + transpose(mat3(viewMatrix)) * (-vViewPosition), ctNn = normalize(transpose(mat3(viewMatrix)) * vNormal), ctT = normalize(vec3(-ctNn.z, 1e-5, ctNn.x));
+  float ctShop = 0., ctGlass = 0., ctMetal = 0., ctRough = .82, ctJit = 0.; vec3 ctGlow = vec3(0.), ctCol = vec3(.33);
+  int fam = int(vB.x + .5); float seed = floor(vB.y + .5), ctU = dot(ctW, ctT);
+  if (ctNn.y > .5) { ctCol = vec3(.25, .245, .235) * (.8 + .3 * ctN(ctW.xz * .35) + .1 * ctN(ctW.xz * 2.)); }
+  else {
+    float r1 = hsh(vec3(seed, 4.1, .7)), r2 = hsh(vec3(seed, 8.3, 2.9)), FH = 4.2, D = .06, fw = 1.6; vec4 q = vec4(.022, .978, .2, .985); vec3 wall = vec3(.42, .45, .47), sp = vec3(.10, .13, .15); float mu = 0., wm = .55;
+    if (fam == 0) { wall = r1 < .3 ? vec3(.17, .145, .12) : vec3(.44, .46, .48); fw = 1.5; }
+    else if (fam == 1) { FH = 4.; D = .38; fw = 3.2; q = vec4(.15, .85, .22, .8); wall = mix(vec3(.55, .48, .39), vec3(.45, .43, .40), r1); sp = wall; mu = 1.; wm = 0.; }
+    else if (fam == 2) { FH = 3.9; D = .16; q = vec4(.018, .982, .3, .82); wall = mix(vec3(.63, .62, .59), vec3(.50, .46, .40), r1 * r1); sp = wall; wm = 0.; }
+    else if (fam == 3) { D = .42; q = vec4(.12, .88, .17, .97); wall = r1 < .6 ? vec3(.60, .61, .60) : vec3(.47, .42, .35); sp = wall * .42; wm = .25; }
+    else if (fam == 4) { FH = 3.5; D = .2; fw = 2.7; q = vec4(.22, .78, .28, .78); wall = r1 < .22 ? vec3(.27, .19, .14) : r1 < .45 ? vec3(.38, .37, .35) : r1 < .7 ? vec3(.54, .48, .39) : r1 < .88 ? vec3(.62, .62, .60) : vec3(.33, .16, .11); sp = wall; mu = 1.; wm = 0.; }
+    else if (fam == 5) { FH = 3.9; D = .3; fw = 1.8; q = vec4(.03, .97, .13, .96); wall = r1 < .5 ? vec3(.42, .40, .37) : vec3(.13, .13, .14); sp = vec3(.09, .10, .11); wm = .1; }
+    else if (fam == 6) { FH = 4.7; D = .4; fw = 3.3; q = vec4(.2, .8, .17, .8); wall = mix(vec3(.58, .51, .41), vec3(.50, .47, .42), r1); sp = wall; mu = 1.; wm = 0.; }
+    else if (fam == 7) { FH = 5.3; D = .35; fw = 4.6; q = vec4(.14, .86, .2, .78); wall = vec3(.74, .73, .69); sp = wall; mu = 3.; wm = 0.; }
+    float U = vMod.x, V = (ctW.y - vB.w) / FH, fu = max(fwidth(U), 1e-4), fv = max(fwidth(V), 1e-4), nf = 1. - smoothstep(.3, .8, max(fu, fv)), face = dot(floor(ctNn.xz * 2. + .5), vec2(1., 3.)) + 7.;
+    vec3 vd = normalize(ctW - cameraPosition); float vin = max(-dot(vd, ctNn), .2); vec2 sl = vec2(dot(vd, ctT), vd.y) / vin;          // how the line of sight runs along and up the wall per metre of depth
+    vec2 P = vec2(U + sl.x * D / fw, V + sl.y * D / FH), cell = floor(P), fp = fract(P);
+    if (fam == 8) { ctCol = vec3(.44, .45, .45) * (.62 + .38 * ctBox(ctW.y / .32, max(fwidth(ctW.y / .32), 1e-4), .25, 1.)); }
+    else {
+      float open = ctBox(U, fu, q.x, q.y), openV = ctBox(V, fv, q.z, q.w), gu = ctBox(P.x, fu, q.x, q.y), gv = ctBox(P.y, fv, q.z, q.w);
+      float hole = open * openV, glass = min(hole, gu * gv), side = hole - glass;
+      if (mu > .5) for (float k = 1.; k < mu + 1.5; k += 1.) { float m = mix(q.x, q.y, k / (mu + 1.)), hw = .03 / fw; glass *= 1. - ctBox(P.x, fu, m - hw, m + hw) * .9; }
+      if (fam == 7 || fam == 6) glass *= 1. - ctBox(P.y, fv, .6, .612 + .01) * .9;
+      // plant floors and the crown
+      float tall = vB.z - vB.w, crown = smoothstep(vB.z - 4.6 - .1, vB.z - 4.5, ctW.y), nfl = floor(tall / FH), mid = tall > 105. ? step(abs(floor(V) - floor(nfl * (.42 + .2 * r2))), .1) : 0.;
+      if (fam == 4 || fam > 5) crown = smoothstep(vB.z - 1.6, vB.z - 1.5, ctW.y); float lv = max(crown, mid);
+      // walls: joints, a little dirt, a shade under every ledge
+      float dirt = ctN(vec2(ctU * .35, ctW.y * .06)) * .16 + ctN(vec2(ctU * 1.7, ctW.y * .5)) * .08; vec3 wc = wall * (.90 + dirt);
+      if (wm < .1) wc *= 1. - .22 * nf * max(ctBox(U, fu, 0., .012 * 3. / fw), ctBox(V * 2., fv * 2., 0., .02));
+      vec3 spc = fam == 0 || fam == 3 || fam == 5 ? sp : wc;                                        // between storeys: dark glass, metal or the wall itself
+      float inU = open; ctCol = mix(wc, spc, inU * (1. - openV)); ctMetal = mix(wm, fam == 0 ? .85 : wm, inU * (1. - openV)); ctRough = mix(wm > .2 ? .42 : .84, fam == 0 ? .14 : .7, inU * (1. - openV));
+      if (fam == 5) { float bg = max(ctBox(U / 4., fu / 4., 0., .13), ctBox(V / 3., fv / 3., 0., .1)); ctCol = mix(ctCol, wall * (.92 + dirt), bg); glass *= 1. - bg; side *= 1. - bg; }
+      if (fam == 6) { float cb = max(smoothstep(4.6, 4.65, ctW.y - vB.w) * (1. - smoothstep(5.2, 5.25, ctW.y - vB.w)), smoothstep(vB.z - 6.1, vB.z - 6.05, ctW.y) * (1. - smoothstep(vB.z - 5.5, vB.z - 5.45, ctW.y))); ctCol = mix(ctCol, wall * 1.14, cb); glass *= 1. - cb; side *= 1. - cb; }
+      ctCol = mix(ctCol, wall * (sl.y < 0. ? .62 : .42), side);
+      ctCol = mix(ctCol, mix(vec3(.26), wall, .35) * (.55 + .45 * ctBox(ctW.y / .3, max(fwidth(ctW.y / .3), 1e-4), .3, 1.)), lv); glass *= 1. - lv;
+      // glass: tinted, coated; what it mirrors drifts from sky to the blocks opposite
+      vec3 tint = r2 < .35 ? vec3(.40, .45, .46) : r2 < .65 ? vec3(.34, .42, .48) : r2 < .82 ? vec3(.36, .33, .28) : vec3(.27, .30, .32);
+      float M = ctN(vec2(ctU / 34. + ctNn.x * 7. + seed, ctW.y / 26.)) * .6 + ctN(vec2(ctU / 11., ctW.y / 9. + 3.)) * .4, ph = hsh(vec3(cell, seed));
+      tint *= (.55 + .62 * M) * (.72 + .28 * smoothstep(0., 70., ctW.y)) * mix(1., .9 + .2 * ph, nf);
+      // the room behind: ceiling with its light lines, floor, back wall
+      vec3 room = vec3(.09, .088, .08); float li = 1.;
+      if (nf > .01) { vec3 rd = vec3(sl.x, sl.y, 1.); float y = fp.y * FH, tc = rd.y > .001 ? (FH * .93 - y) / rd.y : rd.y < -.001 ? -y / rd.y : 1e3, t = min(tc, 7.);
+        float hx = P.x * fw + rd.x * t, lines = smoothstep(.36, .4, abs(fract(t / 2.4) - .5)) * step(.12, fract(hx / 1.6));
+        vec3 rm = t > 6.99 ? vec3(.12, .115, .105) * (.7 + .5 * ctH(floor(vec2(hx / 1.1, seed)))) : rd.y > 0. ? vec3(.13) + lines * vec3(.55, .55, .5) : vec3(.05, .045, .04); rm *= 1. - .06 * t; li = mix(1., dot(rm, vec3(2.6)), nf); room = mix(room, rm, nf); }
+      float bh = 1. - (hsh(vec3(cell, seed + 3.)) < .30 ? .25 + .6 * hsh(vec3(cell, seed + 5.)) : 0.), bl = mix(.12, step(mix(q.z, q.w, bh), fp.y), nf);
+      room = mix(room, vec3(.40, .39, .36), bl); li = mix(li, .55, bl * nf);
+      float sh = nf * (smoothstep(.16, 0., q.w - fp.y) * .55) * step(.1, D);                       // the head of the opening keeps the top of the pane in shade
+      ctCol = mix(ctCol, tint * (1. - sh), glass); ctMetal = mix(ctMetal, .93, glass); ctRough = mix(ctRough, .07, glass); ctGlass = glass; ctJit = nf * glass * (ph - .5);
+      ctGlow = room * glass * .20 * (1. - uDark) * (1. - .7 * sh) + cityLamp(cell, seed, face) * li * glass * (.98 - .5 * bl) * uNight;
+    }
+    // the first 4.4 m: shop fronts — glass bays between piers under a sign band, lit from inside after dark
+    if (ctW.y < 4.4 && vB.w < .5) {
+      ctShop = 1.; float b = floor(ctU / 5.4), u = ctU - b * 5.4, h = ctH(vec2(b, face)), px = fwidth(ctU) * .75 + 1e-4;
+      float pier = 1. - smoothstep(.42 - px, .42 + px, min(u, 5.4 - u)), sign = smoothstep(3.35, 3.38, ctW.y) * (1. - smoothstep(4.02, 4.05, ctW.y)), base = 1. - smoothstep(.38, .41, ctW.y), top = smoothstep(4.05, 4.08, ctW.y);
+      float mull = 1. - smoothstep(.035, .035 + px, abs(fract(u / 1.52 + .02) - .5) * 1.52); mull = max(mull, 1. - smoothstep(.03, .03 + px, abs(ctW.y - 2.6)));
+      vec3 stone = mix(vec3(.42, .40, .37), wall, .5) * (.85 + .3 * ctN(ctW.xz * 3. + ctW.y * 5.)), sc = h < .3 ? vec3(.03, .04, .05) : h < .55 ? vec3(.55, .54, .5) : h < .7 ? vec3(.05, .16, .09) : h < .85 ? vec3(.28, .03, .03) : vec3(.05, .08, .2);
+      ctGlass = (1. - max(max(pier, sign), max(base, top))) * (1. - mull * .9);
+      // a room 3.4 m deep: shelves on the back wall, a lit ceiling, a dark floor
+      float dp = 3.4, y = ctW.y, t = sl.y > .001 ? min((3.3 - y) / sl.y, dp) : sl.y < -.001 ? min((.1 - y) / sl.y, dp) : dp; vec2 hp = vec2(ctU + sl.x * t, y + sl.y * t), shv = vec2(hp.x * 2.4, hp.y / .46), sc2 = floor(shv); float soft = smoothstep(.25, .9, fwidth(shv.x));
+      float goods = step(.2, ctH(sc2 + h * 31.)) * smoothstep(0., .12, fract(shv.x)) * step(fract(shv.y), .45 + .4 * ctH(sc2 + 5.)) * step(hp.y, 2.1 + .4 * h) * step(.15, h) * (1. - soft);
+      vec3 stock = mix(vec3(.36, .32, .27), .14 + .42 * vec3(ctH(sc2 + 1.), ctH(sc2 + 2.), ctH(sc2 + 3.)), .4), back = mix(vec3(.30, .27, .22), stock, goods * .75);
+      vec3 inside = (t > dp - .01 ? back : sl.y > 0. ? vec3(.34, .33, .30) + .5 * smoothstep(.3, .36, abs(fract(t / 1.1) - .5)) : vec3(.13, .115, .10)) * (.55 + .5 * h) * (1. - .10 * t);
+      ctCol = mix(mix(stone, sc, sign * (1. - pier)), vec3(.10, .11, .115), ctGlass); ctCol = mix(ctCol, vec3(.05), mull * (1. - max(max(pier, sign), max(base, top))));
+      ctMetal = ctGlass * .75; ctRough = mix(.75, .06, ctGlass); ctJit = 0.; float lit = step(.22, h);
+      ctGlow = inside * ctGlass * .42 * (1. - uDark) + lit * (ctGlass * inside * vec3(1., .82, .58) * 2.6 + sign * (1. - pier) * sc * 1.6) * uNight;
+    }
+  }
+  diffuseColor.rgb = ctCol * (1. - .35 * uDark);`;
+const cityMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 1 });
+cityMat.onBeforeCompile = sh => {
+  patchStation(sh);
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aB; attribute vec2 aMod; varying vec4 vB; varying vec2 vMod;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvB = aB; vMod = aMod;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + CITY_GLSL)
+    .replace('#include <map_fragment>', CITY_MAP)
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = ctRough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = ctMetal;')
+    .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + vec3(ctJit, ctJit * -.7, 0.) * .035);')
+    .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = ctGlow;');
+};
+cityMat.customProgramCacheKey = () => 'city';
+/* walls and roofs are written straight into a few big chunks (≈250 m of
+   the corridor each): the whole city is a dozen draw calls */
+const cityChunks = new Map();
+let citySeed = 0;
+function cityWalls(pts, y0, h, fam, { far = false, seed = (citySeed = (citySeed + 1) % 251), base = y0, cap = true } = {}) {   // pts: ground outline [[x, z], …]
+  let S = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; S += a[0] * b[1] - b[0] * a[1]; }
+  const P = S > 0 ? pts.slice().reverse() : pts, zc = P.reduce((s, p) => s + p[1], 0) / P.length, key = (far ? 'f' : 'n') + Math.floor(zc / 250);
+  if (!cityChunks.has(key)) cityChunks.set(key, { far, p: [], n: [], m: [], b: [] });
+  const C = cityChunks.get(key), y1 = y0 + h, put = (x, y, z, nx, ny, nz, u, n) => { C.p.push(x, y, z); C.n.push(nx, ny, nz); C.m.push(u, n); C.b.push(fam, seed, y1, base); };
+  let u0 = 0;
+  for (let i = 0; i < P.length; i++) {
+    const [ax, az] = P[i], [bx, bz] = P[(i + 1) % P.length], l = Math.hypot(bx - ax, bz - az); if (l < 0.05) continue;
+    const n = Math.max(1, Math.round(l / FAM_W[fam])), nx = -(bz - az) / l, nz = (bx - ax) / l;
+    for (const [e, y] of [[0, y0], [1, y0], [1, y1], [0, y0], [1, y1], [0, y1]]) put(e ? bx : ax, y, e ? bz : az, nx, 0, nz, u0 + e * n, n);
+    u0 += n;
+  }
+  if (cap) for (const f of THREE.ShapeUtils.triangulateShape(P.map(([x, z]) => new THREE.Vector2(x, z)), [])) {
+    const [a, b, c] = f.map(i => P[i]), up = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) > 0;
+    for (const q of up ? [a, b, c] : [a, c, b]) put(q[0], y1, q[1], 0, 1, 0, 0, 1);
+  }
+  return seed;
+}
+const cityBox = (x, z, w, d, y0, h, fam, o) => cityWalls([[x - w / 2, z - d / 2], [x + w / 2, z - d / 2], [x + w / 2, z + d / 2], [x - w / 2, z + d / 2]], y0, h, fam, o);
+function cityBuild(near, farG) {
+  for (const C of cityChunks.values()) {
+    const g = new THREE.BufferGeometry(), n = C.p.length / 3, N = new Int8Array(n * 4); for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) N[i * 4 + k] = Math.round(C.n[i * 3 + k] * 127);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(C.p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 4, true));
+    g.setAttribute('aMod', new THREE.Float32BufferAttribute(C.m, 2)); g.setAttribute('aB', new THREE.Float32BufferAttribute(C.b, 4));
+    const m = new THREE.Mesh(g, cityMat); m.castShadow = m.receiveShadow = true; m.userData.noFade = true; (C.far ? farG : near).add(m);
+  }
+  cityChunks.clear();
 }
 let traffic = null;            // street vehicles (built with the city)
 const lampHeadMat = new THREE.MeshBasicMaterial({ color: 0x9a9890 });   // street-lamp heads: lit with the city
@@ -3006,52 +2949,16 @@ const cityFar = new THREE.Group();
   // podium: Marunouchi's 31 m ("100 shaku") street wall, with the tower set back above it.
   // The podiums are warm stone with punched windows (not the tower's glass): all of
   // them go into one merged mesh with world-unit UVs, one draw call in total.
-  const podiumGeos = [];
-  const stoneBox = (x, z, w, h, d, y0) => {
-    const g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv;
-    for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) {
-      const i = f * 4 + v;
-      if (f === 2 || f === 3) { uv.setXY(i, 0.004, 0.004); continue; }
-      uv.setXY(i, uv.getX(i) * (f < 2 ? d : w) / 13, uv.getY(i) * h / 15);
-    }
-    return g.translate(x, y0 + h / 2, z).toNonIndexed();
-  };
   function makeBuilding(x, z, w, d, h, taper, style = (rng() * 3) | 0, flatRoof = false, podium = 0) {
-    const g = new THREE.Group();
-    const mat = cityWindowMaterial(style, {
-      roughness: style === 0 ? 0.35 : 0.7,
-      metalness: style === 0 ? 0.4 : 0.1,
-    });
-    // the lit-window map must tile exactly like the day facade (it used to
-    // be stretched over the whole wall → giant glowing windows at night)
-    setFacadeRepeat(mat, Math.max(1, (w + d) / 26 | 0), Math.max(2, h / 15 | 0));
-    cityMats.push(mat);
-
-    // podium / tower / rooftop plant are baked into ONE mesh per building
-    // (one draw call, still fades on its own). Roofs and plant boxes sample
-    // a plain corner texel of the facade so rooftops no longer show windows.
-    const parts = [];
+    // styles from the old catalogue map to a family of facades; the pick is steady per building
+    const far = this === true, r = ((x * 7.3 + z * 3.1) % 1 + 1) % 1, fam = style >= 10 ? style - 10 : h > 70 ? [[0, 3, 5], [1, 1, 3], [2, 3, 1]][style][(r * 3) | 0] : [[0, 5, 4], [4, 1, 4], [2, 4, 2]][style][(r * 3) | 0];
+    const roofs = (w2, d2, seed) => { if (flatRoof) return; cityBox(x, z, w2 * 0.42, d2 * 0.42, h, 4, FAM.plant, { far, seed }); cityBox(x + w2 * 0.3, z - d2 * 0.28, w2 * 0.16, d2 * 0.2, h, 2.4, FAM.plant, { far, seed }); };
     if (podium && h > podium + 15 && w > 22 && d > 22) {
-      podiumGeos.push(stoneBox(x, z, w, podium, d, 0), stoneBox(x, z, w + 0.6, 1.2, d + 0.6, podium));   // + cornice at the 31 m line
-      const tw = w - 10, td = d - 10;
-      parts.push(plainTop(new THREE.BoxGeometry(tw, h - podium, td)).translate(0, podium + (h - podium) / 2, 0));
-      if (!flatRoof) parts.push(plainAll(new THREE.BoxGeometry(tw * 0.4, 4, td * 0.4)).translate(0, h + 2, 0));
+      const seed = cityBox(x, z, w, d, 0, podium, FAM.podium, { far }); cityBox(x, z, w + 0.7, d + 0.7, podium, 1.2, FAM.plant, { far, seed });
+      cityBox(x, z, w - 10, d - 10, podium, h - podium, fam, { far, seed }); roofs(w - 10, d - 10, seed);
     } else if (taper && h > 60) {
-      const ph = 10 + rng() * 8;
-      parts.push(plainTop(new THREE.BoxGeometry(w, ph, d)).translate(0, ph / 2, 0));
-      const tw = w * 0.72, td = d * 0.72;
-      parts.push(plainTop(new THREE.BoxGeometry(tw, h - ph, td)).translate(0, ph + (h - ph) / 2, 0));
-      if (!flatRoof) parts.push(plainAll(new THREE.BoxGeometry(tw * 0.4, 4, td * 0.4)).translate(0, h + 2, 0));
-    } else {
-      parts.push(plainTop(new THREE.BoxGeometry(w, h, d)).translate(0, h / 2, 0));
-      if (!flatRoof && rng() < 0.6)
-        parts.push(plainAll(new THREE.BoxGeometry(w * 0.35, 3, d * 0.35)).translate(0, h + 1.5, 0));
-    }
-    const body = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(parts), mat);
-    body.castShadow = body.receiveShadow = true;
-    g.add(body);
-    g.position.set(x, 0, z);
-    return g;
+      const ph = 10 + rng() * 8, seed = cityBox(x, z, w, d, 0, ph, fam, { far }); cityBox(x, z, w * 0.72, d * 0.72, ph, h - ph, fam, { far, seed }); roofs(w * 0.72, d * 0.72, seed);
+    } else { const seed = cityBox(x, z, w, d, 0, h, fam, { far }); if (!flatRoof && rng() < 0.6) roofs(w, d, seed); }
   }
 
   /* ---- landmarks where the satellite photo has them ----
@@ -3080,22 +2987,22 @@ const cityFar = new THREE.Group();
   // Footprints are the buildings' GROUND outlines read off the satellite photo (px),
   // not their roofs: in the 3D photo tall towers lean, their roofs land tens of
   // metres away from where they stand.
-  lm({ name: 'Otemachi north', kind: 'W', px0: -60, px1: 150, y0: -120, y1: 140, h: 120, style: 1 });
-  lm({ name: 'Otemachi east', kind: 'W', px0: 175, px1: 395, y0: 20, y1: 150, h: 95, style: 1 });
-  lm({ name: 'Marunouchi Oazo', kind: 'W', px0: 132, px1: 212, y0: 228, y1: 340, h: 150, style: 0, heli: true });
-  lm({ name: 'Nippon Life Marunouchi', kind: 'W', px0: 245, px1: 345, y0: 228, y1: 390, h: 160, style: 1, heli: true });
-  lm({ name: 'Marunouchi Center', kind: 'W', px0: -40, px1: 100, y0: 265, y1: 395, h: 100, style: 2 });
+  lm({ name: 'Otemachi north', fam: 3, kind: 'W', px0: -60, px1: 150, y0: -120, y1: 140, h: 120, style: 1 });
+  lm({ name: 'Otemachi east', fam: 1, kind: 'W', px0: 175, px1: 395, y0: 20, y1: 150, h: 95, style: 1 });
+  lm({ name: 'Marunouchi Oazo', fam: 0, kind: 'W', px0: 132, px1: 212, y0: 228, y1: 340, h: 150, style: 0, heli: true });
+  lm({ name: 'Nippon Life Marunouchi', fam: 1, kind: 'W', px0: 245, px1: 345, y0: 228, y1: 390, h: 160, style: 1, heli: true });
+  lm({ name: 'Marunouchi Center', fam: 2, kind: 'W', px0: -40, px1: 100, y0: 265, y1: 395, h: 100, style: 2 });
   lm({ name: 'Marunouchi north (curved)', kind: 'W', custom: 'curved', px0: 235, px1: 338, y0: 385, y1: 560, h: 70, style: 2,
     poly: [[235, 385], [300, 385], [318, 403], [332, 438], [338, 478], [332, 518], [313, 548], [290, 560], [235, 560]] });
-  lm({ name: 'Shin-Marunouchi', kind: 'W', px0: 10, px1: 250, y0: 455, y1: 605, h: 198, style: 0, heli: true });
+  lm({ name: 'Shin-Marunouchi', fam: 3, kind: 'W', px0: 10, px1: 250, y0: 455, y1: 605, h: 198, style: 0, heli: true });
   // KITTE (the former Tokyo Central Post Office) and JP Tower behind it: built by kitte() below
   lm({ name: 'KITTE', kind: 'W', custom: 'kitte', px0: -90, px1: 228, y0: 1340, y1: 1578, h: 31, style: 2,
     rectsPx: [[-90, 110, 1340, 1578], [110, 150, 1380, 1578], [150, 190, 1420, 1578], [190, 228, 1460, 1578]] });   // the cut corner
-  lm({ name: 'Tokyo Building', kind: 'W', px0: 115, px1: 205, y0: 1625, y1: 1870, h: 164, style: 0, taper: true, heli: true });
-  lm({ name: 'Marunouchi Park Building', kind: 'W', px0: -60, px1: 105, y0: 1700, y1: 2060, h: 157, style: 0, heli: true });
+  lm({ name: 'Tokyo Building', fam: 5, kind: 'W', px0: 115, px1: 205, y0: 1625, y1: 1870, h: 164, style: 0, taper: true, heli: true });
+  lm({ name: 'Marunouchi Park Building', fam: 1, kind: 'W', px0: -60, px1: 105, y0: 1700, y1: 2060, h: 157, style: 0, heli: true });
   // Yaesu (east)
-  lm({ name: 'Yaesu courtyard', kind: 'W', nopod: true, px0: 690, px1: 810, y0: 392, y1: 545, h: 60, style: 1 });
-  lm({ name: 'Yaesu tower', kind: 'W', nopod: true, px0: 805, px1: 910, y0: 520, y1: 688, h: 150, style: 0, heli: true });
+  lm({ name: 'Yaesu courtyard', fam: 4, kind: 'W', nopod: true, px0: 690, px1: 810, y0: 392, y1: 545, h: 60, style: 1 });
+  lm({ name: 'Yaesu tower', fam: 0, kind: 'W', nopod: true, px0: 805, px1: 910, y0: 520, y1: 688, h: 150, style: 0, heli: true });
   /* ---- the Yaesu side: one continuous, asymmetric station frontage
      standing right against the viaduct (its footprint follows the
      corridor edge, so it even steps round the Shinkansen buffers):
@@ -3146,14 +3053,8 @@ const cityFar = new THREE.Group();
     g.clearGroups();
     return g;
   }
-  function facadeMesh(geos, style, opts, rep = [1 / 14, -1 / 15]) {
-    const mat = cityWindowMaterial(style, opts); setFacadeRepeat(mat, rep[0], rep[1]); cityMats.push(mat);
-    const m = new THREE.Mesh(geos.length > 1 ? BufferGeometryUtils.mergeGeometries(geos.map(g => g.index ? g.toNonIndexed() : g)) : geos[0], mat);
-    m.castShadow = m.receiveShadow = true;
-    const grp = new THREE.Group(); grp.add(m); cityNear.add(grp); return m;
-  }
   function customBuilding(b) {
-    if (b.custom === 'curved') { facadeMesh([extrudePx(b.poly, b.h)], b.style, { roughness: 0.6, metalness: 0.15 }); return; }
+    if (b.custom === 'curved') { cityWalls(b.poly.map(pxPt), 0, b.h, FAM.ribbon); return; }
     if (b.custom === 'kitte') kitte();
   }
   /* KITTE: the 1931 post office — five storeys of white tile and a regular
@@ -3163,14 +3064,11 @@ const cityFar = new THREE.Group();
      is cut on the same diagonal. */
   function kitte() {
     const old = [[-90, 1340], [110, 1342], [228, 1460], [228, 1522], [-90, 1522]];
-    // five tall storeys: a coarser window grid than the office towers
-    const oldM = facadeMesh([extrudePx(old, 28.5)], 1, { color: 0xf6f4ee, roughness: 0.8, metalness: 0 }, [1 / 24, -1 / 52]);
+    cityWalls(old.map(pxPt), 0, 28.5, FAM.kitte);
     // parapet and the thin white cornice at the top of the old building
     const cornice = extrudePx(old, 1.2, 28.5);
-    const podium = extrudePx([[-90, 1523], [228, 1523], [228, 1578], [-90, 1578]], 40);
-    const tower = extrudePx([[-82, 1392], [38, 1392], [84, 1438], [84, 1570], [-82, 1570]], 200);
-    facadeMesh([podium], 1, { color: 0xd8d6cf, roughness: 0.75, metalness: 0.05 });
-    const tm = facadeMesh([tower], 0, { roughness: 0.25, metalness: 0.5 });
+    cityWalls([[-90, 1523], [228, 1523], [228, 1578], [-90, 1578]].map(pxPt), 0, 40, FAM.stone);
+    cityWalls([[-82, 1392], [38, 1392], [84, 1438], [84, 1570], [-82, 1570]].map(pxPt), 0, 200, FAM.fins);
     const white = new THREE.MeshStandardMaterial({ color: 0xf7f6f1, roughness: 0.7 });
     const cm = new THREE.Mesh(cornice, white); cm.castShadow = true; cityNear.add(cm);
     // triangular atrium roof (glass, a low pyramid) behind the bent facade
@@ -3187,14 +3085,12 @@ const cityFar = new THREE.Group();
     const lg = extrudePx(gpoly, 0.25, 29.7); const lm2 = new THREE.Mesh(lg, lawn); lm2.receiveShadow = true; cityNear.add(lm2);
     plantTrees({ rx: 1.3, ry: 1.2, cy: 1.8, n: 26, size: 1.1, trunk: 0.07, seed: 3 }, [[125, 1368], [145, 1390], [165, 1410], [185, 1430], [205, 1452], [214, 1478]].map(q => { const [x, z] = pxPt(q); return [x, 29.9, z, 1]; }), cityNear, 0.27);
     heliPads.push([...(() => { const c = pxPt([0, 1478]); return [c[0], 200.02, c[1]]; })(), 12]);
-    void oldM; void tm;
   }
   for (const b of LM) {
     if (b.custom) { customBuilding(b); continue; }
     const w = b.x1 - b.x0, d = b.z1 - b.z0;
     const pod = b.kind !== 'EE' && !b.nopod && b.h > 60 ? 31 : 0;
-    const g = makeBuilding((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, w, d, b.h, !!b.taper, b.style, !!b.heli, pod);
-    cityNear.add(g);
+    makeBuilding((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, w, d, b.h, !!b.taper, b.fam != null ? 10 + b.fam : b.style, !!b.heli, pod);
     if (b.heli) heliPads.push([(b.x0 + b.x1) / 2, b.h + 0.02, (b.z0 + b.z1) / 2, pod ? Math.min(w - 10, d - 10) * 0.6 : Math.min(w, d) * (b.taper ? 0.5 : 0.62)]);
   }
 
@@ -3264,23 +3160,10 @@ const cityFar = new THREE.Group();
       if (!lotOK(xa, xb, za, zb)) continue;
       const near = Math.abs((za + zb) / 2) < 420;
       const h = Math.min(190, (near ? 95 : 45) + rng() * (near ? 95 : 70));
-      const b = makeBuilding((xa + xb) / 2, (za + zb) / 2, xb - xa, zb - za, h, h > 80 && rng() < 0.6, undefined, false, 31);
-      (xa > -150 ? cityNear : cityFar).add(b);
+      makeBuilding.call(xa <= -150, (xa + xb) / 2, (za + zb) / 2, xb - xa, zb - za, h, h > 80 && rng() < 0.6, undefined, false, 31);
     }
   }
   // Yaesu → Nihonbashi/Kyobashi: small lots, merged per style and district
-  const small = new Map();
-  const lotGeo = (x, z, w, d, h) => {
-    const g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv;
-    const ox = (rng() * 40) | 0, oy = (rng() * 40) | 0;
-    for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) {
-      const i = f * 4 + v;
-      if (f === 2 || f === 3) { uv.setXY(i, 0.004, 0.004); continue; }     // plain roof
-      const span = f < 2 ? d : w;
-      uv.setXY(i, ox + uv.getX(i) * span / 13, oy + uv.getY(i) * h / 15);
-    }
-    return g.translate(x, h / 2, z).toNonIndexed();
-  };
   for (const [ox0, ox1, z0, z1] of blocksOf(NS_E, EW_E)) {
     const zc = (z0 + z1) / 2, x0 = SOTO(zc) + ox0, x1 = SOTO(zc) + ox1, w = x1 - x0, d = z1 - z0;
     if (w < 10 || d < 10) continue;
@@ -3292,9 +3175,8 @@ const cityFar = new THREE.Group();
       if (!lotOK(xa, xb, za, zb)) continue;
       let h = 18 + rng() * 38;
       if (rng() < 0.12) h = 70 + rng() * 60;
-      const style = (rng() * 3) | 0, key = style + ':' + Math.floor(zc / 250);
-      if (!small.has(key)) small.set(key, []);
-      small.get(key).push(lotGeo((xa + xb) / 2, (za + zb) / 2, xb - xa, zb - za, h));
+      const x = (xa + xb) / 2, z = (za + zb) / 2, fam = [4, 2, 4, 5, 4, 1, 0, 4][(rng() * 8) | 0], seed = cityBox(x, z, xb - xa, zb - za, 0, h, fam, { far: true });
+      if (rng() < 0.7) cityBox(x + (rng() - 0.5) * 4, z + (rng() - 0.5) * 4, (xb - xa) * (0.25 + rng() * 0.2), (zb - za) * (0.25 + rng() * 0.2), h, 2 + rng() * 2.5, FAM.plant, { far: true, seed });
     }
   }
   // the ring between the Yaesu frontage and Sotobori-dori, and anything
@@ -3312,28 +3194,10 @@ const cityFar = new THREE.Group();
         if (side < 0 ? x - w / 2 < limit : x + w / 2 > limit) break;
         const h = Math.min(160, 40 + rng() * 80);
         if (!lotOK(x - w / 2, x + w / 2, zC - d / 2 + 2, zC + d / 2 - 2)) continue;
-        cityNear.add(makeBuilding(x, zC, w, d - 4, h, rng() < 0.45, undefined, false, side < 0 ? 31 : 0));
+        makeBuilding(x, zC, w, d - 4, h, rng() < 0.45, undefined, false, side < 0 ? 31 : 0);
       }
       z += d + gap;
     }
-  }
-  if (podiumGeos.length) {
-    const mat = cityWindowMaterial(1, { color: 0xf2e4cf, roughness: 0.85, metalness: 0 });
-    const obc = mat.onBeforeCompile;          // a busy-office seed: most podium floors stay lit in the evening
-    mat.onBeforeCompile = sh => { obc(sh); sh.uniforms.uSeed.value = 101; };
-    setFacadeRepeat(mat, 1, 1); cityMats.push(mat);
-    const mesh = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(podiumGeos), mat);
-    mesh.castShadow = mesh.receiveShadow = true; mesh.userData.noFade = true;
-    cityNear.add(mesh);
-  }
-  for (const [key, geos] of small) {
-    const mat = cityWindowMaterial(+key.split(':')[0], { roughness: 0.6, metalness: 0.1 });
-    setFacadeRepeat(mat, 1, 1);
-    cityMats.push(mat);
-    const mesh = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(geos), mat);
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.userData.noFade = true;
-    cityFar.add(mesh);
   }
   // pavements: every block is a slightly raised, lighter slab, so the
   // streets read from above like on the map
@@ -3398,49 +3262,23 @@ const cityFar = new THREE.Group();
     const east = b.follow ? west.map(([x, z]) => [x + b.w, z]).reverse()
       : b.sail ? [[b.x1, b.z1], [b.x1 + 12, (b.z0 + b.z1) / 2], [b.x1, b.z0]]      // GranTokyo's pointed glass 'sail'
       : [[b.x1, b.z1], [b.x1, b.z0]];
-    const all = west.concat(east), shape = new THREE.Shape();
-    shape.moveTo(all[0][0], -all[0][1]);
-    for (let i = 1; i < all.length; i++) shape.lineTo(all[i][0], -all[i][1]);
-    let g = new THREE.ExtrudeGeometry(shape, { depth: b.h, bevelEnabled: false, curveSegments: 1 });
-    g.rotateX(-Math.PI / 2);
-    const uv = g.attributes.uv, cap = g.groups[0];
-    for (let i = cap.start; i < cap.start + cap.count; i++) uv.setXY(i, 0.05, -0.06);   // plain roof
-    g.clearGroups();
-    const parts = [g];
+    const seed = cityWalls(west.concat(east), 0, b.h, b.fam ?? [FAM.curtain, FAM.stone, FAM.ribbon][style]);
     if (b.plant) {                                    // rooftop plant on the low blocks
       const xc = (Math.max(...west.map(p => p[0])) + b.x1) / 2, zc = (b.z0 + b.z1) / 2;
       for (const [dx, dz, sx, sz, sy] of [[-4, -8, 12, 10, 4], [6, 10, 9, 14, 3], [0, 26, 8, 8, 5]])
-        if (Math.abs(dz) < (b.z1 - b.z0) / 2 - 6)
-          parts.push(plainAll(new THREE.BoxGeometry(sx, sy, sz)).translate(xc + dx, b.h + sy / 2, zc + dz).toNonIndexed());
+        if (Math.abs(dz) < (b.z1 - b.z0) / 2 - 6) cityBox(xc + dx, zc + dz, sx, sz, b.h, sy, FAM.plant, { seed });
     }
-    if (parts.length > 1) g = BufferGeometryUtils.mergeGeometries(parts);
-    const mat = cityWindowMaterial(style, { roughness: style === 0 ? 0.35 : 0.7, metalness: style === 0 ? 0.4 : 0.1 });
-    setFacadeRepeat(mat, 1 / 14, -1 / 15);
-    cityMats.push(mat);
-    const m = new THREE.Mesh(g, mat);
-    m.castShadow = m.receiveShadow = true;
-    const grp = new THREE.Group(); grp.add(m);
-    cityNear.add(grp);
     if (b.heli) {
       const xs = Math.max(...west.map(p => p[0]));
       heliPads.push([(xs + b.x1) / 2, b.h + 0.02, (b.z0 + b.z1) / 2, Math.min(b.x1 - xs, b.z1 - b.z0) * 0.6]);
     }
-    return m;
   }
   for (const b of hug) hugMesh(b, b.style);
   // GranTokyo North: the Daimaru podium runs along the tracks, the tower
   // stands on its far (east) side
   {
     const w = 40, x1 = GTN.x1 - 12, x0 = x1 - w, z0 = GTN.z0 + 5, z1 = GTN.z1 - 5;
-    const shape = new THREE.Shape(), pts = [[x0, z0], [x1, z0], [x1 + 12, (z0 + z1) / 2], [x1, z1], [x0, z1]];   // pointed glass 'sail'
-    shape.moveTo(pts[0][0], -pts[0][1]); for (const [px, pz] of pts.slice(1)) shape.lineTo(px, -pz);
-    const g = new THREE.ExtrudeGeometry(shape, { depth: 205, bevelEnabled: false, curveSegments: 1 }).rotateX(-Math.PI / 2);
-    const uv = g.attributes.uv, cap = g.groups[0];
-    for (let i = cap.start; i < cap.start + cap.count; i++) uv.setXY(i, 0.05, -0.06);
-    g.clearGroups();
-    const mat = cityWindowMaterial(0, { roughness: 0.3, metalness: 0.45 }); setFacadeRepeat(mat, 1 / 14, -1 / 15); cityMats.push(mat);
-    const tm = new THREE.Mesh(g, mat); tm.castShadow = tm.receiveShadow = true;
-    const tg = new THREE.Group(); tg.add(tm); cityNear.add(tg);
+    cityWalls([[x0, z0], [x1, z0], [x1 + 12, (z0 + z1) / 2], [x1, z1], [x0, z1]], 0, 205, FAM.curtain);          // pointed glass 'sail'
     heliPads.push([(x0 + x1) / 2, 205.02, (z0 + z1) / 2, Math.min(w, z1 - z0) * 0.62]);
   }
   // GranRoof: glass deck + white folded membrane, both following the curve
@@ -3464,6 +3302,8 @@ const cityFar = new THREE.Group();
     cityNear.add(membrane);
     cityNear.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(mastGeo), new THREE.MeshStandardMaterial({ color: 0xd8d8d4, roughness: 0.5, metalness: 0.3 })));
   }
+
+  cityBuild(cityNear, cityFar);
 
   // rooftop helipads (green squares with a white H): two draw calls
   {
@@ -3909,7 +3749,7 @@ const cityFar = new THREE.Group();
           asp.push(new THREE.PlaneGeometry(e.w, e.len + e.w * 0.6).rotateX(-Math.PI / 2).rotateY(yaw).translate((e.a.x + e.b.x) / 2, 0.2, (e.a.z + e.b.z) / 2));
         }
         if (asp.length) {
-          const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(asp), worldMat(asphaltTex, 5, { color: 0xb4b6ba, roughness: 0.95 }));
+          const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(asp), worldMat(asphaltTex, 5, { color: 0xc6c1b8, roughness: 0.95 }));
           m.receiveShadow = true; m.userData.noFade = m.userData.noOcclude = true; cityFar.add(m);
         }
       }
@@ -6813,14 +6653,14 @@ const sound = (() => {
 /* ================================================================
    Day / Night
 ================================================================ */
-const dayTop = new THREE.Color(0x3d7ad6), dayBot = new THREE.Color(0xcfe4f7);
+const dayTop = new THREE.Color(0x4f86cc), dayBot = new THREE.Color(0xcfe4f7);
 const nightTop = new THREE.Color(0x0a1128), nightBot = new THREE.Color(0x46405a);
 const dayFog = new THREE.Color(0xcfe4f7), nightFog = new THREE.Color(0x1d2440);
 
 // late afternoon: warm only where the sun actually falls; the sky fill,
 // the haze and the shade stay neutral-to-cool (no orange cast)
 const duskTop = new THREE.Color(0x44639f), duskBot = new THREE.Color(0xe9c9a6), duskFog = new THREE.Color(0xcbbdb4);
-const SUN_DUSKC = new THREE.Color(0xffc68c), HEMI_SKY_K = new THREE.Color(0x9cb2e2), HEMI_GND_K = new THREE.Color(0x5c544e);
+const SUN_DUSKC = new THREE.Color(0xffc68c), HEMI_SKY_K = new THREE.Color(0xbdb4bb), HEMI_GND_K = new THREE.Color(0x5c544e);
 const _cloudK = new THREE.Vector3(1.0, 0.72, 0.52), _cloudN = new THREE.Vector3(0.05, 0.06, 0.09);
 function updateDayNight(dt) {
   const k = Math.min(1, dt * 1.6);
@@ -6845,7 +6685,7 @@ function updateDayNight(dt) {
   hemiLight.color.copy(HEMI_SKY_D).lerp(HEMI_SKY_K, d).lerp(HEMI_SKY_N, b);
   hemiLight.groundColor.copy(HEMI_GND_D).lerp(HEMI_GND_K, d).lerp(HEMI_GND_N, b);
   skyUniforms.sunGlow.value = (1 + 1.3 * d) * (1 - b);
-  skyUniforms.moonGlow.value = b;
+  skyUniforms.moonGlow.value = b; skyUniforms.uDuskK.value = d * (1 - b);
   const env = envMaps.update(Math.round(b * 1000) / 1000, Math.round(d * 1000) / 1000);
   if (scene.environment !== env) scene.environment = env;
   stationU.uNight.value = L;
@@ -6855,7 +6695,6 @@ function updateDayNight(dt) {
   renderer.toneMappingExposure = 1.0 - b * 0.02;
   roofLightMat.emissiveIntensity = 0.55 * (1 - L) + L * 1.1;
   for (const m of station.userData.glowMats) m.emissiveIntensity = L * 1.1;
-  for (const m of cityMats) m.emissiveIntensity = L * 1.0;
   for (const m of trainGlowMats) m.emissiveIntensity = Math.max(b, 0.18 * d) * TRAIN_GLOW;
   for (const m of haloMats) m.opacity = 0.08 + L * 0.5;
   if (trainProbe) trainProbe.maybeCapture();
