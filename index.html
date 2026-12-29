@@ -4318,7 +4318,7 @@ const cityFar = new THREE.Group();
     // who is inside a junction, from which street and turning which way (0 straight on, 1 left, 2 right): nobody drives into a path that crosses one still being driven
     const turnOf = (v, n) => { const e = v.e, q = v.nx; if (!q || q === e) return 2; const sg = v.fwd ? 1 : -1, dx = e.dx * sg, dz = e.dz * sg, k = q.a === n ? 1 : -1, nx = q.dx * k, nz = q.dz * k; return nx * dx + nz * dz > 0.7 ? 0 : dz * nx - dx * nz > 0 ? 1 : 2; };
     const enter = (v, n) => { v.jn = n; v.je = v.e; v.jl = v.ln * lanesOf(v.e) | 0; v.jt = turnOf(v, n); (n.inn || (n.inn = [])).push(v); };
-    const clearFor = (v, n) => { if (!n.inn) return true; n.inn = n.inn.filter(o => o.jn === n && o.mode === 'grid' && (o.e === o.je || (o.e.a === n || o.e.b === n) && o.s < n.cut * 0.45 + o.K.L / 2)); const t = turnOf(v, n), l = v.ln * lanesOf(v.e) | 0;
+    const clearFor = (v, n) => { if (!n.inn) return true; n.inn = n.inn.filter(o => o.jn === n && o.mode === 'grid' && (o.e === o.je || (o.e.a === n || o.e.b === n) && o.s < n.cut * 0.8 + o.K.L / 2)); const t = turnOf(v, n), l = v.ln * lanesOf(v.e) | 0;
       return n.inn.every(o => { if (o === v) return true; if (o.je === v.e) return o.jl === l || t === o.jt || t + o.jt < 2 && (t === 1) === (l > o.jl); if (o.je.axis !== v.e.axis) return false; return t === 2 ? o.jt === 2 : o.jt !== 2; }); };
     for (const n of nodes) n.cut = Math.max(...n.e.map(q => q.w), 0) / 2 + 5.4;
     const laneAt = (E, v) => { const n = lanesOf(E); return E.w > 30 ? E.w / 4 : ((v.ln * n | 0) + 0.5) * halfRoad(E) / n; };       // from the middle of the street
@@ -4367,7 +4367,7 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
           v.s += v.v * dt;
           if (v.s >= e.len) {                                                  // on to the next street
             const n = end, Z = PZ.find(q => q.mouth === n);
-            if (Z && Z.n < 7 && (v.nx === e || Math.random() < 0.35) && !cars.some(o => o.mode === 'plz' && o.Z === Z && o.s - o.off < o.K.L / 2 + v.K.L + 3)) { visit(v, Z); v.s = 0; v.nx = null; v.go = false; }   // turn into the traffic plaza
+            if (Z && Z.n < 7 && (v.nx === e || v.back || Math.random() < 0.35) && !cars.some(o => o.mode === 'plz' && o.Z === Z && o.s - o.off < o.K.L / 2 + v.K.L + 3)) { visit(v, Z); v.s = 0; v.nx = null; v.go = v.back = false; }   // turn into the traffic plaza
             else if (v.nx === e || !v.nx) { const bk = lanes.get(laneKey(e, !v.fwd, v)), t0 = bk && bk[0]; if (!t0 || t0.s > t0.K.L / 2 + half + 3) { v.s = 0; v.fwd = !v.fwd; v.v = 0; v.uhold = 3 + Math.random() * 5; v.go = false; v.nx = null; (bk || lanes.set(laneKey(e, v.fwd, v), []).get(laneKey(e, v.fwd, v))).unshift(v); } else { v.s = e.len; v.v = 0; } }  // dead end (drop-off): stop, turn round
             else { v.s -= e.len; v.fwd = v.nx.a === n; v.e = v.nx; v.go = false; v.nx = null; const L = lanes.get(nk); if (L) { v.lead = L[0] || null; L.unshift(v); } else lanes.set(nk, [v]); }
           }
@@ -4376,8 +4376,10 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
             const Z = v.home, m = Z.mouth;
             if (m && Z.n < 7 && (v.px - camera.position.x) ** 2 + (v.pz - camera.position.z) ** 2 > 260 * 260 &&
                 (m.x - camera.position.x) ** 2 + (m.z - camera.position.z) ** 2 > 140 * 140) {
-              const e0 = m.e[0], far = e0 ? (e0.a === m ? e0.b : e0.a) : null;
-              visit(v, Z, far); v.init = false;
+              // it joins the street that leads there like any other car, if there is a gap to join
+              const e0 = m.e[0], fw = e0 && e0.b === m, k0 = e0 && laneKey(e0, fw, v), t0 = e0 && (lanes.get(k0) || none)[0];
+              if (e0 && (!t0 || t0.s > (t0.K.L + v.K.L) / 2 + 4)) { const A = v.lead; for (const o of cars) if (o.lead === v) o.lead = A; Object.assign(v, { e: e0, fwd: fw, s: 0.5, nx: null, go: false, jn: null, lead: t0 || null, back: true, init: false, homeT: 60 }); const L = lanes.get(k0); if (L) L.unshift(v); else lanes.set(k0, [v]); }
+              else v.homeT = 3;
             } else v.homeT = 10;
           }
         }
@@ -4394,7 +4396,9 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
           else if (!v.stopped && v.s >= v.sStop - 0.4) { v.hold = v.dwell; limit = v.s; }
           const u0 = v.s - v.off;                                                // one file round the loop: measure along it
           for (const o of cars) { if (o === v || o.mode !== 'plz' || o.Z !== v.Z) continue; const du = o.s - o.off - u0; if (du > 0 || (du === 0 && o.K.L > v.K.L)) limit = Math.min(limit, v.s + du - (o.K.L + v.K.L) / 2 - 1.6); }
-          { const e0 = v.Z.mouth && v.Z.mouth.e[0]; if (e0 && v.s > path.L - 14) { const T = (lanes.get(laneKey(e0, e0.a === v.Z.mouth, v)) || none)[0]; if (T && T.s < (T.K.L + v.K.L) / 2 + 2 || cars.some(o => o.mode === 'grid' && o.go && Math.hypot(o.px - v.Z.mouth.x, o.pz - v.Z.mouth.z) < 11)) limit = Math.min(limit, path.L - 7); } }
+          { const e0 = v.Z.mouth && v.Z.mouth.e[0]; if (e0 && v.s > path.L - 18 && v.s < path.L - v.K.L / 2 - 4) { const T = (lanes.get(laneKey(e0, e0.a === v.Z.mouth, v)) || none)[0]; if (T && T.s < (T.K.L + v.K.L) / 2 + 2 || cars.some(o => o.mode === 'grid' && o.go && Math.hypot(o.px - v.Z.mouth.x, o.pz - v.Z.mouth.z) < 11)) limit = Math.min(limit, path.L - v.K.L / 2 - 5.4); }
+            // those coming in and those going out share the neck: whoever is in it goes first
+            const hl = v.K.L / 2; if (v.s < 9 - hl + 2 && cars.some(o => o !== v && o.mode === 'plz' && o.Z === v.Z && o.s > o.path.L - 30 && o.s < o.path.L - 4)) limit = Math.min(limit, Math.max(v.s, 9 - hl)); else if (v.s > path.L - 34 && v.s < path.L - 28 && cars.some(o => o !== v && o.mode === 'plz' && o.Z === v.Z && o.s > 2 && o.s < 26 + o.K.L / 2)) limit = Math.min(limit, path.L - 28.5); }
           const want = Math.max(0, Math.min(v.vmax, (limit - v.s) * 0.9));
           v.v += Math.max(-5 * dt, Math.min(2 * dt, want - v.v)); v.s += v.v * dt;
           if (v.s >= path.L) { leavePlaza(v); }
