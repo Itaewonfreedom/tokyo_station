@@ -896,6 +896,9 @@ vec4 stationLight(vec3 pv, vec3 nv) {
     vec2 sv = (p.xz + ${STREET_R}.) / ${2 * STREET_R}.; if (sv.x > 0. && sv.x < 1. && sv.y > 0. && sv.y < 1.) c += vec3(1.0, 0.85, 0.64) * texture2D(uStreet, sv).r * 3.9 * up * (1. - smoothstep(5., 8.5, p.y)) * uNight;
   }
   if (uDark < .99 && p.y < 7.2) c += vec3(.62, .58, .52) * (max(-(R * nv).y, 0.) * (1. - uDark));                  // sunlit paving lights what hangs over it
+  if (uNight > .01 && p.z > 160. && p.z < 262. && p.y < 14.) {                    // the two flood lamps of the depot south of the platforms
+    vec3 N = normalize(R * nv), a = vec3(1.5, 18.7, 186.) - p, b = vec3(-5.7, 18.7, 221.) - p; float da = dot(a, a), db = dot(b, b);
+    c += vec3(1., .95, .84) * uNight * 270. * (max(dot(N, a) / sqrt(da), 0.) / (da + 40.) * exp(-da * .0011) + max(dot(N, b) / sqrt(db), 0.) / (db + 40.) * exp(-db * .0011)); }
   if (uNight > .01 && p.x > -79. && p.x < -53. && abs(p.z) < 138.) c += facadeGlow(p, normalize(R * nv)) * uNight;
   return vec4(sky, c);
 }
@@ -1672,6 +1675,9 @@ crossRails('KA', 'YA', 100, 118, -1);
 crossRails('YB', 'KB', 100, 118, -1);
 crossRails('UTN', 'UTS', 140, 158, -1);
 crossRails('CH1', 'CH2', 118, 138, -1);
+// the permanent-way depot in the wide gap south of the platforms: a siding off the line beside it
+const depotX = z => (lineXAt('TLS', z) + lineXAt('TKS1', z)) / 2, sidingX = z => lerp(depotX(z) + 4, lineXAt('TLS', z), smooth(Math.min(1, Math.max(0, (z - 236) / 56))));
+railPath(sidingX, 176, 292, { narrow: true, under: true }); addBuffer(sidingX(175.5), 175.5, DECK, 1);
 
 mergeStatic(railBits, scene, 400);
 // beds: one mesh per material per 200m chunk (frustum culling still works)
@@ -3424,6 +3430,7 @@ const cityChunks = new Map();
 let citySeed = 0;
 // is (x, z) inside the outline, which its box only covers roughly?
 const inOutline = (P, x, z) => { if (!P) return true; let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, az] = P[i], [bx, bz] = P[j]; if (az > z !== bz > z && x < (bx - ax) * (z - az) / (bz - az) + ax) c = !c; } return c; };
+const PARKED = [];                                // [x, z, heading] of the bays in the small car parks
 const HOUSES = [];                                // [x0, x1, z0, z1, foot, head] of every block of the city: no camera stands against one or looks through one
 // a soft dark skirt on the ground along every wall: buildings stand on the pavement instead of hovering over it
 const shadeChunks = new Map();
@@ -3931,6 +3938,33 @@ const cityFar = new THREE.Group();
     cityNear.add(membrane);
     cityNear.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(mastGeo), new THREE.MeshStandardMaterial({ color: 0xd8d8d4, roughness: 0.5, metalness: 0.3 })));
   }
+  // blocks the city left bare: small ones become coin car parks, larger ones pocket parks (trees round a lawn, a path, benches)
+  { const G = 3, tar = [], line = [], sign = [], post = [], lawn = [], wood = [], wall = [], trees = []; let nth = 0;
+    const quad = (list, X, u0, u1, z0, z1, y) => { const a = [X(u0, z0), y, z0], b = [X(u1, z0), y, z0], c = [X(u1, z1), y, z1], d = [X(u0, z1), y, z1]; list.push(...a, ...d, ...c, ...a, ...c, ...b); };
+    for (const [bx0, bx1, z0, z1, tl = 0, tr = 0] of blockPave) {
+      if (Math.abs((z0 + z1) / 2) > 640 || bx0 > 300 || bx1 < -300) continue;
+      const zc = (z0 + z1) / 2, X = (x, z) => x + lerp(tl, tr, (x - bx0) / (bx1 - bx0)) * (z - zc), nx = Math.floor((bx1 - bx0 - 7) / G), nz = Math.floor((z1 - z0 - 7) / G), x0 = bx0 + 3.5, y0 = z0 + 3.5; if (nx < 4 || nz < 4) continue;
+      const free = new Uint8Array(nx * nz); for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const z = y0 + (j + 0.5) * G, x = X(x0 + (i + 0.5) * G, z), e = corridorEdges(z), m = G / 2 + 1; free[j * nx + i] = !(x > e.left - 7 && x < e.right + 7 || x > -140 && x < -50 && z > -132 && z < 105 || x > GR.x0 - 5 && x < 170 && z > -10 && z < 165 || x > SITE.x0 - 4 && x < SITE.x1 + 4 && z > SITE.z0 - 4 && z < SITE.z1 + 4 || HOUSES.some(h => h[4] < 1 && x > h[0] - m && x < h[1] + m && z > h[2] - m && z < h[3] + m) || z < -250 && riverDist(x, z) < RIVER_HW + 14); }
+      for (let round = 0; round < 2; round++) {                       // the largest bare rectangle, twice
+        let best = null; const up = new Int16Array(nx); for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { up[i] = free[j * nx + i] ? up[i] + 1 : 0; for (let k = i, h = 99; k >= 0 && up[k]; k--) { h = Math.min(h, up[k]); const w = i - k + 1; if (w >= 4 && h >= 4 && (!best || w * h > best[4])) best = [k, i, j - h + 1, j, w * h]; } }
+        if (!best) break; const [i0, i1, j0, j1, A] = best; for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) free[j * nx + i] = 0;
+        const a = x0 + i0 * G, b = x0 + (i1 + 1) * G, c = y0 + j0 * G, d = y0 + (j1 + 1) * G, w = b - a, l = d - c, seed = nth++;
+        if (A * G * G < 620) {                                         // bays along both long sides, an aisle between them if there is room
+          quad(tar, X, a, b, c, d, 0.225); const two = w > 15.5, n = Math.floor((l - 1) / 2.5), o = (l - n * 2.5) / 2;
+          for (const [s, on] of [[0, true], [1, two]]) if (on) for (let k = 0; k <= n; k++) { const z = c + o + k * 2.5, u0 = s ? b - 5.2 : a + 0.4; quad(line, X, u0, u0 + 4.8, z - 0.05, z + 0.05, 0.235); if (k < n) { const cz = z + 1.25; PARKED.push([X(u0 + 2.3, cz), cz, s ? Math.PI / 2 : -Math.PI / 2]); wall.push(new THREE.BoxGeometry(0.18, 0.12, 1.7).translate(X(s ? b - 0.75 : a + 0.75, cz), 0.29, cz)); } }
+          const px = X(b - 0.5, c + 0.6), pz = c + 0.6; post.push(new THREE.CylinderGeometry(0.06, 0.06, 4.4, 6).translate(px, 2.3, pz)); sign.push([px, 4.1, pz]); post.push(new THREE.BoxGeometry(0.5, 1.35, 0.4).translate(X(b - 1.4, c + 0.7), 0.9, c + 0.7));
+        } else {                                                       // the pocket park
+          const m = 2.4, mid = (a + b) / 2, pw = 1.6; for (const [u0, u1] of [[a + m, mid - pw], [mid + pw, b - m]]) if (u1 - u0 > 2) { quad(lawn, X, u0, u1, c + m, d - m, 0.25); for (const [z, k] of [[c + m, 1], [d - m, 1]]) wall.push(new THREE.BoxGeometry(u1 - u0, 0.28, 0.2).translate(X((u0 + u1) / 2, z), 0.24, z)); for (let z = c + m + 2.2, k = 0; z < d - m - 1.5; z += 6.4, k++) for (let q = 0, m = Math.max(1, Math.round((u1 - u0) / 11)), g = (u1 - u0) / m; q < m; q++) trees.push([X(u0 + (q + 0.5) * g + ((k * 0.61 + seed * 0.37 + q * 0.29) % 1 - 0.5) * (g - 3), z), 0.2, z + ((q * 0.53 + k * 0.17) % 1 - 0.5) * 3, 0.85 + (k * 0.37 + q * 0.43 + seed * 0.21) % 1 * 0.45]); }
+          for (let z = c + 4; z < d - 4; z += 8.5) for (const e of [-1, 1]) { const bx = X(mid + e * (pw + 0.45), z); wood.push(new THREE.BoxGeometry(0.44, 0.06, 1.7).translate(bx, 0.62, z)); for (const q of [-0.65, 0.65]) wall.push(new THREE.BoxGeometry(0.38, 0.4, 0.14).translate(bx, 0.4, z + q)); }
+          for (const [u, z] of [[a + 1.1, c + 1.1], [b - 1.1, c + 1.1], [a + 1.1, d - 1.1], [b - 1.1, d - 1.1]]) trees.push([X(u, z), 0.16, z, 0.95]);
+        } } }
+    const flatGeo = P => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(P.length).map((v, i) => (i % 3 === 1 ? 1 : 0)), 3)); return g; };
+    const face = once(canvasTex(64, 96, (g, w, h) => { g.fillStyle = '#f2c21a'; g.fillRect(0, 0, w, h); g.fillStyle = '#16243c'; g.fillRect(5, 5, w - 10, 50); g.fillStyle = '#fff'; g.font = 'bold 46px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('P', w / 2, 31); g.fillStyle = '#16243c'; g.font = `bold 17px "Noto Sans CJK JP","Yu Gothic",sans-serif`; g.fillText('空車', w / 2, 74); }));
+    for (const [g, mat] of [[tar.length && flatGeo(tar), worldMat(asphaltTex, 5, { color: 0x9a978f, roughness: 0.95 })], [line.length && flatGeo(line), new THREE.MeshStandardMaterial({ color: 0xe8e7e0, roughness: 0.85 })], [lawn.length && flatGeo(lawn), worldMat(grassTex, 2.4, { color: 0xb2bd98, roughness: 1 })],
+      [post.length && BufferGeometryUtils.mergeGeometries(post.map(q => q.toNonIndexed())), new THREE.MeshStandardMaterial({ color: 0xc8ccca, roughness: 0.5, metalness: 0.3 })], [wall.length && BufferGeometryUtils.mergeGeometries(wall), new THREE.MeshStandardMaterial({ color: 0xaaa59a, roughness: 0.85 })], [wood.length && BufferGeometryUtils.mergeGeometries(wood), new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.75 })],
+      [sign.length && BufferGeometryUtils.mergeGeometries(sign.map(([x, y, z]) => new THREE.BoxGeometry(0.9, 1.35, 0.16).translate(x, y, z))), new THREE.MeshStandardMaterial({ map: face, roughness: 0.4 })]]) if (g) { const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.userData.noFade = m.userData.noOcclude = true; cityFar.add(m); }
+    if (trees.length) plantTrees(TREE.street, trees, cityFar, 0.25);
+  }
   // the Yaesu forecourt: a broad pavement under the GranRoof with the taxi rank along its kerb, a planted median,
   // and the bus stops on an island beside Sotobori-dori. Everything leans with that street.
   {
@@ -4169,6 +4203,7 @@ const cityFar = new THREE.Group();
       for (let x = C.x0 + 2.25; x < C.x1 - 1; x += 2.5) { spots.push([x, C.z0 + 3, Math.PI]); spots.push([x, C.z1 - 3, 0]); }
       const I = TPLAZAS[1].parking;
       if (I) for (let z = I[2] + 1.25; z < I[3]; z += 2.5) spots.push([I[0] + 2.6, z, Math.PI / 2]);
+      for (const p of PARKED) spots.push(p);
       for (const [x, z, yaw] of spots) if (Math.random() < 0.72)
         cars.push(mk(Math.random() < 0.85 ? 'car' : 'van', { mode: 'park', px0: x, pz0: z, pyaw: yaw, vmax: 0 }));
     }
@@ -4257,6 +4292,9 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
           }
           if (tail && (v.go || !cross)) limit = Math.min(limit, e.len + tail.s - tail.K.L / 2 - half - 2.5);
           if (v.lead) limit = Math.min(limit, v.lead.s - v.lead.K.L / 2 - half - 2.5);
+          // round a bend into a street with fewer lanes: zip in behind whoever is ahead in the lane beside
+          if (!cross && v.nx && v.nx !== e && v.s > e.len - 44) { const cut = turnOf(v, end) === 1 ? laneAt(e, v) + laneAt(v.nx, v) : 0, m = lanesOf(e)      /* the inside of the bend is that much shorter */, k0 = (e.id * 2 + (v.fwd ? 1 : 0)) * 4, own = v.ln * m | 0; for (let q = 0; q < m; q++) if (q !== own) for (const o of lanes.get(k0 + q) || none) if (o.s > v.s || o.s === v.s && q < own) limit = Math.min(limit, o.s - o.K.L / 2 - half - 2);
+            for (let q = 0, w = (v.nx.id * 2 + (v.nx.a === end ? 1 : 0)) * 4; q < lanesOf(v.nx); q++) { const o = (lanes.get(w + q) || none)[0]; if (o && o.s < 14 + cut) limit = Math.min(limit, e.len + o.s - o.K.L / 2 - half - 2 - cut); } }
           let want = Math.max(0, Math.min(v.vmax, (limit - v.s) * 0.9));
           if (v.uhold > 0) { v.uhold -= dt; want = 0; v.v = 0; }
           v.v += Math.max(-9 * dt, Math.min(2.2 * dt, want - v.v)); if (v.v > want + 3) v.v = want + 3;
@@ -5304,9 +5342,31 @@ const SIG_COL = { R: new THREE.Color(1.9, 0.015, 0.012), Y: new THREE.Color(2.0,
       if (kind < 0.24) { for (let k = 0; k < 4; k++) for (let j = 0; j < 3; j++) K.box(x - 0.34 + j * 0.30 + rr() * 0.03, y + 0.10 + k * 0.20, z + rr() * 0.08, 0.24, 0.18, 2.1, k % 2 ? K0.conc : wood); z += 3.4; }                        // sleepers
       else if (kind < 0.46) { for (let j = 0; j < 4; j++) { K.box(x - 0.45 + j * 0.24, y + 0.25, z + 2.6, 0.07, 0.15, 5.6, rust); K.box(x - 0.45 + j * 0.24, y + 0.18, z + 2.6, 0.13, 0.025, 5.6, rust); } for (const q of [0.4, 2.6, 4.8]) K.box(x - 0.1, y + 0.08, z + q, 1.15, 0.16, 0.2, wood); z += 7.2; }                      // short rails on timbers
       else if (kind < 0.68) { for (let j = 0; j < 2 + rr() * 2; j++) { const h = 0.72 + rr() * 0.16, c = rr() < 0.3 ? blue : bag; K.box(x - 0.1 + rr() * 0.1, y + h / 2, z + j * 1.12, 0.92, h, 0.94, c); K.box(x - 0.08, y + h + 0.05, z + j * 1.12, 0.5, 0.14, 0.46, c); } z += 4.6; }                                             // bags of ballast
-      else if (kind < 0.84) { K.rev(0, x - 0.45, y + 0.62, z, [[0, 0.62], [0.08, 0.62]], 16, wood); K.rev(0, x + 0.35, y + 0.62, z, [[0, 0.62], [0.08, 0.62]], 16, wood); K.rev(0, x - 0.37, y + 0.62, z, [[0, 0.44], [0.72, 0.44]], 14, K0.black); z += 2.8; }                                                                                        // a drum of cable
-      else { K.box(x, y + 0.30, z + 0.9, 1.0, 0.10, 1.7, yel); for (const q of [0.35, 1.45]) for (const e of [-0.45, 0.45]) K.rev(0, x + e, y + 0.14, z + q, [[0, 0.14], [0.06, 0.14]], 10, K0.black); K.box(x, y + 0.72, z + 0.08, 0.9, 0.05, 0.05, yel); for (const e of [-0.42, 0.42]) K.box(x + e, y + 0.52, z + 0.08, 0.05, 0.45, 0.05, yel); K.box(x + 0.1, y + 0.47, z + 1.0, 0.6, 0.24, 0.8, K0.grey); z += 3.6; }                       // the trolley
+      else if (kind < 0.84) { for (const e of [-0.45, 0.35]) K.rev(0, x + e, y + 0.62, z, [[0, 0], [0, 0.62], [0.08, 0.62], [0.08, 0]], 16, wood); K.rev(0, x - 0.37, y + 0.62, z, [[0, 0.44], [0.72, 0.44]], 14, K0.black); z += 2.8; }                                                                                        // a drum of cable
+      else { K.box(x, y + 0.30, z + 0.9, 1.0, 0.10, 1.7, yel); for (const q of [0.35, 1.45]) for (const e of [-0.45, 0.45]) K.rev(0, x + e, y + 0.14, z + q, [[0, 0], [0, 0.14], [0.06, 0.14], [0.06, 0]], 10, K0.black); K.box(x, y + 0.72, z + 0.08, 0.9, 0.05, 0.05, yel); for (const e of [-0.42, 0.42]) K.box(x + e, y + 0.52, z + 0.08, 0.05, 0.45, 0.05, yel); K.box(x + 0.1, y + 0.47, z + 1.0, 0.6, 0.24, 0.8, K0.grey); z += 3.6; }                       // the trolley
       z += 1.5 + rr() * 9; }
+    // ---- the depot itself: a concrete way, huts, stores, and on the siding a tamping machine and a rail wagon
+    { const Y = DECK + 0.05, band = (z, o0, o1, y, col) => { const K = kitAt(z), a = depotX(z - 1), b = depotX(z + 1), P = (e, o, h, d) => [e + o, h, z + d]; K.quad(P(a, o0, y, -1), P(b, o0, y, 1), P(b, o1, y, 1), P(a, o1, y, -1), [0, 1, 0], null, col); K.quad(P(b, o1, DECK - 0.1, 1), P(a, o1, DECK - 0.1, -1), P(a, o1, y, -1), P(b, o1, y, 1), [1, 0, 0], null, col); K.quad(P(a, o0, DECK - 0.1, -1), P(b, o0, DECK - 0.1, 1), P(b, o0, y, 1), P(a, o0, y, -1), [-1, 0, 0], null, col); };
+      // built at the origin, then stood on the curve
+      const stand = (T, x, y, z, yaw) => { const K = kitAt(z), c = Math.cos(yaw), s = Math.sin(yaw); for (let i = 0; i < T.p.length; i += 3) { const [a, b, d] = [T.p[i], T.p[i + 1], T.p[i + 2]], [e, f, g] = [T.n[i], T.n[i + 1], T.n[i + 2]]; K.p.push(a * c + d * s + x, b + y, -a * s + d * c + z); K.n.push(e * c + g * s, f, -e * s + g * c); } for (const v of T.u) K.u.push(v); for (const v of T.c) K.c.push(v); };
+      const yawAt = (f, z) => Math.atan2(f(z + 1) - f(z - 1), 2), gold = lin(0xd9a11a).map(v => v * 1.25), glassy = lin(0x1a2226), W = K0.white;
+      for (let z = 167; z < 250; z += 2) { band(z, -1.8, 1.3, Y + 0.10, K0.conc); kitAt(z).box((depotX(z + 0.99)) - 0.25, Y + 0.104, z + 0.99, 2.9, 0.012, 0.03, K0.dark); if (z % 4 === 3) kitAt(z).box(depotX(z) - 2.0, Y + 0.5, z, 0.05, 0.95, 0.05, K0.pale); const a = depotX(z - 1), b = depotX(z + 1); for (const h of [0.55, 0.95]) kitAt(z).quad([a - 2.0, Y + h, z - 1], [b - 2.0, Y + h, z + 1], [b - 2.0, Y + h + 0.045, z + 1], [a - 2.0, Y + h + 0.045, z - 1], [1, 0, 0], null, K0.pale); }
+      const wheels = (T, zs) => { for (const q of zs) for (const e of [-0.5335, 0.5335]) T.rev(0, e, 0.53 + 0.37, q, [[-0.06, 0], [-0.06, 0.37], [0.06, 0.37], [0.06, 0]], 16, K0.dark); };
+      { // the tamper: driving cabs at both ends, engine room, the open bay with the tamping tines
+        const T = new Kit(); T.box(0, 1.18, 0, 2.3, 0.30, 16.6, K0.dark); for (const e of [-1, 1]) T.box(e * 1.18, 1.22, 0, 0.06, 0.24, 16.4, gold); wheels(T, [-6.6, -4.9, 4.9, 6.6]); for (const q of [-5.75, 5.75]) T.box(0, 0.98, q, 1.7, 0.24, 2.7, K0.black);
+        for (const [z0, z1, h] of [[5.1, 7.9, 2.15], [-7.9, -5.7, 2.0]]) { const m = (z0 + z1) / 2, l = z1 - z0; T.box(0, 1.33 + h / 2, m, 2.62, h, l, gold); T.box(0, 1.33 + h * 0.66, m, 2.66, h * 0.40, l - 0.5, glassy); T.box(0, 1.33 + h * 0.66, m, 2.2, h * 0.42, l + 0.05, glassy); T.box(0, 1.33 + h + 0.05, m, 2.7, 0.10, l + 0.2, W); const f = m > 0 ? z1 : z0, d = Math.sign(m); T.box(0, 1.55, f + d * 0.03, 2.3, 0.26, 0.05, K0.black); for (const e of [-0.85, 0.85]) T.box(e, 1.72, f + d * 0.05, 0.22, 0.16, 0.05, W); T.box(0, 1.33 + h + 0.2, m, 0.22, 0.22, 0.22, K0.yel); }
+        T.box(0, 2.1, -2.9, 2.35, 1.5, 4.9, gold); for (const e of [-1, 1]) for (let k = 0; k < 4; k++) T.box(e * 1.19, 2.05, -4.6 + k * 1.15, 0.04, 0.95, 0.9, K0.grey, { x: PART_UV.louvre, '-x': PART_UV.louvre }); T.box(0.5, 3.05, -3.6, 0.22, 0.5, 0.22, K0.dark); T.box(-0.3, 2.92, -2.2, 1.3, 0.16, 1.6, K0.grey);
+        for (const e of [-1, 1]) { for (const q of [0.1, 2.5, 4.6]) T.box(e * 1.1, 2.2, q, 0.12, 1.75, 0.12, gold); T.box(e * 1.1, 3.1, 2.3, 0.16, 0.18, 5.0, gold); T.box(e * 0.62, 1.75, 1.6, 0.5, 1.1, 0.9, K0.grey); T.box(e * 0.62, 1.75, 3.3, 0.5, 1.1, 0.9, K0.grey); for (const q of [1.25, 1.95, 2.95, 3.65]) { T.box(e * 0.62, 0.95, q, 0.3, 0.7, 0.07, K0.dark); T.rev(1, e * 0.62, 2.25, q, [[0, 0.07], [0.65, 0.07]], 8, K0.pale); } }
+        T.box(0, 3.24, 2.3, 2.3, 0.08, 5.1, W); for (const f of [-8.35, 8.35]) { T.box(0, 1.1, f, 0.3, 0.3, 0.5, K0.black); for (const e of [-0.8, 0.8]) T.rev(2, e, 1.12, f - Math.sign(f) * 0.12, [[-0.2, 0.09], [0.2, 0.09]], 10, K0.dark); }
+        stand(T, sidingX(207), DECK, 207, yawAt(sidingX, 207)); }
+      { const T = new Kit(); T.box(0, 1.12, 0, 2.2, 0.26, 9.4, K0.dark); T.box(0, 1.28, 0, 2.5, 0.08, 9.6, K0.grey); wheels(T, [-3.0, 3.0]); for (const q of [-3.4, 0, 3.4]) { T.box(0, 1.40, q, 2.3, 0.16, 0.18, wood); for (const e of [-1.2, 1.2]) T.box(e, 1.7, q, 0.07, 0.8, 0.07, gold); } for (let j = 0; j < 7; j++) for (let k = 0; k < 2; k++) { T.box(-0.9 + j * 0.3, 1.57 + k * 0.17, 0, 0.07, 0.15, 8.6 - k * 0.5, rust); T.box(-0.9 + j * 0.3, 1.50 + k * 0.17, 0, 0.13, 0.025, 8.6 - k * 0.5, rust); } stand(T, sidingX(189), DECK, 189, yawAt(sidingX, 189)); }
+      // huts and a store of long rails and sleepers on the other side of the way
+      for (const [z, l, c] of [[172, 7.2, wall], [181.5, 5.4, wall2], [224, 7.2, wall2]]) { const T = new Kit(), h = 2.6; T.box(0, h / 2 + 0.2, 0, 2.5, h, l, c); T.box(0, h + 0.26, 0, 2.8, 0.12, l + 0.3, roof); T.box(1.27, 1.2, l / 2 - 1.0, 0.05, 2.0, 0.9, door, { x: PART_UV.door1 }); for (let k = 2.2; k < l - 0.8; k += 1.7) { T.box(1.26, 1.75, l / 2 - k - 0.5, 0.04, 0.85, 1.25, glassy); T.box(1.28, 1.75, l / 2 - k - 0.5, 0.03, 0.05, 1.3, K0.pale); } T.box(1.45, 0.62, -l / 2 + 0.7, 0.42, 0.74, 0.86, K0.pale, { x: PART_UV.acPanel }); T.box(0, 0.1, 0, 2.7, 0.24, l + 0.2, K0.conc); stand(T, depotX(z) - 5.2, DECK, z, yawAt(depotX, z)); }
+      { const T = new Kit(); for (const q of [-7, -2.4, 2.4, 7]) { T.box(0, 0.30, q, 3.2, 0.26, 0.24, wood); for (const e of [-1.65, 1.65]) T.box(e, 0.75, q, 0.08, 1.2, 0.08, K0.grey); } for (let j = 0; j < 10; j++) for (let k = 0; k < 3; k++) { if ((j + k * 3) % 7 === 5) continue; const o = (rr() - 0.5) * 0.8; T.box(-1.42 + j * 0.315, 0.53 + k * 0.2, o, 0.07, 0.15, 17.4, rust); T.box(-1.42 + j * 0.315, 0.455 + k * 0.2, o, 0.13, 0.025, 17.4, rust); } stand(T, depotX(203) - 5.6, DECK, 203, yawAt(depotX, 203)); }
+      for (const [z, o] of [[215.5, -4.6], [217.9, -4.6], [216.6, -7.2], [232, -5], [234.4, -5.1]]) { const T = new Kit(); for (let k = 0; k < 5; k++) for (let j = 0; j < 5; j++) T.box(-0.64 + j * 0.32 + (rr() - 0.5) * 0.04, 0.24 + k * 0.23, (rr() - 0.5) * 0.12, 0.26, 0.2, 2.05, k % 2 ? K0.conc : K0.pale); stand(T, depotX(z) + o, DECK, z, yawAt(depotX, z)); }
+      for (const [z, o] of [[238, -4.2], [239.2, -4.1], [238.4, -5.4], [240.5, -4.6], [228.5, 7.0], [229.7, 7.1], [168.5, 8]]) { const T = new Kit(), h = 0.82, c = o > 0 ? blue : bag; T.box(0, h / 2 + 0.06, 0, 0.95, h, 0.95, c); T.box(0, h + 0.1, 0, 0.5, 0.14, 0.5, c); stand(T, depotX(z) + o, DECK, z, rr() * 1.5); }
+      for (const [z, o] of [[176.5, 0.6], [246, -4]]) { const T = new Kit(); for (const e of [-0.4, 0.4]) T.rev(0, e - 0.04, 0.68, 0, [[0, 0], [0, 0.62], [0.08, 0.62], [0.08, 0]], 18, wood); T.rev(0, -0.32, 0.68, 0, [[0, 0.46], [0.72, 0.46]], 16, K0.black); stand(T, depotX(z) + o, DECK, z, 0.4 + rr()); }
+      for (const z of [186, 221]) { const x = depotX(z) - 2.9; kitAt(z).rev(1, x, DECK, z, [[0, 0.13], [0.8, 0.10], [10.5, 0.06]], 8, K0.mast); kitAt(z).box(x + 0.5, DECK + 10.4, z, 1.3, 0.14, 0.34, K0.grey); { const h = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.05, 0.28), lampHeadMat); h.position.set(x + 0.7, DECK + 10.30, z); scene.add(h); } POSTS.push([x, z, 0.12, DECK, DECK + 10.5]); } }
     // the broad concrete between the Shinkansen tracks: a drain with gratings down the middle, a cable duct, chamber lids, now and then a box
     for (const [A, B] of [['TLS', 'THS1'], ['THS2', 'THS3'], ['THS4', 'TKS1'], ['TKS2', 'TKS3'], ['TKS4', 'TKS5']]) {
       const mid = z => (lineXAt(A, z) + lineXAt(B, z)) / 2, Y = DECK + 0.05, za = Math.max(-150, lineSpan(A)[0], lineSpan(B)[0]), zb = Math.min(150, lineSpan(A)[1], lineSpan(B)[1]);
@@ -8390,6 +8450,7 @@ const cine = (() => {
     if (p.z > -48 && p.z < 90 && p.x < e.left + 3.6 && p.y < DECK + 3.6) return false;       // the sheds under the Chuo deck
     if (p.z > -74 && p.z < 54 && p.y < DECK + 1.9 && p.x > e.left + 9 && p.x < e.left + 11.2) return false;       // what the gangs leave there
     if (inBrick(p)) return false;
+    if (p.z > 164 && p.z < 252 && p.y < DECK + 4) { const o = p.x - depotX(p.z); if (o > -8 && o < 6.4) return false; }         // the depot
     if (p.y < DECK + 2.2 && Math.abs(p.z) > 190 && (p.x < e.left + 1.5 || p.x > e.right - 1.5)) return false;// parapet and cable trough
     if (p.y < DECK + 9.6) for (const [x, z] of GANTRY_LEGS) if (Math.abs(p.z - z) < 1.7 && (Math.abs(p.x - x) < 1.9 || (p.y > DECK + 7.2 && Math.abs(p.x - x) < 60))) return false;        // a mast, or the beam it carries
     for (const l in LINES) { const [a, b] = lineSpan(l); if (p.z < a || p.z > b) continue; const y = lineY(l, p.z); if (p.y > y - 1.3 && p.y < y + 5.4 && Math.abs(p.x - lineXAt(l, p.z)) < 1.78) return false; }
