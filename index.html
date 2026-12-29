@@ -528,6 +528,9 @@ function buildRoute(line, dir) {
 /* ================================================================
    Procedural textures
 ================================================================ */
+// a sheet that is painted once: after the upload the GPU has it, so the
+// canvas behind it (as much memory again) is released
+function once(t) { t.onUpdate = () => { const c = t.image; t.userData.size = [c.width, c.height]; t.onUpdate = null; requestAnimationFrame(() => { c.width = c.height = 1; }); }; return t; }
 function canvasTex(w, h, draw, rx = 1, ry = 1) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -889,7 +892,7 @@ vec4 stationLight(vec3 pv, vec3 nv) {
     // a roof's own top is in the open, its soffit is not
     float h = p.y + 0.9 * n.y;
     sky = h < EAVE_Y + 1.4 ? mix(S.r, 1., smoothstep(EAVE_Y + 0.2, EAVE_Y + 1.4, h)) : mix(S.a, 1., smoothstep(EAVE_Y + UP + 0.2, EAVE_Y + UP + 1.4, h));
-    float k = mix(0.16 * (1. - sky), 1., uNight);              // the tubes burn by day too, they just don't matter much
+    float k = mix(0.30 * (1. - sky), 1., uNight);              // the tubes burn by day too, they just don't matter much
     if (k > 0.004) {
       ivec4 I = ivec4(texelFetch(uShade, ivec2(uv * vec2(${SHADE.nx}., ${SHADE.nz}.)), 0) * 255. + 0.5);
       vec3 a = lampLine(I.g, p, n) + (I.b != I.g ? lampLine(I.b, p, n) : vec3(0.));
@@ -1933,7 +1936,7 @@ const PLAT_INFO = [
     [['18', 'のぞみ', '10:45', '広島'], ['19', 'のぞみ', '10:51', '新大阪']],
   ];
   // all boards in one atlas texture (one row-pair per platform) → a single draw call for the faces
-  const AT = document.createElement('canvas'); AT.width = 1024; AT.height = 256 * PLATFORMS.length;
+  const AT = document.createElement('canvas'); AT.width = 768; AT.height = 192 * PLATFORMS.length;
   const depRow = (g, oy, rows, color) => {
     g.fillStyle = '#060708'; g.fillRect(0, oy, 1024, 256);
     g.textBaseline = 'middle';
@@ -1943,13 +1946,13 @@ const PLAT_INFO = [
       g.fillStyle = '#f2f2f2'; g.beginPath(); g.arc(56, y, 40, 0, 7); g.fill();
       g.fillStyle = '#111'; g.font = `bold ${no.length > 1 ? 40 : 52}px sans-serif`; g.textAlign = 'center'; g.fillText(no, 56, y + 2);
       g.textAlign = 'left';
-      g.fillStyle = color; g.font = `bold 58px ${jp}`; g.fillText(type, 120, y);
+      g.fillStyle = color; g.font = `bold 58px ${jp}`; g.fillText(type, 112, y, 296);
       g.fillStyle = '#ffb000'; g.font = 'bold 62px Arial, sans-serif'; g.fillText(time, 420, y);
-      g.fillStyle = '#ff9a1a'; g.font = `bold 58px ${jp}`; g.fillText(dest, 640, y);
+      g.fillStyle = '#ff9a1a'; g.font = `bold 58px ${jp}`; g.fillText(dest, 632, y, 380);
       g.fillStyle = '#2a2d30'; g.fillRect(0, oy + r * 128 + 126, 1024, 3);
     });
   };
-  { const g = AT.getContext('2d'); PLATFORMS.forEach((p, i) => depRow(g, i * 256, DEP[i] || DEP[0], PLAT_INFO[i].color));
+  { const g = AT.getContext('2d'); g.scale(0.75, 0.75); PLATFORMS.forEach((p, i) => depRow(g, i * 256, DEP[i] || DEP[0], PLAT_INFO[i].color));
     g.fillStyle = 'rgba(0,0,0,.45)';                                  // LED dot pitch
     for (let x = 0; x < 1024; x += 4) g.fillRect(x, 0, 1, AT.height);
     for (let y = 0; y < AT.height; y += 4) g.fillRect(0, y, 1024, 1); }
@@ -1977,7 +1980,7 @@ const PLAT_INFO = [
 /* ---------- trees: leaf clusters on cards, lit as one round crown ---------- */
 const leafTex = canvasTex(256, 256, (g, w, h) => {
   let s = 41; const r = () => (s = s * 16807 % 2147483647) / 2147483647;
-  g.clearRect(0, 0, w, h);
+  g.clearRect(0, 0, w, h); g.fillStyle = '#9a8f84'; g.fillRect(0, 0, 14, 14);                       // a patch of bark in the corner
   for (let i = 0; i < 420; i++) {
     const a = r() * 6.283, d = Math.sqrt(r()) * w * 0.44, x = w / 2 + Math.cos(a) * d, y = h / 2 + Math.sin(a) * d * 0.92, v = 0.55 + 0.45 * (i / 420), l = 7 + r() * 8;
     g.save(); g.translate(x, y); g.rotate(r() * 6.283); g.fillStyle = `rgb(${(150 + r() * 70) * v | 0},${(176 + r() * 60) * v | 0},${(96 + r() * 50) * v | 0})`;
@@ -1999,16 +2002,20 @@ function treeGeo({ rx, ry, cy, n, size, flat = 0, seed = 7, trunk = 0.16 }) {
     I.push(b, b + 1, b + 2, b, b + 2, b + 3);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I);
-  // trunk with three limbs reaching into the crown
-  const T = [new THREE.CylinderGeometry(trunk * 0.7, trunk * 1.15, cy - ry * 0.35, 7).translate(0, (cy - ry * 0.35) / 2, 0)];
-  for (let k = 0; k < 3; k++) { const a = k * 2.1 + 0.4, L = ry * 1.1; T.push(new THREE.CylinderGeometry(trunk * 0.22, trunk * 0.5, L, 5).translate(0, L / 2, 0).rotateZ(0.5 + 0.12 * k).rotateY(a).translate(0, cy - ry * 0.55, 0)); }
-  return { crown: g, trunk: BufferGeometryUtils.mergeGeometries(T) };
+  // trunk with three limbs reaching into the crown (bark patch of the leaf sheet)
+  const T = [new THREE.CylinderGeometry(trunk * 0.7, trunk * 1.15, cy - ry * 0.35, 6, 1, true).translate(0, (cy - ry * 0.35) / 2, 0)];
+  for (let k = 0; k < 3; k++) { const a = k * 2.1 + 0.4, L = ry * 1.1; T.push(new THREE.CylinderGeometry(trunk * 0.22, trunk * 0.5, L, 4, 1, true).translate(0, L / 2, 0).rotateZ(0.5 + 0.12 * k).rotateY(a).translate(0, cy - ry * 0.55, 0)); }
+  const t = BufferGeometryUtils.mergeGeometries(T), nt = t.attributes.position.count; t.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(nt * 2).map((v, i) => (i % 2 ? 0.975 : 0.025)), 2)); t.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nt * 3).map((v, i) => [1.05, 0.72, 0.85][i % 3]), 3));
+  return BufferGeometryUtils.mergeGeometries([g, t]);
 }
-const barkMat = new THREE.MeshStandardMaterial({ color: 0x6a5a4a, roughness: 1 });
 function plantTrees(kind, list, parent, hue, rnd = Math.random) {       // list: [x, y, z, scale]
-  if (!list.length) return; const { crown, trunk } = treeGeo(kind), cr = new THREE.InstancedMesh(crown, leafMat, list.length), tr = new THREE.InstancedMesh(trunk, barkMat, list.length), m = new THREE.Matrix4(), S = new THREE.Vector3(), c = new THREE.Color();
-  list.forEach(([x, y, z, k], i) => { m.makeRotationY(rnd() * 6.283).scale(S.set(k, k * (0.92 + rnd() * 0.18), k)).setPosition(x, y, z); cr.setMatrixAt(i, m); tr.setMatrixAt(i, m); cr.setColorAt(i, c.setHSL(hue + (rnd() - 0.5) * 0.045, 0.30 + rnd() * 0.12, 0.40 + rnd() * 0.12)); });
-  cr.castShadow = true; for (const q of [cr, tr]) { q.receiveShadow = true; q.userData.noFade = q.userData.noOcclude = true; parent.add(q); }
+  const geo = treeGeo(kind), m = new THREE.Matrix4(), S = new THREE.Vector3(), c = new THREE.Color(), blocks = new Map();
+  for (const q of list) { const k = list.length > 60 ? Math.floor(q[0] / 240) + ',' + Math.floor(q[2] / 240) : ''; (blocks.get(k) || blocks.set(k, []).get(k)).push(q); }
+  for (const L of blocks.values()) {
+    const im = new THREE.InstancedMesh(geo, leafMat, L.length);
+    L.forEach(([x, y, z, k], i) => { m.makeRotationY(rnd() * 6.283).scale(S.set(k, k * (0.92 + rnd() * 0.18), k)).setPosition(x, y, z); im.setMatrixAt(i, m); im.setColorAt(i, c.setHSL(hue + (rnd() - 0.5) * 0.045, 0.30 + rnd() * 0.12, 0.40 + rnd() * 0.12)); });
+    im.computeBoundingSphere(); im.castShadow = im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; parent.add(im);
+  }
 }
 const TREE = { street: { rx: 1.9, ry: 2.2, cy: 4.6, n: 46, size: 1.75, trunk: 0.13 }, ginkgo: { rx: 1.6, ry: 3.0, cy: 5.0, n: 48, size: 1.6, trunk: 0.14, seed: 19 }, zelkova: { rx: 2.6, ry: 2.3, cy: 4.9, n: 60, size: 1.9, trunk: 0.17, seed: 31 }, pine: { rx: 3.4, ry: 2.4, cy: 6.0, n: 44, size: 2.8, flat: 0.55, trunk: 0.26, seed: 5 } };
 const grassTex = canvasTex(256, 256, (g, w, h) => {
@@ -2025,8 +2032,8 @@ const VEH = {
   car: { L: 4.5, W: 1.76, H: 1.46, wb: 2.65, r: 0.32 }, taxi: { L: 4.4, W: 1.70, H: 1.75, wb: 2.75, r: 0.32 }, van: { L: 4.8, W: 1.70, H: 1.98, wb: 2.6, r: 0.32 }, bus: { L: 10.5, W: 2.48, H: 3.05, wb: 5.3, r: 0.47 },
 };
 const vehGeoCache = {};
-function vehicleGeo(kind) {                      // parts: 0 paint 1 glass 2 black trim 3 head 4 tail 5 rim 6 plate/white 7 roof lamp 8 stripe
-  if (vehGeoCache[kind]) return vehGeoCache[kind];
+function vehicleGeo(kind, lo = false) {                      // parts: 0 paint 1 glass 2 black trim 3 head 4 tail 5 rim 6 plate/white 7 roof lamp 8 stripe
+  const ck = kind + lo; if (vehGeoCache[ck]) return vehGeoCache[ck];
   const V = VEH[kind], P = [], A = [], I = [], hw = V.W / 2, hl = V.L / 2;
   // loft of rounded sections [z, half width, y bottom, y top, roof half width]
   const loft = (secs, part) => {
@@ -2036,8 +2043,8 @@ function vehicleGeo(kind) {                      // parts: 0 paint 1 glass 2 bla
     for (const e of [0, secs.length - 1]) { const o = P.length / 3, src = b0 + e * n; for (let k = 0; k < n; k++) { P.push(P[(src + k) * 3], P[(src + k) * 3 + 1], P[(src + k) * 3 + 2]); A.push(part); } for (let k = 1; k < n - 1; k++) if (e) I.push(o, o + k, o + k + 1); else I.push(o, o + k + 1, o + k); }
   };
   const geo = (g, part) => { const G = g.index ? g : g, b = P.length / 3; for (let i = 0; i < G.attributes.position.count; i++) { P.push(G.attributes.position.getX(i), G.attributes.position.getY(i), G.attributes.position.getZ(i)); A.push(part); } for (const i of G.index.array) I.push(b + i); };
-  const box = (x, y, z, w, h, d, part) => geo(new THREE.BoxGeometry(w, h, d).translate(x, y, z), part);
-  const bar = (x0, y0, z0, x1, y1, z1, t, part) => { const a = new THREE.Vector3(x0, y0, z0), b = new THREE.Vector3(x1, y1, z1), d = b.clone().sub(a), g = new THREE.BoxGeometry(t, d.length(), t * 1.6); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); geo(g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), part); };
+  const box = (x, y, z, w, h, d, part) => { if (lo && w * h * d < 0.0085 && part !== 3 && part !== 4) return; geo(new THREE.BoxGeometry(w, h, d).translate(x, y, z), part); };
+  const bar = (x0, y0, z0, x1, y1, z1, t, part) => { if (lo) return; const a = new THREE.Vector3(x0, y0, z0), b = new THREE.Vector3(x1, y1, z1), d = b.clone().sub(a), g = new THREE.BoxGeometry(t, d.length(), t * 1.6); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); geo(g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), part); };
   if (kind === 'bus') {
     loft([[-hl, hw * 0.95, 0.36, 2.98], [-hl + 0.12, hw, 0.30, 3.03, hw * 0.93], [hl - 0.25, hw, 0.30, 3.03, hw * 0.93], [hl, hw * 0.94, 0.36, 2.92]], 0);
     for (const s of [-1, 1]) { box(s * hw, 1.92, -0.25, 0.03, 1.0, V.L - 1.3, 1); for (let k = -3; k <= 3; k++) box(s * (hw + 0.008), 1.92, k * 1.35 - 0.1, 0.03, 1.02, 0.07, 2); box(s * hw, 1.12, 0, 0.026, 0.34, V.L - 0.2, 8); }
@@ -2065,6 +2072,8 @@ function vehicleGeo(kind) {                      // parts: 0 paint 1 glass 2 bla
     if (kind === 'taxi') box(0, H + 0.085, f1 - 0.45, 0.46, 0.13, 0.16, 7);
   }
   const wz = V.wb / 2, off = kind === 'bus' ? -0.35 : 0.02;
+  if (lo) for (const s of [-1, 1]) for (const z of [wz + off, -wz + off]) geo(new THREE.CylinderGeometry(V.r, V.r, 0.22, 7).rotateZ(Math.PI / 2).translate(s * (hw - 0.09), V.r, z), 2);
+  else
   for (const s of [-1, 1]) for (const z of [wz + off, -wz + off]) {
     geo(new THREE.CylinderGeometry(V.r + 0.07, V.r + 0.07, 0.02, 14, 1, false).rotateZ(Math.PI / 2).translate(s * (hw + 0.002), V.r + 0.02, z), 2);        // arch
     geo(new THREE.CylinderGeometry(V.r, V.r, 0.22, 16).rotateZ(Math.PI / 2).translate(s * (hw - 0.09), V.r, z), 2);
@@ -2074,7 +2083,7 @@ function vehicleGeo(kind) {                      // parts: 0 paint 1 glass 2 bla
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aPart', new THREE.Float32BufferAttribute(A, 1)); g.setIndex(I);
   // smooth over the lofts, hard at box edges
   const flat = BufferGeometryUtils.toCreasedNormals(g, 0.7);
-  return (vehGeoCache[kind] = flat);
+  return (vehGeoCache[ck] = flat);
 }
 const vehU = { uLampK: { value: 0.3 } };
 const vehMat = (() => {
@@ -2379,10 +2388,11 @@ scene.add(detailGroup);
    vertex shader swings legs and arms from each person's phase, so a whole
    crowd walks for the price of one draw call. Clothes, skin, hair and
    build differ per person; a soft contact shadow keeps feet on the floor. */
-const personGeo = (() => {
+const personGeos = [false, true].map(lo => {
   const pos = [], part = [], limb = [], idx = [];
   // stacked elliptical rings [y, rx, rz, cx, cz]; limb = [pivot height, swing, which]
   const tube = (rings, seg, p, L = [0, 0], close = true) => {
+    if (lo) { if (p === 5 || p === 6 || p === 4) return; seg = Math.max(4, seg - 4); close = false; if (rings.length > 3) rings = [rings[0], rings[(rings.length / 2) | 0], rings[rings.length - 1]]; }
     const b0 = pos.length / 3;
     for (const [y, rx, rz, cx = 0, cz = 0] of rings) for (let i = 0; i < seg; i++) { const a = i / seg * Math.PI * 2; pos.push(cx + Math.cos(a) * rx, y, cz + Math.sin(a) * rz); part.push(p); limb.push(...L); }
     for (let r = 0; r < rings.length - 1; r++) for (let i = 0; i < seg; i++) { const a = b0 + r * seg + i, b = b0 + r * seg + (i + 1) % seg, c = a + seg, d = b + seg; if (rings[0][0] < rings[rings.length - 1][0]) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c); }
@@ -2405,7 +2415,7 @@ const personGeo = (() => {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1)); g.setAttribute('aLimb', new THREE.Float32BufferAttribute(limb, 2));
   g.setIndex(idx); g.computeVertexNormals(); return g;
-})();
+});
 const PERSON_VERT = `
 attribute float aPart; attribute vec2 aLimb;
 attribute vec3 iTop, iBot; attribute vec4 iLook;      // skin tone, hair tone, bag, long hair
@@ -2446,26 +2456,34 @@ const WEAR_TOP = [0x23262c, 0x2a3344, 0x3a3d42, 0x1c1f24, 0x5b5f66, 0x7c7368, 0x
 const WEAR_BOT = [0x17191d, 0x20242c, 0x2b3140, 0x2e4058, 0x3a3a3c, 0x6a6458, 0x8d8573, 0x1b1d22];
 const makeLook = (r = Math.random) => ({ top: WEAR_TOP[(r() * WEAR_TOP.length) | 0], bot: WEAR_BOT[(r() * WEAR_BOT.length) | 0], skin: r(), hair: r() * r(), bag: r() < 0.45 ? 1 : 0, long: r() < 0.38 ? 1 : 0, size: 0.93 + r() * 0.13 });
 function makePeople(N, parent) {
-  const g = personGeo.clone(), A = (n, k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(N * k), k); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); return a; };
-  const top = A('iTop', 3), bot = A('iBot', 3), look = A('iLook', 4), walk = A('iWalk', 2);
-  const im = new THREE.InstancedMesh(g, personMat, N), blob = new THREE.InstancedMesh(personBlobGeo, personBlobMat, N), c = new THREE.Color(), M = im.instanceMatrix.array, B = blob.instanceMatrix.array;
-  im.frustumCulled = blob.frustumCulled = false; im.count = blob.count = 0; blob.renderOrder = 1; im.receiveShadow = true;
-  for (const m of [im, blob]) { m.userData.noFade = m.userData.noOcclude = true; parent.add(m); }
-  let n = 0; const fw = new THREE.Vector3(), cp = new THREE.Vector3();
+  // two meshes: the full figure near by, a coarse one (≈90 triangles) further off
+  const mk = (G, n) => {
+    const g = G.clone(), A = (nm, k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * k), k); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(nm, a); return a; };
+    const at = { top: A('iTop', 3), bot: A('iBot', 3), look: A('iLook', 4), walk: A('iWalk', 2) }, im = new THREE.InstancedMesh(g, personMat, n);
+    im.frustumCulled = false; im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; parent.add(im); return { im, at, M: im.instanceMatrix.array, n: 0, max: n };
+  };
+  const near = mk(personGeos[0], Math.min(N, 90)), far = mk(personGeos[1], N), blob = new THREE.InstancedMesh(personBlobGeo, personBlobMat, N), B = blob.instanceMatrix.array, c = new THREE.Color();
+  blob.frustumCulled = false; blob.renderOrder = 1; blob.userData.noFade = blob.userData.noOcclude = true; parent.add(blob);
+  let nb = 0; const fw = new THREE.Vector3(), cp = new THREE.Vector3();
+  const flush = (a, n) => { a.clearUpdateRanges && a.clearUpdateRanges(); a.addUpdateRange && a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; };
   return {
-    im,
-    begin() { n = 0; camera.getWorldDirection(fw); cp.copy(camera.position); },
+    near: near.im, far: far.im,
+    begin() { near.n = far.n = nb = 0; camera.getWorldDirection(fw); cp.copy(camera.position); },
     // ground position, heading, stride phase, 0 standing … 1 walking
     put(x, y, z, yaw, ph, amp, L) {
       const dx = x - cp.x, dy = y - cp.y, dz = z - cp.z, d2 = dx * dx + dy * dy + dz * dz;
-      if (n >= N || d2 > 72900 || (d2 > 400 && dx * fw.x + dy * fw.y + dz * fw.z < 0)) return;       // behind us, or too far to make out
-      const s = L.size, co = Math.cos(yaw) * s, si = Math.sin(yaw) * s, o = n * 16;
+      if (d2 > 72900 || (d2 > 400 && dx * fw.x + dy * fw.y + dz * fw.z < 0)) return;                 // behind us, or too far to make out
+      const T = d2 < 1300 && near.n < near.max ? near : far; if (T.n >= T.max) return;
+      const n = T.n++, M = T.M, A = T.at, s = L.size, co = Math.cos(yaw) * s, si = Math.sin(yaw) * s, o = n * 16;
       M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 12] = x; M[o + 13] = y; M[o + 14] = z; M[o + 15] = 1;
-      B[o] = B[o + 5] = B[o + 10] = B[o + 15] = 1; B[o + 12] = x; B[o + 13] = y + 0.012; B[o + 14] = z;
       if (!L.t) { L.t = c.setHex(L.top).toArray(); L.b = c.setHex(L.bot).toArray(); }
-      top.setXYZ(n, ...L.t); bot.setXYZ(n, ...L.b); look.setXYZW(n, L.skin, L.hair, L.bag, L.long); walk.setXY(n, ph, amp); n++;
+      A.top.setXYZ(n, ...L.t); A.bot.setXYZ(n, ...L.b); A.look.setXYZW(n, L.skin, L.hair, L.bag, L.long); A.walk.setXY(n, ph, amp);
+      if (d2 < 10000) { const b = nb++ * 16; B[b] = B[b + 5] = B[b + 10] = B[b + 15] = 1; B[b + 12] = x; B[b + 13] = y + 0.012; B[b + 14] = z; }
     },
-    end() { im.count = blob.count = n; for (const a of [im.instanceMatrix, blob.instanceMatrix, top, bot, look, walk]) { a.clearUpdateRanges && a.clearUpdateRanges(); a.addUpdateRange && a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } },
+    end() {
+      for (const T of [near, far]) { T.im.count = T.n; T.im.visible = T.n > 0; if (T.n) for (const a of [T.im.instanceMatrix, ...Object.values(T.at)]) flush(a, T.n); }
+      blob.count = nb; blob.visible = nb > 0; if (nb) flush(blob.instanceMatrix, nb);
+    },
   };
 }
 
@@ -3694,7 +3712,9 @@ const cityFar = new THREE.Group();
     const c = new THREE.Color(), fleet = {};
     for (const k in KINDS) {
       const n = cars.filter(v => v.kind === k).length; if (!n) continue;
-      const m = new THREE.InstancedMesh(vehicleGeo(k), vehMat, n); m.setColorAt(0, c); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.noFade = m.userData.noOcclude = true; cityNear.add(m); fleet[k] = m;
+      for (const lo of [false, true]) {
+        const m = new THREE.InstancedMesh(vehicleGeo(k, lo), vehMat, n); m.setColorAt(0, c); m.castShadow = !lo; m.receiveShadow = true; m.frustumCulled = false; m.userData.noFade = m.userData.noOcclude = true; cityNear.add(m); fleet[k + lo] = m;
+      }
     }
     for (const v of cars) v.rgb = c.setHex(v.col).toArray();
     const _fw = new THREE.Vector3();
@@ -3810,11 +3830,11 @@ const cityFar = new THREE.Group();
       for (const v of cars) {
         const dx = v.px - cx, dz = v.pz - cz, d2 = dx * dx + dz * dz + cy * cy;
         if (d2 > 490000 || (d2 > 900 && dx * _fw.x - cy * _fw.y + dz * _fw.z < 0)) continue;
-        const m = fleet[v.kind], o = m.count * 16, M = m.instanceMatrix.array, co = Math.cos(v.yaw), si = Math.sin(v.yaw);
+        const m = fleet[v.kind + (d2 > 3600)], o = m.count * 16, M = m.instanceMatrix.array, co = Math.cos(v.yaw), si = Math.sin(v.yaw);
         M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 3] = 0; M[o + 4] = 0; M[o + 5] = 1; M[o + 6] = 0; M[o + 7] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 11] = 0; M[o + 12] = v.px; M[o + 13] = v.py - 0.29; M[o + 14] = v.pz; M[o + 15] = 1;
         m.instanceColor.setXYZ(m.count++, ...v.rgb);
       }
-      for (const k in fleet) { fleet[k].instanceMatrix.needsUpdate = true; fleet[k].instanceColor.needsUpdate = true; }
+      for (const k in fleet) { const m = fleet[k]; m.visible = m.count > 0; if (m.visible) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; } }
       if (sigUpdate) sigUpdate();
     }
     // road markings: dashed centre lines, zebra crossings at junctions
@@ -4653,8 +4673,8 @@ function commuterSheet(key) {
   const side = prof.side, al = arcLens(side), arc = al[al.length - 1];
   const W = 2048, H = 256, X = z => (L / 2 - z) / L * W, sx = W / L, sy = H / arc;
   const Y = y => { let i = 1; while (i < side.length - 1 && side[i][1] < y) i++; const f = (y - side[i - 1][1]) / (side[i][1] - side[i - 1][1]); return H - (al[i - 1] + (al[i] - al[i - 1]) * f) * sy; };
-  const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
-  const cA = mk(), cD = mk(), a = cA.getContext('2d'), d = cD.getContext('2d');
+  const mk = k => { const c = document.createElement('canvas'); c.width = W / k; c.height = H / k; return c; };
+  const cA = mk(1), cD = mk(2), a = cA.getContext('2d'), d = cD.getContext('2d'); d.scale(0.5, 0.5);
   let seed = 31 + key.length * 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   const D = (h, r, m) => `rgb(${h},${r * 255 | 0},${m * 255 | 0})`;
   const ST = D(128, 0.36, 0.62);
@@ -4719,6 +4739,7 @@ function commuterSheet(key) {
   const tA = new THREE.CanvasTexture(cA), tD = new THREE.CanvasTexture(cD); tA.colorSpace = THREE.SRGBColorSpace;
   for (const t of [tA, tD]) { t.anisotropy = 8; t.wrapS = THREE.ClampToEdgeWrapping; }
   const v = y => (H - Y(y)) / H * arc;
+  for (const t of [tA, tD]) once(t);
   return (commuterSheets[key] = { map: tA, data: tD, win: { len: L, arc, band: [v(wy0), v(wy1)] } });
 }
 // painted roof: ribs along the car, walkway strip, soot toward the pantograph
@@ -4761,8 +4782,8 @@ const cabSheets = {};
 function cabSheet(key) {
   if (cabSheets[key]) return cabSheets[key];
   const T = trainTypes[key], C = COMMUTER[key], pk = T.profile, W = 1024, H = 768;
-  const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
-  const cA = mk(), cD = mk(), a = cA.getContext('2d'), d = cD.getContext('2d');
+  const mk = k => { const c = document.createElement('canvas'); c.width = W / k; c.height = H / k; return c; };
+  const cA = mk(1), cD = mk(2), a = cA.getContext('2d'), d = cD.getContext('2d'); d.scale(0.5, 0.5);
   const X = x => (x + 1.5) * CAB_PX, Y = y => (CAB_TOP - y) * CAB_PX, S = CAB_PX;
   const D = (e, r, m) => `rgb(${e * 255 | 0},${r * 255 | 0},${m * 255 | 0})`;
   const jp = '"Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans CJK JP",sans-serif';
@@ -4856,6 +4877,7 @@ function cabSheet(key) {
   box(0.96, 1.05, 2.2, 2.26, 2, '#55595f', D(0, 0.4, 0.6));
   a.fillStyle = 'rgba(70,74,82,.5)'; a.fillRect(768, uy(3.47), 256, 3); a.fillStyle = 'rgba(38,40,46,.6)'; a.fillRect(768, 0, 256, 8);
   const tA = new THREE.CanvasTexture(cA), tD = new THREE.CanvasTexture(cD); tA.colorSpace = THREE.SRGBColorSpace; for (const t of [tA, tD]) t.anisotropy = 8;
+  for (const t of [tA, tD]) once(t);
   return (cabSheets[key] = { map: tA, data: tD });
 }
 const cabGeoCache = {};
@@ -5073,6 +5095,7 @@ function shinkSheet(type) {
   void cy;
   const tA = new THREE.CanvasTexture(cA), tD = new THREE.CanvasTexture(cD); tA.colorSpace = THREE.SRGBColorSpace; for (const t of [tA, tD]) t.anisotropy = 8;
   const v = y => (H - Y(y)) / sy;
+  for (const t of [tA, tD]) once(t);
   return (shinkSheets[type] = { map: tA, data: tD, win: { len: L, arc, band: [v(w_.y0), v(w_.y1)] } });
 }
 const shinkRoofTex = {};
@@ -5201,6 +5224,7 @@ function leadSkin(type) {
   }
   const put = (d, w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').putImageData(new ImageData(d, w, h), 0, 0); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; return t; };
   const t1 = put(A, W, H), t2 = put(D, DW, DH); t1.colorSpace = THREE.SRGBColorSpace;
+  once(t1); once(t2);
   return (leadSkinCache[type] = { map: t1, data: t2 });
 }
 // one material per cab end: the lamp colour (head/tail, or off when coupled) is a uniform
@@ -5303,12 +5327,17 @@ function carBake(typeKey) {
 const GEAR_C = { half: 0.505, wb: 2.1, r: 0.43, fx: 0.83 };                 // 1067 mm, 860 mm wheels
 const GEAR_S = { half: 0.69, wb: 2.5, r: 0.43, fx: 1.0, motor: false };     // 1435 mm
 const gearBakeCache = {};
-function gearBake(typeKey) {
-  const key = trainTypes[typeKey].profile;
-  if (gearBakeCache[key]) return gearBakeCache[key];
+function addBogieFar(K, bz, { half, wb, r, fx }) {
+  const wy = RAIL_Y + r;
+  for (const s of [-1, 1]) { for (const az of [-wb / 2, wb / 2]) { K.discX(s * (half + 0.085), wy, bz + az, r, 10, s, PART_UV.wheel, [0.6, 0.56, 0.52]); K.discX(s * (half - 0.05), wy, bz + az, r, 10, -s, PART_UV.wheel2, [0.45, 0.42, 0.4]); } K.box(s * fx, wy + 0.17, bz, 0.16, 0.26, wb + 0.7, PAINT.frame); }
+  K.box(0, wy + 0.08, bz, fx * 1.8, 0.3, wb * 0.7, PAINT.dark);
+}
+function gearBake(typeKey, far = false) {
+  const key = trainTypes[typeKey].profile, ck = key + far;
+  if (gearBakeCache[ck]) return gearBakeCache[ck];
   const { P } = profileOf(key), K = new Kit();
-  for (const bz of [-P.bogie, P.bogie]) addBogie(K, bz, P.kind === 's' ? GEAR_S : GEAR_C);
-  return (gearBakeCache[key] = K.geo());
+  for (const bz of [-P.bogie, P.bogie]) (far ? addBogieFar : addBogie)(K, bz, P.kind === 's' ? GEAR_S : GEAR_C);
+  return (gearBakeCache[ck] = K.geo());
 }
 const pantoCache = {};
 function pantoBake(profKey) {
@@ -5438,7 +5467,7 @@ function buildTrain(typeKey, solo = false) {
     const isLead = i => isShink && (i === 0 || i === U.cars - 1), nb = isShink ? U.cars - 2 : U.cars, bake = carBake(key);
     const body = new THREE.InstancedMesh(bake.geo, bake.slots.map(k => slotMats[k]), nb), gear = new THREE.InstancedMesh(gearBake(key), partsMat, nb);
     const gangway = new THREE.InstancedMesh(isShink ? diaphragmGeo(prof) : commuterGangway, isShink ? diaphragmMat : partsMat, U.cars - 1);
-    body.castShadow = gear.castShadow = true;
+    body.castShadow = gear.castShadow = true; gear.userData.lod = [gearBake(key), gearBake(key, true)];
     for (const m of [body, gear, gangway]) { group.add(m); instanced.push(m); }
     pick.push(body);
     let k = 0;
@@ -5487,6 +5516,7 @@ function buildTrain(typeKey, solo = false) {
   // distance from the head (tip) to each car's centre
   const carOff = []; let acc = 0;
   carLens.forEach((cl, i) => { carOff.push(acc + cl / 2); acc += cl + (gapAfter[i] ? gapAfter[i].gap : 0); });
+  group.traverse(o => { if (o.isMesh && [].concat(o.material)[0].isMeshStandardMaterial) o.receiveShadow = true; });
   if (trainProbe && trainProbe.tex) trainProbe.apply(group);
   return { group, cars, carLens, carProf, carKey, carOff, bogieZ, bodyOf, gapAfter, instanced, contact, leads, pick, lampsPlus, lampsMinus, halosPlus, halosMinus,
     unitCars: units.map(u => u.U.cars), len: acc, carLen: carLens[1], tipZ: carLens[0] / 2, type: T, typeKey, cards: T.cards || [typeKey] };
@@ -5499,7 +5529,11 @@ function placeInstances(t) {
     if (b) { b.body.setMatrixAt(b.k, _gb.multiplyMatrices(car.matrix, car.userData.bn.matrix)); b.gear.setMatrixAt(b.k, car.matrix); }
     if (g && g.mesh) g.mesh.setMatrixAt(g.k, _gb.multiplyMatrices(car.matrix, g.m));
   });
-  for (const m of t.instanced) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); }     // culling / picking bounds
+  for (const m of t.instanced) {
+    m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere();                // culling / picking bounds
+    const L = m.userData.lod;
+    if (L) { const d = camera.position.distanceTo(m.boundingSphere.center) - m.boundingSphere.radius, far = d > (m.geometry === L[1] ? 30 : 42); if ((m.geometry === L[1]) !== far) { m.geometry = L[far ? 1 : 0]; m.castShadow = !far; } }
+  }
 }
 
 // headlights face the direction of travel (terminals reverse out)
@@ -5567,15 +5601,21 @@ function addTrain(typeKey, line, dir, phase, terminal = false) {
    from the texture's real door locations, so it reads from far away. */
 // (commuters: four doors, 4.94 m apart, the same on both sides; Shinkansen:
 // one at each end of a car, the lead car's only at its coupled end)
-const doorGapTex = canvasTex(64, 128, (g, w, h) => {
-  const gr = g.createLinearGradient(0, 0, 0, h);
-  gr.addColorStop(0, '#fff6dc'); gr.addColorStop(0.7, '#ffe2a8'); gr.addColorStop(1, '#b89a6a');
-  g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  g.fillStyle = 'rgba(120,100,70,.55)'; g.fillRect(w * 0.47, 0, w * 0.06, h * 0.86);   // grab pole
-  g.fillStyle = '#3a3f46'; g.fillRect(0, 0, 3, h); g.fillRect(w - 3, 0, 3, h);        // door edges
-  g.fillStyle = '#6f6a60'; g.fillRect(0, h - 8, w, 8);                              // threshold
+const doorGapTex = canvasTex(256, 384, (g, w, h) => {
+  // what you see through an open door: ceiling with its light line, the far
+  // doors with daylight in their windows, seat ends, straps, a steel pole, the floor
+  let q = g.createLinearGradient(0, 0, 0, h); q.addColorStop(0, '#d9d8d2'); q.addColorStop(0.16, '#c6c5bf'); q.addColorStop(0.8, '#a9a8a2'); q.addColorStop(1, '#8b8a86'); g.fillStyle = q; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#fffdf2'; g.fillRect(0, h * 0.045, w, h * 0.025); g.fillStyle = 'rgba(70,72,74,.35)'; g.fillRect(0, h * 0.115, w, 3);
+  g.fillStyle = '#8f9396'; g.fillRect(w * 0.20, h * 0.16, w * 0.60, h * 0.66); g.fillStyle = '#c3c6c8'; g.fillRect(w * 0.22, h * 0.175, w * 0.275, h * 0.635); g.fillRect(w * 0.505, h * 0.175, w * 0.275, h * 0.635);
+  for (const x of [0.265, 0.55]) { const r = g.createLinearGradient(0, h * 0.24, 0, h * 0.5); r.addColorStop(0, '#dbe6ec'); r.addColorStop(1, '#9fb0b6'); g.fillStyle = '#24282b'; g.beginPath(); g.roundRect(w * x - 4, h * 0.235, w * 0.185 + 8, h * 0.28, 8); g.fill(); g.fillStyle = r; g.beginPath(); g.roundRect(w * x, h * 0.245, w * 0.185, h * 0.26, 6); g.fill(); }
+  g.fillStyle = '#33363a'; g.fillRect(w * 0.497, h * 0.175, 2.5, h * 0.635);
+  g.fillStyle = '#f4f2ec'; g.fillRect(w * 0.40, h * 0.12, w * 0.2, h * 0.035); g.fillStyle = '#2e6fae'; g.fillRect(w * 0.42, h * 0.128, w * 0.16, h * 0.02);             // display over the door
+  for (const s of [0, 1]) { const x = s ? w * 0.84 : 0; g.fillStyle = '#4f7f62'; g.fillRect(x, h * 0.60, w * 0.16, h * 0.13); g.fillStyle = '#3c6550'; g.fillRect(x, h * 0.46, w * 0.12 + (s ? 10 : 0), h * 0.14); g.fillStyle = 'rgba(210,214,216,.85)'; g.fillRect(s ? x - 2 : x + w * 0.16, h * 0.30, 5, h * 0.46); }
+  for (let k = 0; k < 6; k++) { const x = w * (0.06 + k * 0.175); g.fillStyle = 'rgba(60,60,60,.7)'; g.fillRect(x, h * 0.12, 2, h * 0.09); g.strokeStyle = '#e8e6de'; g.lineWidth = 3; g.beginPath(); g.arc(x + 1, h * 0.235, 7, 0, 7); g.stroke(); }
+  q = g.createLinearGradient(0, h * 0.81, 0, h); q.addColorStop(0, '#6d6c69'); q.addColorStop(1, '#97958f'); g.fillStyle = q; g.fillRect(0, h * 0.815, w, h * 0.185); g.fillStyle = '#d8b82e'; g.fillRect(0, h - 9, w, 5); g.fillStyle = '#5c5e60'; g.fillRect(0, h - 4, w, 4);
+  q = g.createLinearGradient(0, 0, w, 0); q.addColorStop(0, 'rgba(0,0,0,.55)'); q.addColorStop(0.09, 'rgba(0,0,0,.12)'); q.addColorStop(0.2, 'rgba(0,0,0,0)'); q.addColorStop(0.8, 'rgba(0,0,0,0)'); q.addColorStop(0.91, 'rgba(0,0,0,.12)'); q.addColorStop(1, 'rgba(0,0,0,.55)'); g.fillStyle = q; g.fillRect(0, 0, w, h);
 });
-const doorGapMat = new THREE.MeshBasicMaterial({ map: doorGapTex });
+const doorGapMat = new THREE.MeshBasicMaterial({ map: doorGapTex, color: 0xb8b4aa });
 const doorGapGeo = new THREE.PlaneGeometry(1, 1);
 function attachDoors(t) {
   const s = t.platSideLocal, n = t.cars.length;
@@ -6682,11 +6722,26 @@ function updateDayNight(dt) {
 const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
 const qualities = {
   low:  { px: 0.7, shadows: false, shadowSize: 512,  fogFar: 450, detail: false },
-  med:  { px: 1.0, shadows: true,  shadowSize: 1024, fogFar: 650, detail: true },
-  high: { px: Math.min(devicePixelRatio, 2), shadows: true, shadowSize: 2048, fogFar: 800, detail: true },
+  med:  { px: Math.min(devicePixelRatio, 1.25), shadows: true,  shadowSize: 1024, fogFar: 650, detail: true },
+  high: { px: Math.min(devicePixelRatio, isMobile ? 1.5 : 2), shadows: true, shadowSize: 2048, fogFar: 800, detail: true },
 };
+/* the drawing resolution gives way before the frame rate does: when frames
+   run long for a while the pixel ratio steps down (to 60 % at most), and
+   creeps back up once there is room again */
+const pace = { k: 1, ema: 16, slow: 0, fast: 0, hold: 0 };
+function setPace(k) {
+  pace.k = Math.max(0.6, Math.min(1, k)); pace.slow = pace.fast = 0; pace.hold = 1.5; pace.ema = 17;
+  const px = qualities[currentQuality].px * pace.k; renderer.setPixelRatio(px); if (composer) { composer.setPixelRatio(px); composer.setSize(window.innerWidth, window.innerHeight); }
+}
+function keepPace(ms) {
+  if (!appReady || ms > 250) return;                      // tab switches and loading don't count
+  const s = ms / 1000; pace.ema += (ms - pace.ema) * 0.08;
+  if ((pace.hold -= s) > 0) return;
+  pace.slow = pace.ema > 23 ? pace.slow + s : 0; pace.fast = pace.ema < 17.6 ? pace.fast + s : 0;
+  if (pace.slow > 1.2 && pace.k > 0.61) setPace(pace.k * 0.86); else if (pace.fast > 8 && pace.k < 0.99) setPace(pace.k * 1.12);
+}
 function applyQuality(q, quiet = false) {
-  const Q = qualities[q];
+  const Q = qualities[q]; pace.k = 1; pace.hold = 3;
   renderer.setPixelRatio(Q.px);
   renderer.setSize(window.innerWidth, window.innerHeight);
   if (composer) { composer.setPixelRatio(Q.px); composer.setSize(window.innerWidth, window.innerHeight); }
@@ -7512,7 +7567,7 @@ function layoutStraight(tr) {
   });
   placeInstances(tr);
 }
-function renderThumbs() {
+function renderThumbs(only = null) {
   const W = 168, H = 104;
   const ts = new THREE.Scene();
   ts.background = new THREE.Color(0xd9e6f2);
@@ -7528,9 +7583,9 @@ function renderThumbs() {
   const vp = new THREE.Vector4(); renderer.getViewport(vp);
   const sc = new THREE.Vector4(); renderer.getScissor(sc);
   const scTest = renderer.getScissorTest();
-  const sm = renderer.shadowMap.enabled;
-  renderer.shadowMap.enabled = false;
-  for (const type of TYPE_ORDER) {
+  dl.castShadow = sun.castShadow; dl.shadow.mapSize.set(64, 64); dl.target.position.set(0, 0, 400);     // casts into nowhere: keeps the shader variant
+  const list = only ? [only] : TYPE_ORDER;
+  for (const type of list) {
     const tr = buildTrain(type, true);
     layoutStraight(tr);
     tr.group.traverse(o => { if (o.material === haloMatHead || o.material === haloMatTail) o.visible = false; });
@@ -7548,7 +7603,7 @@ function renderThumbs() {
     ui.setThumb(type, c2.toDataURL('image/jpeg', 0.85));
     ts.remove(tr.group);
   }
-  renderer.shadowMap.enabled = sm;
+  if (dl.shadow.map) dl.shadow.map.dispose();
   renderer.setScissorTest(scTest);
   renderer.setViewport(vp); renderer.setScissor(sc);
   renderer.setRenderTarget(prevTarget);
@@ -7706,7 +7761,7 @@ nightBlend = tod === 2 ? 1 : 0; duskBlend = tod === 1 ? 1 : 0;
    settles) — never per frame, never per train. Low quality skips it. */
 trainProbe = (() => {
   const pm = new THREE.PMREMGenerator(renderer);
-  const rt = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType });
+  const rt = new THREE.WebGLCubeRenderTarget(64, { type: THREE.HalfFloatType });      // 64: the same PMREM size as the sky, so one shader serves both
   const cc = new THREE.CubeCamera(0.5, 1200, rt);
   cc.position.set(12, DECK + 3.4, 12);
   let target = null, lastKey = '', lastAt = -1e9, pendingSince = 0;
@@ -7720,7 +7775,7 @@ trainProbe = (() => {
       });
     },
     capture() {
-      if (currentQuality === 'low') return;
+      if (currentQuality !== 'high') return;
       const vis = trains.map(t => t.group.visible);
       trains.forEach(t => { t.group.visible = false; });
       const sp = skyGroup.position.clone();
@@ -7739,7 +7794,8 @@ trainProbe = (() => {
       lastAt = performance.now();
     },
     maybeCapture() {
-      if (!appReady || currentQuality === 'low') return;
+      if (!appReady || currentQuality !== 'high') return;
+      if (!targetsWarm) { if (!pendingSince) { pendingSince = 1; setTimeout(warmTargets, 0); } return; }
       const key = nightBlend.toFixed(2) + ':' + duskBlend.toFixed(2);
       if (key === lastKey) return;
       const now = performance.now();
@@ -7753,7 +7809,7 @@ trainProbe = (() => {
 // trains share its texture, so nothing has to be rebuilt when it decodes
 const texturesReady = new Promise(res => {
   const im = new Image();
-  im.onload = () => { partsTex.image = im; partsTex.needsUpdate = true; renderThumbs(); res(); };
+  im.onload = () => { partsTex.image = im; partsTex.needsUpdate = true; res(); };
   im.onerror = () => res();
   im.src = document.getElementById('parts-b64').textContent.trim();
 });
@@ -7764,16 +7820,28 @@ scene.traverse(o => {
   const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
   for (const m of ms) if (m.isMeshStandardMaterial && m.roughness >= 0.85 && m.metalness < 0.2) m.envMapIntensity = 0.55;
 });
+scene.traverse(o => { if (o.isMesh && [].concat(o.material).every(m => m.isMeshStandardMaterial)) o.receiveShadow = true; });     // (one shader variant instead of two)
 applyQuality(currentQuality, true);
 
+let targetsWarm = false;
+function warmTargets() {
+  if (targetsWarm || !renderer.compileAsync) { targetsWarm = true; return; }
+  const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), prev = renderer.getRenderTarget();
+  renderer.setRenderTarget(rt); const done = renderer.compileAsync(scene, camera); renderer.setRenderTarget(prev);
+  done.catch(() => {}).then(() => { targetsWarm = true; rt.dispose(); });
+}
 // ready to start once the photo textures are decoded and the shaders are
 // compiled (so the first seconds don't hitch); never wait more than ~4s
 Promise.race([
   texturesReady.then(() => renderer.compileAsync ? renderer.compileAsync(scene, camera) : null),
-  new Promise(res => setTimeout(res, 4000)),
+  new Promise(res => setTimeout(res, 9000)),
 ]).catch(() => {}).then(() => {
   appReady = true;
   overlay.classList.remove('loading');
+  let k = 0; const nextThumb = () => { if (k >= TYPE_ORDER.length) return; renderThumbs(TYPE_ORDER[k++]); setTimeout(nextThumb, 120); }; setTimeout(nextThumb, 400);
+  // the high preset also draws into targets (reflection probe, night bloom), which
+  // needs its own shader variants: compiled in the background, used once they're there
+  if (currentQuality === 'high') setTimeout(warmTargets, 1500);
 });
 
 // the first screen already has trains in it: one standing at a
@@ -7894,7 +7962,7 @@ function bloomWanted() { return currentQuality === 'high' && nightBlend > 0.04; 
 function ensureComposer() {
   if (composer) return composer;
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-  const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+  const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: isMobile ? 0 : 4 });
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2), 0.8, 0.45, 0.82);
@@ -7949,17 +8017,20 @@ document.addEventListener('visibilitychange', () => {
 // early, which made a 60 Hz screen stutter down towards 30–40 fps.
 let lastFrame = performance.now(), frameAcc = 0, rafId = 0;
 const MIN_FRAME_MS = 1000 / 60, FRAME_TOL_MS = 1.6;
-let timeScale = 1, uiAcc = 0;   // debug fast-forward (?debug → __sim.timeScale)
+let shadowTick = 0, timeScale = 1, uiAcc = 0;   // debug fast-forward (?debug → __sim.timeScale)
 function animate(now = performance.now()) {
   if (paused) return;
   rafId = requestAnimationFrame(animate);
-  frameAcc += now - lastFrame;
+  frameAcc += now - lastFrame; keepPace(now - lastFrame);
   lastFrame = now;
   if (frameAcc < MIN_FRAME_MS - FRAME_TOL_MS) return;
   const dt = Math.min(frameAcc / 1000, 0.05) * timeScale;
   frameAcc = Math.min(Math.max(0, frameAcc - MIN_FRAME_MS), MIN_FRAME_MS);
   step(dt);
+  if (!appReady) return;               // the start screen covers the canvas; shaders are still compiling in the background
   updateSunShadow();
+  // the medium preset refreshes the shadow map every other frame
+  if (currentQuality === 'med') { renderer.shadowMap.autoUpdate = false; if ((shadowTick ^= 1)) renderer.shadowMap.needsUpdate = true; } else renderer.shadowMap.autoUpdate = true;
   if (bloomWanted()) {
     ensureComposer();
     bloomPass.strength = 0.85 * Math.min(1, (nightBlend - 0.04) / 0.5);
