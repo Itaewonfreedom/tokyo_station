@@ -3,7 +3,7 @@
 # usage: THREE_DIR=... tools/shots.sh out studio high 1280x720
 D=$(cd "$(dirname "$0")" && pwd); O=$1; SC=$2; Q=${3:-high}; WH=${4:-1280x720}; H=${5:-$D/../index.html}; mkdir -p "$O"
 if [ "$SC" = studio ]; then
-  for g in "'yamanote','keihin'" "'chuo','ueno'" "'tokaido'" "'tohoku'"; do
+  for g in "'yamanote','keihin','chuo'" "'ueno','tokaido','hikari'" "'tohoku','komachi','tsubasa'" "'kagayaki','yamabiko'"; do
     n=$(echo "$g" | tr -dc a-z); { echo "globalThis.TYPES=[$g];globalThis.VIEWS=${VIEWS:-undefined};"; cat "$D/scenes/studio.js"; } > "$O/_$n.js"
     node "$D/run.js" "$O/_$n.js" "$O/s" "$WH" "$Q" "$H" &
   done; wait

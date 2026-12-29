@@ -521,7 +521,8 @@ function buildRoute(line, dir) {
   }
   return { posAt, sAtZ, S,
     sStop: sAtZ(platformOf(line).off),
-    sEnterClear: sAtZ(dir > 0 ? -LADDER_CLEAR : LADDER_CLEAR) };
+    // the coupled Tohoku trains are longer, but their throat starts further out (|z| 164)
+    sEnterClear: sAtZ((dir > 0 ? -1 : 1) * (/^THS/.test(line) ? 152 : LADDER_CLEAR)) };
 }
 
 /* ================================================================
@@ -1835,8 +1836,8 @@ const PLAT_INFO = [
     [['5', '山手線', '10:25', '品川・渋谷'], ['6', '各駅停車', '10:26', '大船']],
     [['7', '普通', '10:31', '宇都宮'], ['8', '普通', '10:38', '高崎']],
     [['9', '普通', '10:33', '熱海'], ['10', '普通', '10:41', '小田原']],
-    [['20', 'はやぶさ', '10:36', '新青森'], ['21', 'やまびこ', '10:44', '仙台']],
-    [['22', 'こまち', '10:52', '秋田'], ['23', 'とき', '10:56', '新潟']],
+    [['20', 'はやぶさ・こまち', '10:36', '新青森・秋田'], ['21', 'やまびこ', '10:44', '仙台']],
+    [['22', 'つばさ', '10:52', '山形・新庄'], ['23', 'かがやき', '10:56', '金沢・敦賀']],
     [['14', 'のぞみ', '10:30', '新大阪'], ['15', 'ひかり', '10:33', '岡山']],
     [['16', 'のぞみ', '10:39', '博多'], ['17', 'こだま', '10:42', '名古屋']],
     [['18', 'のぞみ', '10:45', '広島'], ['19', 'のぞみ', '10:51', '新大阪']],
@@ -3923,8 +3924,11 @@ const CAR_LEN = 19.5, CAR_GAP = 0.5;       // CAR_LEN = commuter default
 const PROFILES = {
   e235: { kind: 'c', w: 2.95, wSill: 2.80, sillY: 1.56, beltY: 2.30, gutterY: 3.83, roofY: 4.15, shoulder: 0.44, crown: 0.03, len: 19.5, bogie: 6.9 },
   e233: { kind: 'c', w: 2.95, wSill: 2.80, sillY: 1.56, beltY: 2.30, gutterY: 3.80, roofY: 4.15, shoulder: 0.60, crown: 0.07, len: 19.5, bogie: 6.9 },
-  n700: { kind: 's', len: 25, bogie: 8.75 },     // intermediate cars; section + lead car in SHINK
-  e5:   { kind: 's', len: 25, bogie: 8.75 },
+  // Shinkansen intermediate cars; section + lead car in SHINK. E6 / E8 run on
+  // to the conventional Akita / Yamagata lines: narrower, 20.5 m cars
+  n700: { kind: 's', len: 25, bogie: 8.75 }, n700s: { kind: 's', len: 25, bogie: 8.75 },
+  e5:   { kind: 's', len: 25, bogie: 8.75 }, e2: { kind: 's', len: 25, bogie: 8.75 }, e7: { kind: 's', len: 25, bogie: 8.75 },
+  e6:   { kind: 's', len: 20.5, bogie: 7.075 }, e8: { kind: 's', len: 20.5, bogie: 7.075 },
 };
 const profileCache = {};
 // right half of the section, bottom → crown, split into side / roof parts
@@ -4021,52 +4025,124 @@ function capGeo(ring, z, facing) {
 ================================================================ */
 const SHINK = {
   /* s = metres behind the tip, heights in deck coordinates (rail head 0.53).
-     E5: 15 m nose — a deep, blunt, spatula-wide front standing right down
-     to the rail guard, a long gently rising hood, the cab a bubble on the
-     crown with the lamps inside its glass. */
+     Measured on photographs: N700 on a line-scan side view (43 px/m), the
+     JR East types by matching renders to three-quarter photos.
+     zt/nT/mT is the outer shell (fenders), can/cw the hood and cab bubble
+     that rises out of it, wing the N700's twin ridges. */
   e5: {
-    lead: 26.5, noseLen: 15, bogies: [7.4, 26.5 - 3.75], cabEye: [12.6, 3.66], cap: 1.0, tipY: 1.42, cabin: 26.5 - 8.87, joint: 9.1, cover: [0.86, 1.75],
-    body: { zb: 0.86, wBot: 1.02, yW: 2.42, wMax: 1.675, nB: 2.6, zt: 4.18, nT: 3.1, mT: 3.2, can: 0, cw: 0.8, wing: 0 },
+    lead: 26.5, noseLen: 15, bogies: [7.6, 26.5 - 3.75], cabEye: [10.0, 3.35], cap: 1.1, tipY: 1.52, cover: [0.98, 1.9], joint: 13.4,
+    body: { zb: 0.80, wBot: 1.10, yW: 2.30, wMax: 1.675, nB: 2.6, zt: 4.18, nT: 2.9, mT: 3.0, can: 0, cw: 0.9, wing: 0 },
     keys: [
-      [1.0,  { zb: 0.78, wBot: 0.86, yW: 1.42, wMax: 1.20, nB: 3.0, zt: 1.98, nT: 2.3, mT: 2.1 }],
-      [2.6,  { zb: 0.76, wBot: 1.00, yW: 1.47, wMax: 1.46, nB: 3.0, zt: 2.27, nT: 2.4, mT: 2.1 }],
-      [5.0,  { zb: 0.76, wBot: 1.04, yW: 1.60, wMax: 1.60, nB: 2.8, zt: 2.56, nT: 2.5, mT: 2.2 }],
-      [8.0,  { zb: 0.78, wBot: 1.04, yW: 1.80, wMax: 1.655, zt: 2.90, nT: 2.7, mT: 2.4, can: 0.03, cw: 0.8 }],
-      [10.1, { yW: 1.95, wMax: 1.67, zt: 3.15, mT: 2.6, can: 0.05, cw: 0.92 }],
-      [11.4, { yW: 2.05, zt: 3.34, mT: 2.8, can: 0.42, cw: 0.95 }],
-      [12.5, { yW: 2.14, zt: 3.52, mT: 2.9, can: 0.60, cw: 1.0 }],
-      [13.8, { yW: 2.24, zt: 3.74, mT: 3.0, can: 0.40, cw: 1.1 }],
-      [15.6, { yW: 2.35, zt: 4.0, can: 0.10, cw: 1.3 }],
-      [17.4, {}],
+      [1.1,  { zb: 0.80, wBot: 1.00, yW: 1.40, wMax: 1.22, nB: 3.0, zt: 2.02, nT: 2.1, mT: 2.0, can: 0.05, cw: 0.8 }],
+      [2.2,  { zb: 0.74, wBot: 1.14, yW: 1.38, wMax: 1.50, nB: 3.2, zt: 2.00, nT: 1.8, mT: 1.9, can: 0.26, cw: 0.84 }],
+      [3.8,  { zb: 0.74, wBot: 1.16, yW: 1.42, wMax: 1.63, nB: 3.1, zt: 2.04, nT: 1.8, mT: 1.8, can: 0.42, cw: 0.90 }],
+      [6.0,  { zb: 0.74, wBot: 1.10, yW: 1.60, wMax: 1.655, nB: 2.8, zt: 2.30, nT: 2.0, mT: 1.9, can: 0.42, cw: 0.96 }],
+      [7.6,  { yW: 1.75, wMax: 1.67, zt: 2.52, nT: 2.2, mT: 2.0, can: 0.44, cw: 0.98 }],
+      [9.0,  { yW: 1.86, zt: 2.74, nT: 2.4, mT: 2.2, can: 0.80, cw: 1.0 }],
+      [10.3, { yW: 1.96, zt: 3.00, nT: 2.5, mT: 2.4, can: 0.84, cw: 1.04 }],
+      [12.2, { yW: 2.10, zt: 3.48, nT: 2.7, mT: 2.7, can: 0.48, cw: 1.1 }],
+      [14.4, { yW: 2.24, zt: 3.95, can: 0.14, cw: 1.2 }],
+      [16.6, {}],
     ],
-    glass: { s: 11.45, a: 1.2, b: 0.74, flare: -0.08, n: 2.8, rim: 1.25, pillars: [] },
-    lamps: [[12.3, 0.12, 0.075, 0.16, 1], [12.28, 0.33, 0.075, 0.16, 1], [12.18, 0.52, 0.05, 0.11, 0.5]],
-    crew: { s: 15.6, y0: 1.62, y1: 3.4, w0: 2.62, w1: 3.06 },
+    glass: { s: 8.75, a: 1.28, b: 0.88, flare: 0.14, n: 2.9, rim: 1.16, pillars: [0.64] },
+    lamps: [[9.55, 0.12, 0.08, 0.17, 1], [9.55, 0.35, 0.08, 0.17, 1], [9.5, 0.56, 0.05, 0.12, 0.5]],
+    crew: { s: 14.6, w0: 2.7, w1: 3.2 },
   },
-  /* N700: 10.7 m "aero double wing" — a wide flat tip, two ridges running
-     from the swept headlights up to the cab sides with the hood sunk
-     between them, a three-pane windscreen set high. */
-  n700: {
-    lead: 27.35, noseLen: 10.7, bogies: [6.2, 27.35 - 3.75], cabEye: [8.8, 3.55], cap: 0.85, tipY: 1.36, cabin: 27.35 - 14.07, joint: 6.3, cover: [0.8, 1.5],
-    body: { zb: 0.82, wBot: 1.08, yW: 2.34, wMax: 1.68, nB: 2.2, zt: 4.13, nT: 2.6, mT: 2.4, can: 0, cw: 0.6, wing: 0 },
+  e6: {
+    lead: 23.075, noseLen: 13, bogies: [5.6, 23.075 - 3.175], cabEye: [8.6, 3.3], cap: 1.05, tipY: 1.52, cover: [0.96, 1.85], joint: 12.2,
+    body: { zb: 0.80, wBot: 1.00, yW: 2.20, wMax: 1.4725, nB: 2.8, zt: 4.18, nT: 2.8, mT: 3.0, can: 0, cw: 0.85, wing: 0 },
     keys: [
-      [0.85, { zb: 0.78, wBot: 0.90, yW: 1.34, wMax: 1.22, nB: 2.8, zt: 1.84, nT: 2.4, mT: 2.0, wing: 0.02 }],
-      [2.2,  { zb: 0.76, wBot: 1.04, yW: 1.42, wMax: 1.50, nB: 2.8, zt: 2.04, nT: 2.6, mT: 1.9, wing: 0.14 }],
-      [4.0,  { zb: 0.76, wBot: 1.08, yW: 1.56, wMax: 1.63, nB: 2.6, zt: 2.32, nT: 2.7, mT: 2.0, wing: 0.24 }],
-      [6.0,  { zb: 0.78, yW: 1.72, wMax: 1.67, zt: 2.74, mT: 2.1, wing: 0.25, can: 0.06, cw: 0.74 }],
-      [7.4,  { yW: 1.86, wMax: 1.68, zt: 3.12, mT: 2.2, wing: 0.18, can: 0.14, cw: 0.76 }],
-      [9.0,  { yW: 2.04, zt: 3.62, mT: 2.3, wing: 0.08, can: 0.14, cw: 0.8 }],
-      [11.2, { yW: 2.28, zt: 4.04, wing: 0.0, can: 0.02 }],
-      [12.8, {}],
+      [1.05, { zb: 0.80, wBot: 0.94, yW: 1.40, wMax: 1.16, nB: 3.0, zt: 2.02, nT: 2.2, mT: 2.0, can: 0.04, cw: 0.8 }],
+      [2.2,  { zb: 0.74, wBot: 1.02, yW: 1.40, wMax: 1.37, nB: 3.1, zt: 2.00, nT: 2.0, mT: 1.9, can: 0.24, cw: 0.82 }],
+      [3.8,  { zb: 0.74, wBot: 1.00, yW: 1.46, wMax: 1.42, nB: 2.9, zt: 2.08, nT: 1.9, mT: 1.9, can: 0.44, cw: 0.84 }],
+      [5.6,  { yW: 1.60, wMax: 1.465, zt: 2.36, nT: 2.0, mT: 2.0, can: 0.48, cw: 0.86 }],
+      [7.0,  { yW: 1.72, wMax: 1.4725, zt: 2.66, nT: 2.2, mT: 2.2, can: 0.82, cw: 0.90 }],
+      [8.4,  { yW: 1.84, zt: 2.98, nT: 2.4, mT: 2.4, can: 0.88, cw: 0.94 }],
+      [10.2, { yW: 1.98, zt: 3.46, nT: 2.6, mT: 2.7, can: 0.52, cw: 1.0 }],
+      [12.2, { yW: 2.12, zt: 3.94, can: 0.18, cw: 1.1 }],
+      [13.6, {}],
     ],
-    glass: { s: 8.15, a: 1.12, b: 0.98, flare: 0.16, n: 3.4, rim: 1.2, pillars: [0.4] },
-    lamps: [], housing: { s0: 2.15, s1: 3.75, x0: 1.0, x1: 1.4, w: 0.125, lens: [[2.55, 0, 0.075, 0.13, 1], [2.92, 0, 0.08, 0.14, 1], [3.3, 0, 0.06, 0.11, 0.5]] },
-    crew: { s: 11.3, y0: 1.62, y1: 3.4, w0: 2.62, w1: 3.06 },
+    glass: { s: 6.95, a: 1.45, b: 0.70, flare: 0.10, n: 3.2, rim: 1.14, pillars: [0.52] },
+    lamps: [], housing: { axis: 'y', pts: [[5.65, 1.98], [6.7, 2.28], [7.05, 2.78], [6.4, 2.72], [5.8, 2.34]], lens: [[6.6, 2.57, 0.17, 0.10, 1], [6.2, 2.28, 0.17, 0.095, 1], [5.9, 2.12, 0.09, 0.045, 0.5]] },
+    crew: null,
+  },
+  e8: {
+    lead: 23.075, noseLen: 9, bogies: [4.6, 23.075 - 3.175], cabEye: [6.3, 3.3], cap: 0.95, tipY: 1.52, cover: [0.96, 1.7], joint: 8.6,
+    body: { zb: 0.80, wBot: 1.00, yW: 2.20, wMax: 1.4725, nB: 2.8, zt: 4.18, nT: 2.8, mT: 3.0, can: 0, cw: 0.85, wing: 0 },
+    keys: [
+      [0.95, { zb: 0.80, wBot: 0.96, yW: 1.40, wMax: 1.18, nB: 3.0, zt: 2.06, nT: 2.2, mT: 2.0, can: 0.04, cw: 0.8 }],
+      [2.0,  { zb: 0.74, wBot: 1.02, yW: 1.42, wMax: 1.40, nB: 3.1, zt: 2.14, nT: 2.1, mT: 1.9, can: 0.26, cw: 0.84 }],
+      [3.2,  { zb: 0.74, wBot: 1.00, yW: 1.52, wMax: 1.44, nB: 2.9, zt: 2.34, nT: 2.1, mT: 2.0, can: 0.40, cw: 0.88 }],
+      [4.4,  { yW: 1.66, wMax: 1.47, zt: 2.64, nT: 2.2, mT: 2.2, can: 0.66, cw: 0.92 }],
+      [5.6,  { yW: 1.80, wMax: 1.4725, zt: 3.00, nT: 2.4, mT: 2.4, can: 0.80, cw: 0.96 }],
+      [7.0,  { yW: 1.95, zt: 3.50, nT: 2.6, mT: 2.7, can: 0.48, cw: 1.02 }],
+      [8.6,  { yW: 2.10, zt: 3.98, can: 0.14, cw: 1.1 }],
+      [9.8,  {}],
+    ],
+    glass: { s: 4.55, a: 1.28, b: 0.74, flare: 0.10, n: 2.8, rim: 1.12, pillars: [0.55] },
+    lamps: [], housing: { axis: 'y', pts: [[5.15, 2.26], [5.65, 2.32], [6.2, 2.88], [5.7, 2.88], [5.2, 2.56]], lens: [[5.83, 2.73, 0.15, 0.09, 1], [5.48, 2.48, 0.15, 0.09, 1], [5.3, 2.34, 0.08, 0.04, 0.5]] },
+    crew: null,
+  },
+  e7: {
+    lead: 26, noseLen: 9.1, bogies: [4.9, 26 - 3.75], cabEye: [6.4, 3.4], cap: 0.95, tipY: 1.40, cover: [1.02, 1.55], joint: 8.4,
+    body: { zb: 0.80, wBot: 1.12, yW: 2.30, wMax: 1.69, nB: 2.6, zt: 4.18, nT: 2.9, mT: 3.0, can: 0, cw: 0.9, wing: 0 },
+    keys: [
+      [0.95, { zb: 0.82, wBot: 0.96, yW: 1.36, wMax: 1.24, nB: 2.8, zt: 1.96, nT: 2.3, mT: 2.0, can: 0, cw: 0.9 }],
+      [2.0,  { zb: 0.76, wBot: 1.10, yW: 1.46, wMax: 1.48, nB: 2.9, zt: 2.36, nT: 2.2, mT: 1.9 }],
+      [3.2,  { zb: 0.74, wBot: 1.12, yW: 1.60, wMax: 1.60, nB: 2.8, zt: 2.78, nT: 2.2, mT: 1.9 }],
+      [4.5,  { zb: 0.76, yW: 1.76, wMax: 1.665, zt: 3.22, nT: 2.3, mT: 2.0, can: 0.08, cw: 1.0 }],
+      [6.0,  { yW: 1.94, wMax: 1.685, zt: 3.64, nT: 2.4, mT: 2.2, can: 0.12, cw: 1.05 }],
+      [7.6,  { yW: 2.12, wMax: 1.69, zt: 3.98, nT: 2.6, mT: 2.5, can: 0.06, cw: 1.1 }],
+      [9.6,  {}],
+    ],
+    glass: { s: 4.95, a: 1.78, b: 1.00, flare: 0.04, n: 2.4, rim: 1.08, pillars: [] },
+    lamps: [], housing: { axis: 'y', pts: [[2.05, 1.80], [2.7, 1.86], [3.75, 2.34], [3.1, 2.36], [2.25, 2.04]], lens: [[3.2, 2.22, 0.17, 0.07, 1], [2.76, 2.03, 0.17, 0.075, 1], [2.36, 1.89, 0.09, 0.04, 0.5]] },
+    crew: { s: 8.9, w0: 2.7, w1: 3.25, tall: true },
+  },
+  e2: {
+    lead: 25.7, noseLen: 9.1, bogies: [4.8, 25.7 - 3.75], cabEye: [6.8, 3.35], cap: 0.95, tipY: 1.36, cover: [1.0, 1.75], joint: 8.8,
+    body: { zb: 0.80, wBot: 1.12, yW: 2.30, wMax: 1.69, nB: 2.6, zt: 4.23, nT: 2.7, mT: 2.8, can: 0, cw: 0.9, wing: 0 },
+    keys: [
+      [0.95, { zb: 0.80, wBot: 1.02, yW: 1.34, wMax: 1.28, nB: 2.7, zt: 1.98, nT: 2.3, mT: 2.0, can: 0, cw: 0.95 }],
+      [2.2,  { zb: 0.75, wBot: 1.10, yW: 1.42, wMax: 1.50, nB: 2.9, zt: 2.28, nT: 2.2, mT: 1.9, can: 0.06, cw: 0.95 }],
+      [3.8,  { zb: 0.74, wBot: 1.12, yW: 1.55, wMax: 1.62, nB: 2.8, zt: 2.50, nT: 2.0, mT: 1.9, can: 0.16, cw: 0.98 }],
+      [5.2,  { yW: 1.72, wMax: 1.67, zt: 2.72, nT: 2.0, mT: 2.0, can: 0.38, cw: 1.04 }],
+      [6.4,  { yW: 1.88, wMax: 1.685, zt: 3.02, nT: 2.1, mT: 2.2, can: 0.72, cw: 1.10 }],
+      [7.6,  { yW: 2.04, wMax: 1.69, zt: 3.44, nT: 2.3, mT: 2.4, can: 0.58, cw: 1.16 }],
+      [9.0,  { yW: 2.20, zt: 3.96, can: 0.20, cw: 1.2 }],
+      [10.6, {}],
+    ],
+    glass: { s: 6.2, a: 0.86, b: 1.02, flare: -0.02, n: 2.2, rim: 1.12, pillars: [0.74] },
+    lamps: [[6.72, 0.14, 0.10, 0.12, 1], [6.72, 0.40, 0.10, 0.12, 1], [6.64, 0.62, 0.06, 0.09, 0.5]],
+    crew: { s: 9.7, w0: 2.7, w1: 3.2 },
+  },
+  n700: {
+    lead: 27.35, noseLen: 10.7, bogies: [6.2, 27.35 - 3.75], cabEye: [6.2, 3.3], cap: 0.86, tipY: 1.50, cover: [1.0, 1.35], joint: 7.4,
+    body: { zb: 0.80, wBot: 1.10, yW: 2.30, wMax: 1.68, nB: 2.4, zt: 4.13, nT: 2.7, mT: 2.6, can: 0, cw: 0.8, wing: 0 },
+    keys: [
+      [0.86, { zb: 0.80, wBot: 0.96, yW: 1.40, wMax: 1.24, nB: 2.7, zt: 2.20, nT: 2.4, mT: 2.0, can: 0, cw: 0.8, wing: 0.10 }],
+      [1.8,  { zb: 0.75, wBot: 1.06, yW: 1.46, wMax: 1.48, nB: 2.7, zt: 2.38, nT: 2.4, mT: 2.0, wing: 0.18 }],
+      [3.0,  { zb: 0.74, wBot: 1.10, yW: 1.56, wMax: 1.60, zt: 2.58, nT: 2.5, mT: 2.0, wing: 0.22 }],
+      [4.0,  { yW: 1.66, wMax: 1.64, zt: 2.76, mT: 2.05, wing: 0.20, can: 0.03, cw: 0.92 }],
+      [5.0,  { yW: 1.76, wMax: 1.665, zt: 3.00, mT: 2.1, wing: 0.13, can: 0.34, cw: 0.98 }],
+      [6.0,  { yW: 1.86, wMax: 1.675, zt: 3.27, mT: 2.2, wing: 0.05, can: 0.40, cw: 1.02 }],
+      [7.8,  { yW: 2.02, wMax: 1.68, zt: 3.64, mT: 2.4, wing: 0, can: 0.20, cw: 1.1 }],
+      [9.9,  { yW: 2.18, zt: 3.96, can: 0.04 }],
+      [11.6, {}],
+    ],
+    glass: { s: 5.05, a: 1.08, b: 1.02, flare: 0.06, n: 2.7, rim: 1.10, pillars: [0.6] },
+    lamps: [], housing: { axis: 'x', s0: 0.78, s1: 1.85, x0: 0.80, x1: 1.16, w: 0.115, lens: [[1.06, 0, 0.075, 0.12, 1], [1.36, 0, 0.075, 0.12, 1], [1.64, 0, 0.05, 0.08, 0.5]] },
+    crew: { s: 8.2, w0: 2.62, w1: 3.2 }, door: 9.25, noseSkirt: true,
   },
 };
+// N700S: the same platform with a sharper "dual supreme wing" and larger lamps
+SHINK.n700s = { ...SHINK.n700, keys: SHINK.n700.keys.map(([s, k]) => [s, k.wing > 0.05 ? { ...k, wing: k.wing * 1.45, zt: k.zt - 0.04 } : k]),
+  housing: { ...SHINK.n700.housing, s0: 0.86, s1: 2.0, w: 0.15, x0: 0.86, lens: [[1.16, 0, 0.09, 0.14, 1], [1.48, 0, 0.09, 0.14, 1], [1.76, 0, 0.05, 0.08, 0.5]] } };
 // fill each key with its predecessor's values (missing → carried on),
 // the last key defaults to the body section
 for (const S of Object.values(SHINK)) {
+  // behind the windscreen the shell fills out to the full car section quickly
+  { const g = S.glass.s + S.glass.a * 0.6; S.keys = S.keys.map(([s, k]) => [s > g ? g + (s - g) * 0.66 : s, k]); }
   const base = { can: 0, cw: 0.7, wing: 0, ...S.body };
   let prev = base;
   const filled = S.keys.map(([s, k]) => [s, prev = { ...prev, ...k }]);
@@ -4173,8 +4249,15 @@ const trainTypes = {
   keihin: { name: '케이힌토호쿠선 E233', nameJa: '京浜東北線 E233系', profile: 'e233', cars: 8, maxSpeed: 22, dwell: 7 },
   chuo: { name: '츄오선 쾌속 E233', nameJa: '中央線快速 E233系', profile: 'e233', cars: 8, maxSpeed: 23, dwell: 14 },
   ueno: { name: '우에노도쿄라인 E233', nameJa: '上野東京ライン E233系', profile: 'e233', cars: 8, maxSpeed: 23, dwell: 7 },
-  tokaido: { name: '도카이도 신칸센 N700', nameJa: '東海道新幹線 N700系', profile: 'n700', cars: 6, maxSpeed: 32, dwell: 16, shink: true },
-  tohoku: { name: '도호쿠 신칸센 E5 하야부사', nameJa: '東北新幹線 E5系 はやぶさ', profile: 'e5', cars: 6, maxSpeed: 32, dwell: 16, shink: true },
+  // Shinkansen as they run into Tokyo in 2026. `units` = coupled sets, south
+  // end first; `cards` = which picture cards call this train.
+  tokaido: { name: '도카이도 신칸센 N700S 노조미', nameJa: '東海道新幹線 N700S のぞみ', profile: 'n700s', cars: 8, maxSpeed: 32, dwell: 16, shink: true },
+  hikari: { name: '도카이도 신칸센 N700A 히카리', nameJa: '東海道新幹線 N700A ひかり', profile: 'n700', cars: 8, maxSpeed: 32, dwell: 16, shink: true },
+  tohoku: { name: '도호쿠 신칸센 E5 하야부사', nameJa: '東北新幹線 E5系 はやぶさ', profile: 'e5', cars: 6, maxSpeed: 32, dwell: 18, shink: true, units: ['tohoku', 'komachi'], cards: ['tohoku', 'komachi'] },
+  komachi: { name: '아키타 신칸센 E6 고마치', nameJa: '秋田新幹線 E6系 こまち', profile: 'e6', cars: 5, maxSpeed: 32, dwell: 18, shink: true },
+  tsubasa: { name: '야마가타 신칸센 E8 쓰바사', nameJa: '山形新幹線 E8系 つばさ', profile: 'e8', cars: 5, maxSpeed: 32, dwell: 18, shink: true, units: ['tohoku', 'tsubasa'] },
+  kagayaki: { name: '호쿠리쿠 신칸센 E7 가가야키', nameJa: '北陸新幹線 E7系 かがやき', profile: 'e7', cars: 8, maxSpeed: 32, dwell: 16, shink: true },
+  yamabiko: { name: '도호쿠 신칸센 E2 야마비코', nameJa: '東北新幹線 E2系 やまびこ', profile: 'e2', cars: 7, maxSpeed: 32, dwell: 16, shink: true },
 };
 
 /* ================================================================
@@ -4288,7 +4371,7 @@ function addBogie(K, bz, { half, wb, r, fx, bolt = true, motor = true, covers = 
         ? [[half - 0.055, r - 0.075], [half - 0.055, r + 0.026], [half - 0.025, r + 0.026], [half - 0.012, r + 0.002], [half + 0.078, r - 0.003], [half + 0.085, r - 0.02], [half + 0.085, r - 0.07]]
         : [[-half - 0.085, r - 0.07], [-half - 0.085, r - 0.02], [-half - 0.078, r - 0.003], [-half + 0.012, r + 0.002], [-half + 0.025, r + 0.026], [-half + 0.055, r + 0.026], [-half + 0.055, r - 0.075]];
       K.rev(0, 0, wy, z, prof, seg, PAINT.steel, i => (s > 0 ? i : 5 - i) === 3 ? PAINT.alu : (s > 0 ? i : 5 - i) >= 4 ? PAINT.steel : PAINT.rust);
-      K.discX(s * (half + 0.06), wy, z, r - 0.055, seg, s, PART_UV.wheel, [1.15, 1.1, 1.05]);          // wheel face
+      K.discX(s * (half + 0.06), wy, z, r - 0.055, seg, s, PART_UV.wheel, [0.6, 0.56, 0.52]);          // wheel face
       K.discX(s * (half - 0.05), wy, z, r - 0.04, 12, -s, PART_UV.wheel2, [0.45, 0.42, 0.4]);            // back
     }
   }
@@ -4369,7 +4452,7 @@ const COMMUTER = {
   yamanote: { body: [203, 206, 211], door: '#86c32a', header: '#86c32a', bands: [], led: '山手線　渋谷・品川方面', no: 'モハ E235-13', winY: [2.36, 3.27], split: 0.36, jr: true },
   keihin: { body: [196, 199, 204], bands: [[1.98, 2.26, '#12a5df'], [3.52, 3.66, '#12a5df']], led: '各駅停車　大宮', no: 'モハ E233-1013', winY: [2.38, 3.27], split: 0.5 },
   chuo: { body: [196, 199, 204], bands: [[1.98, 2.26, '#f0591f'], [3.52, 3.66, '#f0591f']], led: '快速　高尾', no: 'モハ E233-13', winY: [2.38, 3.27], split: 0.5 },
-  ueno: { body: [196, 199, 204], bands: [[2.12, 2.26, '#f08a1c'], [1.98, 2.12, '#1d9a5b'], [3.52, 3.66, '#f08a1c']], led: '普通　宇都宮', no: 'モハ E233-3013', winY: [2.38, 3.27], split: 0.5 },
+  ueno: { body: [196, 199, 204], bands: [[2.20, 2.27, '#f08a1c'], [1.98, 2.20, '#1f9f57'], [3.52, 3.66, '#1f9f57']], led: '普通　宇都宮', no: 'モハ E233-3013', winY: [2.38, 3.27], split: 0.5 },
 };
 const commuterSheets = {};
 function commuterSheet(key) {
@@ -4550,7 +4633,9 @@ function cabSheet(key) {
     poly([[-1.5, 4.03], [1.5, 4.03], [1.5, 4.3], [-1.5, 4.3]], '#24272a', D(0, 0.5, 0.2));                                     // roof lip
     cabin(-0.97, 2.62, 0.97, 3.62); rr(-0.99, 2.62, 0.99, 3.62, 0.05, null, GL);
     poly([[-half(2.16), 2.16], [half(2.16), 2.16], [half(2.48), 2.48], [-half(2.48), 2.48]], band, PAINTED);
-    if (band2) poly([[-half(2.16), 2.16], [half(2.16), 2.16], [half(2.32), 2.32], [-half(2.32), 2.32]], band2, PAINTED);
+    if (band2) poly([[-half(2.16), 2.16], [half(2.16), 2.16], [half(2.39), 2.39], [-half(2.39), 2.39]], band2, PAINTED);
+    if (key === 'chuo') { poly([[-half(2.16), 2.16], [half(2.16), 2.16], [half(2.48), 2.48], [-half(2.48), 2.48]], '#eceae4', PAINTED); for (const q of [-1, 1]) poly([[q * half(2.16), 2.16], [q * 1.5, 2.16], [q * 1.5, 2.48], [q * half(2.48), 2.48]], band, PAINTED); }     // white panel, orange only on the corners
+    a.fillStyle = '#e8ebec'; a.textAlign = 'right'; a.font = 'bold 26px Arial'; a.fillText('JR', X(0.98), Y(2.555)); a.font = '9px Arial'; a.fillText('EAST JAPAN RAILWAY COMPANY', X(0.84), Y(2.54));
     a.fillStyle = '#a9acb0'; a.fillRect(0, Y(2.14), 768, 0.58 * S); d.fillStyle = D(0, 0.38, 0.5); d.fillRect(0, Y(2.14), 768, 0.58 * S);   // stainless lower front
     for (const y of [2.14, 1.9, 1.57]) { a.fillStyle = 'rgba(40,42,46,.55)'; a.fillRect(0, Y(y), 768, 2.5); }
     a.fillStyle = '#16181a'; a.fillRect(0, Y(1.56), 768, H); d.fillStyle = D(0, 0.8, 0.1); d.fillRect(0, Y(1.56), 768, H);
@@ -4683,77 +4768,132 @@ function pantoKit(profKey) {
   return K;
 }
 
-/* ---------- Shinkansen sheets ----------
-   Side: one 2048×256 sheet per type for both sides (82 px/m), painted in
-   metres; the lead car's cabin uses the coupled end of the very same
-   sheet, so windows and lines run on without a break. Packed map as for
-   the commuters: R = relief, G = roughness, B = metal, glass = G < 0.1. */
-const SHINK_WIN = { first: 3.15, pitch: 1.04 };          // window centres from the car end
-const SHINK_DOOR = 1.5;                                  // door centre from the car end
+/* ---------- Shinkansen liveries ----------
+   Heights are model heights (rail head 0.53); windows, doors and lines of
+   the N700 were read off the line-scan photo, the others off photos.
+   low / top: body colour below / above `split`; lines: [y0, y1, colour].
+   nose(p, set, cov): what the livery does on the lofted front, painted
+   over the base colour; p = { s, x, y, ax, Q }. */
+const smst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const mixn = (a, b, k) => a + (b - a) * k;
+const SHINK_WIN = { first: 2.9, pitch: 1.0, ww: 0.46, y0: 2.62, y1: 3.10, r: 0.1, door: 0.85, skirtY: 1.38 };
 const SHINK_LIV = {
-  e5: { top: '#1b9298', low: '#eceef0', skirt: '#c3c7ca', line: '#ec4a98', band: [2.22, 2.35], skirtY: 1.24, win: [2.5, 2.93], ww: 0.46, wr: 0.09, roof: '#1a8c92', led: 'はやぶさ  新青森' },
-  n700: { top: '#f1f3f5', low: '#f1f3f5', skirt: '#cbd0d4', line: '#123f97', band: [2.17, 2.31], thin: [2.07, 2.105], skirtY: 1.16, win: [2.44, 2.92], ww: 0.5, wr: 0.09, roof: '#e6e9ec', led: 'のぞみ  新大阪' },
+  e5: {
+    low: '#eef0f1', top: '#17a0a3', split: 2.40, lines: [[2.27, 2.40, '#ef4f9e']], skirt: '#b9bcbc', roof: '#168f93', roofEdge: null, led: 'はやぶさ　新青森', mark: 'falcon', gasket: '#0d5f63',
+    nose(p, set, cov) { const yb = mixn(1.60, 2.40, smst(4.2, 9.6, p.s)), th = 0.13 * smst(6.6, 10.5, p.s); set('#17a0a3', cov(yb, 9)); if (th > 0.004) set('#ef4f9e', cov(yb - th, yb)); },
+  },
+  e6: {
+    low: '#e6e9eb', top: '#c01f49', split: 3.66, lines: [[2.30, 2.40, '#7c848b'], [3.50, 3.66, '#8f969c']], skirt: '#b4b6b4', roof: '#b32046', led: 'こまち　秋田', mark: 'komachi', gasket: '#8a9298', w: { first: 2.75, pitch: 0.98, ww: 0.42, y0: 2.52, y1: 3.12 },
+    nose(p, set, cov) {
+      const s = p.s, R = '#c01f49', G = '#969da3', yl = mixn(1.58, 2.34, smst(4.0, 11.2, s)), g0 = mixn(2.10, 3.50, smst(5.2, 12.6, s)), yu = mixn(2.02, 2.38, smst(5.2, 11.2, s));
+      if (s < 5.6) set(R, cov(yl, 9)); else { if (s < 11.2) set(R, cov(yl, Math.max(yl, yu))); set(G, cov(g0, g0 + 0.17)); set(R, cov(g0 + 0.17, 9)); }
+      if (s < 11.2) set(G, cov(yl - 0.035, yl) * 0.8);
+      if (s > 11.4) set('#7c848b', cov(2.35 - 0.05 * smst(11.4, 12.4, s), 2.35 + 0.05 * smst(11.4, 12.4, s)));
+    },
+  },
+  e8: {
+    low: '#f1f0ea', top: '#221a86', split: 3.70, lines: [[3.44, 3.70, '#f0943a']], skirt: '#bdbbb4', roof: '#241c7c', led: 'つばさ　山形・新庄', mark: null, gasket: '#8f9296', w: { first: 2.75, pitch: 0.98, ww: 0.40, y0: 2.52, y1: 3.14 },
+    nose(p, set, cov) { const yb = mixn(1.60, 3.70, smst(2.7, 8.4, p.s)), th = mixn(0.085, 0.26, smst(5.5, 9.0, p.s)); set('#221a86', cov(yb, 9)); set('#f0943a', cov(yb - th, yb)); },
+  },
+  e7: {
+    low: '#f0eee6', top: '#2a62cc', split: 3.74, lines: [[2.26, 2.35, '#2a55bd'], [2.40, 2.47, '#a8714a'], [3.56, 3.74, '#a8714a']], skirt: '#b7b4ab', roof: '#3a62a8', led: 'かがやき　金沢・敦賀', mark: 'e7', gasket: '#9a9a94', w: { y0: 2.60, y1: 3.12 },
+    nose(p, set, cov) {
+      const s = p.s, ax = p.ax, B = '#2560dc', C = '#a8714a', lip = 1.30, wb = mixn(1.02, 1.32, smst(5.2, 8.6, s)) - 0.06 * smst(0.3, 3, s) * (1 - smst(4, 6, s)), up = cov(lip, 9) * smst(mixn(1.2, p.Q.yW, 0.5), mixn(1.2, p.Q.yW, 0.5) + 0.05, p.y);
+      const e = x => Math.max(0, Math.min(1, (x - ax) / 0.02 + 0.5));
+      if (s < 9) { set(C, up * e(wb + 0.24)); set(B, up * e(wb)); }
+      set(C, cov(3.56, 3.74) * smst(8.2, 9.2, s)); set(B, cov(3.74, 9) * smst(8.6, 9.2, s));
+      const yc = mixn(1.44, 2.435, smst(2.6, 9.4, s) ** 1.2), t = mixn(0.085, 0.035, smst(5, 9, s)); set(C, cov(yc - t, yc + t) * (1 - e(wb)));
+      if (s > 9.3) set('#2a55bd', cov(2.26, 2.35));
+    },
+  },
+  e2: {
+    low: '#2f2c66', top: '#f1f2f3', split: 2.34, lines: [[2.24, 2.34, '#cf2f86']], skirt: '#34324f', roof: '#d9dbdc', led: 'やまびこ　仙台', mark: 'e2', gasket: '#9aa0a5', w: { y0: 2.60, y1: 3.10, ww: 0.50 },
+    nose(p, set, cov) { const yb = mixn(1.40, 2.34, smst(1.4, 9.0, p.s)), th = mixn(0.075, 0.10, smst(2, 8, p.s)); set('#f1f2f3', cov(yb, 9)); set('#cf2f86', cov(yb - th, yb)); },
+  },
+  n700: {
+    low: '#f2f3f4', top: '#f2f3f4', split: 3.7, lines: [[2.34, 2.62, '#1c3f86'], [2.21, 2.29, '#1c3f86']], skirt: '#8d9296', roof: '#dcdedf', led: 'ひかり　岡山', mark: 'N700A', gasket: '#7f868c', w: { first: 2.74, pitch: 1.063, ww: 0.50, y0: 2.72, y1: 3.20, door: 0.62, skirtY: 1.48 },
+    nose(p, set, cov) { const s = p.s, B = '#1c3f86'; if (s > 5.6) set(B, cov(2.60 - 0.26 * Math.min(1, (s - 5.6) / 3.2), 2.62)); if (s > 8.6) set(B, cov(2.25 - 0.04 * Math.min(1, (s - 8.6) / 1.2), 2.25 + 0.04 * Math.min(1, (s - 8.6) / 1.2))); },
+  },
 };
+SHINK_LIV.n700s = { ...SHINK_LIV.n700, led: 'のぞみ　博多', mark: 'N700S', nose(p, set, cov) {
+  const s = p.s, B = '#1c3f86';                 // the "S": a rising stroke hands over to the band at the crew door
+  if (s > 4.6 && s < 8.9) { const k = (s - 4.6) / 4.3, yc = mixn(1.98, 2.62, k ** 1.15), t = 0.085 * Math.sin(Math.PI * Math.min(1, k * 1.02)) ** 0.7; set(B, cov(yc - t, yc + t)); }
+  if (s > 7.4) set(B, cov(2.34, 2.34 + 0.28 * Math.min(1, (s - 7.4) / 2.0))); if (s > 8.6) set(B, cov(2.21, 2.21 + 0.08 * Math.min(1, (s - 8.6) / 1.0)));
+} };
+const shinkWin = type => ({ ...SHINK_WIN, ...(SHINK_LIV[type].w || {}) });
+// which window gap the lead car's cabin starts in: just behind the full section
+for (const type in SHINK) {
+  const S = SHINK[type], w = shinkWin(type), full = S.keys[S.keys.length - 1][0] + 0.05;
+  let n = 0; while (S.lead - (w.first + (n + 1) * w.pitch + w.pitch / 2) >= full) n++;
+  S.cabin = S.lead - (w.first + n * w.pitch + w.pitch / 2);
+}
+/* Side: one 2048×256 sheet per type for both sides, painted in metres; the
+   lead car's cabin uses the coupled end of the very same sheet, so windows
+   and lines run on without a break. Packed map (half size) as for the
+   commuters: R = relief, G = roughness, B = metal, glass = G < 0.1. */
 const shinkSheets = {};
 function shinkSheet(type) {
   if (shinkSheets[type]) return shinkSheets[type];
-  const V = SHINK_LIV[type], side = profileOf(type).side, al = arcLens(side), arc = al[al.length - 1], L = 25, W = 2048, H = 256, sx = W / L, sy = H / arc;
+  const V = SHINK_LIV[type], w_ = shinkWin(type), prof = profileOf(type), side = prof.side, al = arcLens(side), arc = al[al.length - 1], L = prof.P.len, W = 2048, H = 256, sx = W / L, sy = H / arc;
   const X = d => d * sx, Y = y => { let i = 1; while (i < side.length - 1 && side[i][1] < y) i++; const f = (y - side[i - 1][1]) / (side[i][1] - side[i - 1][1]); return H - (al[i - 1] + (al[i] - al[i - 1]) * f) * sy; };
-  const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; }, cA = mk(), cD = mk(), a = cA.getContext('2d'), d = cD.getContext('2d');
+  const mk = k => { const c = document.createElement('canvas'); c.width = W / k; c.height = H / k; const g = c.getContext('2d'); g.scale(1 / k, 1 / k); return [c, g]; }, [cA, a] = mk(1), [cD, d] = mk(2);
   let seed = 77; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const D = (h, r, m) => `rgb(${h},${r * 255 | 0},${m * 255 | 0})`;
-  const strip = (y0, y1, c, dd) => { a.fillStyle = c; a.fillRect(0, Y(y1), W, Y(y0) - Y(y1)); if (dd) { d.fillStyle = dd; d.fillRect(0, Y(y1), W, Y(y0) - Y(y1)); } };
+  const D = (h, r, m) => `rgb(${h},${r * 255 | 0},${m * 255 | 0})`, GL = D(118, 0.04, 0), sk = w_.skirtY;
+  const strip = (y0, y1, c) => { a.fillStyle = c; a.fillRect(0, Y(y1), W, Y(y0) - Y(y1)); };
   const rr = (d0, d1, y0, y1, r, c, dd) => { for (const [g, f] of [[a, c], [d, dd]]) if (f) { g.fillStyle = f; g.beginPath(); g.roundRect(X(d0), Y(y1), X(d1) - X(d0), Y(y0) - Y(y1), r * sx); g.fill(); } };
-  const PAINT_ = D(128, 0.27, 0.06), GL = D(118, 0.04, 0);
-  const yTop = side[side.length - 1][1], yBot = side[0][1];
-  strip(yBot, yTop + 0.1, V.low, PAINT_); a.fillStyle = V.low; a.fillRect(0, 0, W, H);
-  if (type === 'e5') { a.fillStyle = V.top; a.fillRect(0, 0, W, Y(V.band[0])); }
-  strip(V.band[0], V.band[1], V.line); if (V.thin) strip(V.thin[0], V.thin[1], V.line);
-  // skirt: matt panels, joints, louvres and small latches; the body runs over it with a shadow gap
-  a.fillStyle = V.skirt; a.fillRect(0, Y(V.skirtY), W, H); d.fillStyle = D(118, 0.62, 0.08); d.fillRect(0, Y(V.skirtY), W, H);
-  a.fillStyle = 'rgba(40,44,50,.75)'; a.fillRect(0, Y(V.skirtY) - 1, W, 2.5); d.fillStyle = D(70, 0.8, 0); d.fillRect(0, Y(V.skirtY) - 1, W, 2.5);
-  for (let m = 1.0; m < L; m += 1.15) { a.fillStyle = 'rgba(50,54,60,.55)'; a.fillRect(X(m), Y(V.skirtY), 1.5, H); if (rnd() > 0.62) for (let q = 0; q < 5; q++) { a.fillStyle = 'rgba(36,40,44,.8)'; a.fillRect(X(m + 0.25), Y(V.skirtY - 0.09) + q * 3.4, 0.6 * sx, 1.7); } else { a.fillStyle = 'rgba(60,64,70,.6)'; a.fillRect(X(m + 0.12), Y(V.skirtY - 0.06), 4, 3); a.fillRect(X(m + 0.98), Y(V.skirtY - 0.06), 4, 3); } }
-  // windows: a slim gasket, glass almost flush
-  const n = Math.round((L - 2 * SHINK_WIN.first) / SHINK_WIN.pitch), yc0 = V.win[0], yc1 = V.win[1];
-  for (let k = 0; k <= n; k++) { const c = SHINK_WIN.first + k * SHINK_WIN.pitch; if (c > L - 2.9) break; rr(c - V.ww / 2 - 0.03, c + V.ww / 2 + 0.03, yc0 - 0.03, yc1 + 0.03, V.wr + 0.03, type === 'e5' ? '#0e5c61' : '#8d959d', D(112, 0.5, 0.2)); rr(c - V.ww / 2 - 0.012, c + V.ww / 2 + 0.012, yc0 - 0.012, yc1 + 0.012, V.wr + 0.01, '#14181b', D(110, 0.6, 0)); rr(c - V.ww / 2, c + V.ww / 2, yc0, yc1, V.wr, '#10161a', GL); }
-  // plug doors: a seam, a handle, a small tall window, the step
-  for (const c of [SHINK_DOOR, L - SHINK_DOOR]) {
-    const y0 = 1.55, y1 = 3.42, w = 0.46;
-    for (const [g, col, lw] of [[a, 'rgba(30,36,42,.8)', 2.2], [d, D(70, 0.7, 0), 2.2]]) { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); g.roundRect(X(c - w), Y(y1), 2 * w * sx, Y(y0) - Y(y1), 7); g.stroke(); }
-    a.strokeStyle = 'rgba(255,255,255,.35)'; a.lineWidth = 1; a.beginPath(); a.roundRect(X(c - w) + 2, Y(y1) + 2, 2 * w * sx - 4, Y(y0) - Y(y1) - 4, 6); a.stroke();
-    rr(c - 0.17, c + 0.17, 2.52, 3.08, 0.07, '#14181b', D(110, 0.6, 0)); rr(c - 0.15, c + 0.15, 2.54, 3.06, 0.055, '#10161a', GL);
-    rr(c + (c < 5 ? 0.28 : -0.38), c + (c < 5 ? 0.38 : -0.28), 2.02, 2.3, 0.02, '#4e555c', D(90, 0.4, 0.6));
-    rr(c - 0.5, c + 0.5, 1.47, 1.52, 0.01, '#8f959a', D(150, 0.45, 0.6));
-    // destination sign and car number beside the door
-    const q = c < 5 ? c + 0.72 : c - 0.72 - 0.0; rr(q - 0.17 - 0.12, q + 0.17 + 0.12, 3.0, 3.16, 0.01, '#07090a', D(120, 0.2, 0));
-    a.fillStyle = '#ffb347'; a.font = 'bold 9px "Noto Sans CJK JP","Yu Gothic",sans-serif'; a.textAlign = 'center'; a.textBaseline = 'middle'; a.fillText(V.led, X(q), Y(3.08), 44);
-    a.fillStyle = type === 'e5' ? '#f4f7f7' : '#2b3a55'; a.font = 'bold 17px Arial, sans-serif'; a.fillText(c < 5 ? '5' : '6', X(c < 5 ? c - 0.75 : c + 0.75), Y(2.72));
+  d.fillStyle = D(128, 0.27, 0.06); d.fillRect(0, 0, W, H);
+  a.fillStyle = V.low; a.fillRect(0, 0, W, H); a.fillStyle = V.top; a.fillRect(0, 0, W, Math.max(0, Y(V.split)));
+  for (const [y0, y1, c] of V.lines) strip(y0, y1, c);
+  // skirt: matt panels, joints, louvres and latches under a shadow gap; the bogie cut-outs
+  a.fillStyle = V.skirt; a.fillRect(0, Y(sk), W, H); d.fillStyle = D(118, 0.62, 0.08); d.fillRect(0, Y(sk), W, H);
+  a.fillStyle = 'rgba(30,34,40,.8)'; a.fillRect(0, Y(sk) - 1, W, 2.5); d.fillStyle = D(70, 0.8, 0); d.fillRect(0, Y(sk) - 1, W, 2.5);
+  const bz = [L / 2 - prof.P.bogie, L / 2 + prof.P.bogie], nearB = m => bz.some(b => Math.abs(b - m) < 2.0);
+  for (let m = 0.6; m < L; m += 1.15) { a.fillStyle = 'rgba(44,48,54,.6)'; a.fillRect(X(m), Y(sk), 1.5, H); if (nearB(m + 0.5)) continue; if (rnd() > 0.55) for (let q = 0; q < 6; q++) { a.fillStyle = 'rgba(30,34,38,.85)'; a.fillRect(X(m + 0.25), Y(sk - 0.1) + q * 4, 0.62 * sx, 2); } else { a.fillStyle = 'rgba(50,54,60,.7)'; a.fillRect(X(m + 0.12), Y(sk - 0.06), 4, 3); a.fillRect(X(m + 0.98), Y(sk - 0.06), 4, 3); } }
+  if (type.startsWith('n700')) for (const b of bz) {                     // pale side cover over each bogie, dark behind it
+    a.fillStyle = '#1b1e21'; a.beginPath(); a.moveTo(X(b - 1.75), H); a.lineTo(X(b - 1.5), Y(sk - 0.24)); a.lineTo(X(b + 1.5), Y(sk - 0.24)); a.lineTo(X(b + 1.75), H); a.fill();
+    a.fillStyle = '#c3c6c4'; a.beginPath(); a.moveTo(X(b - 1.62), Y(sk - 0.44)); a.lineTo(X(b - 1.0), Y(sk - 0.27)); a.lineTo(X(b + 1.0), Y(sk - 0.27)); a.lineTo(X(b + 1.62), Y(sk - 0.44)); a.lineTo(X(b + 0.9), Y(sk - 0.40)); a.lineTo(X(b - 0.9), Y(sk - 0.40)); a.fill();
   }
-  if (type === 'e5') for (const [c, m] of [[2.42, 1], [L - 2.42, -1]]) {       // falcon mark: three swept feathers over a pink stroke
-    a.save(); a.translate(X(c), Y(2.62)); a.scale(m, 1); a.fillStyle = '#f2f5f6';
-    for (let k = 0; k < 3; k++) { a.beginPath(); a.moveTo(-22 + k * 5, 4 - k * 6); a.quadraticCurveTo(2, -8 - k * 5, 24 - k * 4, -13 - k * 3); a.quadraticCurveTo(6, -3 - k * 5, -22 + k * 5, 4 - k * 6); a.fill(); }
-    a.fillStyle = V.line; a.beginPath(); a.moveTo(-24, 9); a.quadraticCurveTo(4, 3, 26, -6); a.quadraticCurveTo(6, 8, -24, 9); a.fill(); a.restore();
-  } else for (const c of [2.35, L - 2.35]) { a.fillStyle = '#1b4aa6'; a.font = 'italic bold 15px Arial, sans-serif'; a.fillText('N700', X(c), Y(2.68), 40); }
-  // sheet joints and a little film of dust: darker toward the skirt
-  a.fillStyle = 'rgba(30,40,50,.18)'; for (const y of [3.3]) a.fillRect(0, Y(y), W, 1.2);
-  for (let m = 6.25; m < L; m += 6.25) a.fillRect(X(m), 0, 1.2, Y(V.skirtY));
-  const g = a.createLinearGradient(0, Y(1.9), 0, H); g.addColorStop(0, 'rgba(110,98,84,0)'); g.addColorStop(0.55, 'rgba(110,98,84,.10)'); g.addColorStop(1, 'rgba(70,62,54,.5)'); a.fillStyle = g; a.fillRect(0, Y(1.9), W, H);
-  for (let k = 0; k < 70; k++) { const x = rnd() * W, y = Y(1.3 + rnd() * 1.2), h = 10 + rnd() * 40, q = a.createLinearGradient(0, y, 0, y + h); q.addColorStop(0, `rgba(80,74,66,${0.04 + rnd() * 0.06})`); q.addColorStop(1, 'rgba(80,74,66,0)'); a.fillStyle = q; a.fillRect(x, y, 1 + rnd() * 2, h); }
+  const cy = (w_.y0 + w_.y1) / 2;
+  for (let c = w_.first; c < L - w_.first + 0.3; c += w_.pitch) { rr(c - w_.ww / 2 - 0.035, c + w_.ww / 2 + 0.035, w_.y0 - 0.035, w_.y1 + 0.035, w_.r + 0.035, V.gasket, D(112, 0.45, 0.25)); rr(c - w_.ww / 2 - 0.012, c + w_.ww / 2 + 0.012, w_.y0 - 0.012, w_.y1 + 0.012, w_.r + 0.01, '#14181b', D(110, 0.6, 0)); rr(c - w_.ww / 2, c + w_.ww / 2, w_.y0, w_.y1, w_.r, '#10161a', GL); }
+  // plug doors: a seam, a handle, a small tall window, the step
+  const dark = type === 'e5' || type === 'e2';
+  for (const c of [w_.door, L - w_.door]) {
+    const y0 = 1.62, y1 = 3.6, w = 0.42, q = c < 5 ? 1 : -1;
+    for (const [g, col, lw] of [[a, 'rgba(26,32,38,.85)', 2.4], [d, D(70, 0.7, 0), 3]]) { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); g.roundRect(X(c - w), Y(y1), 2 * w * sx, Y(y0) - Y(y1), 7); g.stroke(); }
+    a.strokeStyle = 'rgba(255,255,255,.35)'; a.lineWidth = 1; a.beginPath(); a.roundRect(X(c - w) + 2.5, Y(y1) + 2.5, 2 * w * sx - 5, Y(y0) - Y(y1) - 5, 6); a.stroke();
+    rr(c - 0.17, c + 0.17, 2.62, 3.24, 0.12, '#14181b', D(110, 0.6, 0)); rr(c - 0.15, c + 0.15, 2.64, 3.22, 0.1, '#10161a', GL);
+    rr(c + q * 0.33 - 0.045, c + q * 0.33 + 0.045, 2.06, 2.32, 0.02, '#4e555c', D(90, 0.4, 0.6));
+    rr(c - 0.46, c + 0.46, 1.5, 1.56, 0.01, '#8f959a', D(150, 0.45, 0.6));
+  }
+  // destination sign, class sign, JR mark; the type mark at one end only
+  const lx = w_.door + 0.95; rr(lx - 0.34, lx + 0.34, 3.30, 3.45, 0.01, '#07090a', D(120, 0.2, 0));
+  a.fillStyle = '#ffb347'; a.font = 'bold 10px "Noto Sans CJK JP","Yu Gothic",sans-serif'; a.textAlign = 'center'; a.textBaseline = 'middle'; a.fillText(V.led, X(lx), Y(3.375), 52);
+  a.fillStyle = dark ? '#dfe4e6' : '#4a525b'; a.font = 'bold 11px Arial, sans-serif'; a.fillText('JR', X(L - 3.2), Y(1.9));
+  const mx = X(L - w_.door - 0.95), my = Y(2.95);
+  if (V.mark === 'falcon') { a.save(); a.translate(mx, my); a.scale(-1, 1); a.fillStyle = '#f4f7f7'; for (let k = 0; k < 3; k++) { a.beginPath(); a.moveTo(-20 + k * 5, 3 - k * 6); a.quadraticCurveTo(2, -8 - k * 5, 22 - k * 4, -13 - k * 3); a.quadraticCurveTo(6, -3 - k * 5, -20 + k * 5, 3 - k * 6); a.fill(); } a.fillStyle = '#ef4f9e'; a.beginPath(); a.moveTo(-22, 8); a.quadraticCurveTo(4, 2, 24, -7); a.quadraticCurveTo(6, 7, -22, 8); a.fill(); a.restore(); }
+  else if (V.mark === 'komachi') { a.strokeStyle = '#c01f49'; a.lineCap = 'round'; for (const [w, k] of [[4, 0], [3, 5], [2, 9]]) { a.lineWidth = w; a.beginPath(); a.moveTo(mx - 8 + k, my - 14); a.bezierCurveTo(mx + 10 + k, my - 6, mx - 14 + k, my + 6, mx + 4 + k, my + 18); a.stroke(); } a.fillStyle = '#30353a'; a.beginPath(); a.arc(mx - 3, my - 17, 5, 0, 7); a.fill(); }
+  else if (V.mark === 'e7') { a.fillStyle = '#a8714a'; a.font = 'italic bold 19px Arial, sans-serif'; a.fillText('E7', mx, my - 2); a.fillStyle = '#2a55bd'; a.fillRect(mx - 15, my + 9, 30, 2); }
+  else if (V.mark === 'e2') { a.fillStyle = '#cf2f86'; a.beginPath(); a.arc(mx - 4, my, 9, 0, 7); a.fill(); a.fillStyle = '#6aa84f'; a.beginPath(); a.ellipse(mx + 7, my + 5, 9, 4, -0.5, 0, 7); a.fill(); }
+  else if (V.mark) { a.fillStyle = V.mark === 'N700S' ? '#a58a4c' : '#2a5db0'; a.font = 'italic bold 15px Arial, sans-serif'; a.fillText(V.mark, mx, Y(2.98), 54); }
+  // sheet joints and a film of dust, darker toward the skirt
+  a.fillStyle = 'rgba(30,40,50,.16)'; for (let m = L / 4; m < L - 1; m += L / 4) a.fillRect(X(m), 0, 1.2, Y(sk));
+  const g = a.createLinearGradient(0, Y(1.95), 0, H); g.addColorStop(0, 'rgba(110,98,84,0)'); g.addColorStop(0.5, 'rgba(110,98,84,.10)'); g.addColorStop(1, 'rgba(70,60,50,.55)'); a.fillStyle = g; a.fillRect(0, Y(1.95), W, H);
+  for (let k = 0; k < 70; k++) { const x = rnd() * W, y = Y(1.45 + rnd() * 1.2), h = 10 + rnd() * 40, q = a.createLinearGradient(0, y, 0, y + h); q.addColorStop(0, `rgba(80,74,66,${0.04 + rnd() * 0.06})`); q.addColorStop(1, 'rgba(80,74,66,0)'); a.fillStyle = q; a.fillRect(x, y, 1 + rnd() * 2, h); }
+  void cy;
   const tA = new THREE.CanvasTexture(cA), tD = new THREE.CanvasTexture(cD); tA.colorSpace = THREE.SRGBColorSpace; for (const t of [tA, tD]) t.anisotropy = 8;
   const v = y => (H - Y(y)) / sy;
-  return (shinkSheets[type] = { map: tA, data: tD, win: { len: L, arc, band: [v(yc0), v(yc1)] } });
+  return (shinkSheets[type] = { map: tA, data: tD, win: { len: L, arc, band: [v(w_.y0), v(w_.y1)] } });
 }
 const shinkRoofTex = {};
 function shinkRoof(type) {
   if (shinkRoofTex[type]) return shinkRoofTex[type];
-  const V = SHINK_LIV[type];
-  const t = canvasTex(256, 1024, (g, w, h) => {
+  const V = SHINK_LIV[type], t = canvasTex(128, 512, (g, w, h) => {
     g.fillStyle = V.roof; g.fillRect(0, 0, w, h);
-    const q = g.createLinearGradient(0, 0, w, 0); q.addColorStop(0, 'rgba(255,255,255,0)'); q.addColorStop(0.5, 'rgba(60,60,58,.16)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, w, h);   // soot on the crown
-    g.fillStyle = 'rgba(20,30,36,.35)'; for (let y = 0; y < h; y += 256) g.fillRect(0, y, w, 1.6);
-    for (const x of [w * 0.2, w * 0.8]) g.fillRect(x, 0, 1.6, h);
-    for (const y of [150, 860]) { g.fillStyle = 'rgba(16,20,24,.8)'; g.fillRect(w * 0.38, y, w * 0.24, 46); g.fillStyle = 'rgba(190,200,204,.35)'; for (let i = 0; i < 9; i++) g.fillRect(w * 0.38, y + 3 + i * 5, w * 0.24, 1.6); }   // air intakes
-    g.strokeStyle = 'rgba(20,30,36,.4)'; g.lineWidth = 1.6; for (const y of [300, 420, 560, 700]) g.strokeRect(w * 0.34, y, w * 0.32, 84);
+    // brake and pantograph dust settles on the crown: rusty on the white trains
+    const c = type.startsWith('n700') ? '150,112,86' : '70,64,58', q = g.createLinearGradient(0, 0, w, 0); q.addColorStop(0.1, `rgba(${c},0)`); q.addColorStop(0.35, `rgba(${c},.42)`); q.addColorStop(0.5, `rgba(${c},.5)`); q.addColorStop(0.65, `rgba(${c},.42)`); q.addColorStop(0.9, `rgba(${c},0)`); g.fillStyle = q; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(20,30,36,.35)'; for (let y = 0; y < h; y += 128) g.fillRect(0, y, w, 1); for (const x of [w * 0.2, w * 0.8]) g.fillRect(x, 0, 1, h);
+    for (const y of [75, 430]) { g.fillStyle = 'rgba(16,20,24,.8)'; g.fillRect(w * 0.38, y, w * 0.24, 23); g.fillStyle = 'rgba(190,200,204,.35)'; for (let i = 0; i < 9; i++) g.fillRect(w * 0.38, y + 1.5 + i * 2.5, w * 0.24, 0.8); }
+    g.strokeStyle = 'rgba(20,30,36,.4)'; g.lineWidth = 0.8; for (const y of [150, 210, 280, 350]) g.strokeRect(w * 0.34, y, w * 0.32, 42);
   });
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return (shinkRoofTex[type] = t);
 }
@@ -4766,7 +4906,7 @@ function noseSection(type, s) {
   if (s >= S.cap) return { Q, ring };
   const c = Math.sqrt(Math.max(0, 1 - (1 - s / S.cap) ** 2)), cy = S.tipY, sx = Math.max(1e-3, c), sy = Math.max(1e-3, c ** 0.8);
   // toward the tip the boxy section melts into an ellipse: no ridges running to the pole
-  const m = c * c, rx = Q.wMax, ru = Q.zt - cy, rd = cy - Q.zb;
+  const m = c * c, rx = Q.wMax, ru = Q.zt + Q.can - cy, rd = cy - Q.zb;
   return { Q, ring: ring.map(([x, y, f]) => { const ry = y > cy ? ru : rd, l = Math.hypot(x / rx, (y - cy) / ry) || 1; return [(x * m + x / l * (1 - m)) * sx, cy + ((y - cy) * m + (y - cy) / l * (1 - m)) * sy, f]; }) };
 }
 // skin rows run along the surface, not along s: the cap's face gets its share
@@ -4791,89 +4931,106 @@ function leadGeo(type) {
     for (let k = 0; k < N; k++) nn.setXYZ(k, 0, 0, 1);
   }
   // cabin: the last (lead − cabin) metres of an ordinary car
-  const { side, roof, ring } = profileOf(type), roofArc = [...roof, ...roof.slice(0, -1).reverse().map(([x, y]) => [-x, y])], len = L - S.cabin, f = len / 25;
+  const { P, side, roof, ring } = profileOf(type), roofArc = [...roof, ...roof.slice(0, -1).reverse().map(([x, y]) => [-x, y])], len = L - S.cabin, f = len / P.len;
   const cut = (geo, flip) => { const p = geo.attributes.position, u = geo.attributes.uv; for (let i = 0; i < p.count; i++) { const front = p.getZ(i) > 0; p.setZ(i, front ? L / 2 - S.cabin : -L / 2); if (flip === 2) u.setY(i, front ? f : 0); else u.setX(i, flip ? (front ? f : 0) : (front ? 1 - f : 1)); } return geo; };
   const K = new Kit(); K.box(0, side[0][1] + 0.03, -L / 2 + len / 2, side[0][0] * 2 - 0.02, 0.05, len, PAINT.black);
-  // snow plough and coupler box behind the nose, buffer beam at the coupled end
-  K.box(0, RAIL_Y + 0.17, L / 2 - 2.6, 1.7, 0.2, 0.3, PAINT.dark);
-  const cap = capGeo(ring, -L / 2, -1).toNonIndexed(), cn = cap.attributes.position.count; cap.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(cn * 2).map((v, i) => (i % 2 ? 0.95 : 0.03)), 2)); { const c = new Float32Array(cn * 3); for (let i = 0; i < cn; i++) c.set(PAINT.dark, i * 3); cap.setAttribute('color', new THREE.BufferAttribute(c, 3)); }
-  const cabin = bakeSlots([[cut(stripGeo(side, 25, true, false), 0), S_SIDE_A], [cut(stripGeo(side, 25, true, true), 1), S_SIDE_A], [cut(stripGeo(roofArc, 25, false, false), 2), S_ROOF], [K.geo(), S_PARTS], [cap, S_PARTS]]);
+                                                       // rail guard under the chin
+  const cap = endCap(ring, -L / 2, -1, PAINT.dark);
+  const cabin = bakeSlots([[cut(stripGeo(side, P.len, true, false), 0), S_SIDE_A], [cut(stripGeo(side, P.len, true, true), 1), S_SIDE_A], [cut(stripGeo(roofArc, P.len, false, false), 2), S_ROOF], [K.geo(), S_PARTS], [cap, S_PARTS]]);
   return (leadGeoCache[type] = { nose: g, cabin });
 }
+// a flat cap over a car end, in the parts material
+function endCap(ring, z, face, col) {
+  const cap = capGeo(ring, z, face).toNonIndexed(), n = cap.attributes.position.count, c = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) c.set(col, i * 3);
+  cap.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2).map((v, i) => (i % 2 ? 0.95 : 0.03)), 2)); cap.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  return cap;
+}
 /* Nose skin: every texel is taken back to its point on the loft and
-   painted there, so lines follow the real surface. Second map: R = lamp
-   (0.5 tail, 1 head), G = roughness, B = metal. */
+   painted there, so lines follow the real surface. Second map (half
+   size): R = lamp (0.5 tail, 1 head), G = roughness, B = metal. */
+const inPoly = (pts, u, v) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [a, b] = pts[i], [p, q] = pts[j]; if ((b > v) !== (q > v) && u < (p - a) * (v - b) / (q - b) + a) c = !c; } return c; };
 const leadSkinCache = {};
 function leadSkin(type) {
   if (leadSkinCache[type]) return leadSkinCache[type];
-  const S = SHINK[type], V = SHINK_LIV[type], W = 1024, H = 1024, body = S.body, e5 = type === 'e5';
-  const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; }, cA = mk(), cD = mk(), gA = cA.getContext('2d'), gD = cD.getContext('2d'), iA = gA.createImageData(W, H), iD = gD.createImageData(W, H), A = iA.data, B = iD.data;
-  const hx = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-  const top = hx(V.top), low = hx(V.low), line = hx(V.line), skirt = hx(V.skirt), roof = hx(V.roof), sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const c3 = [0, 0, 0], set = (c, k = 1) => { c3[0] += (c[0] - c3[0]) * k; c3[1] += (c[1] - c3[1]) * k; c3[2] += (c[2] - c3[2]) * k; };
-  const INK = [38, 44, 50], GLASS = [13, 18, 22], FRAME = [10, 12, 14], LENS = [240, 243, 242];
-  const aaS = S.cabin / H, G = S.glass, P = S.crew;
+  const S = SHINK[type], V = SHINK_LIV[type], w_ = shinkWin(type), W = 768, H = 1024, body = S.body;
+  const A = new Uint8ClampedArray(W * H * 4), B = new Uint8ClampedArray(W * H); B.fill(0);
+  const DW = W / 2, DH = H / 2, D = new Uint8ClampedArray(DW * DH * 4);
+  const hexC = {}, hx = h => hexC[h] || (hexC[h] = [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
+  const c3 = [0, 0, 0], set = (c, k = 1) => { if (k <= 0) return; const q = typeof c === 'string' ? hx(c) : c; c3[0] += (q[0] - c3[0]) * k; c3[1] += (q[1] - c3[1]) * k; c3[2] += (q[2] - c3[2]) * k; };
+  const INK = [34, 38, 44], GLASS = [12, 17, 21], FRAME = [9, 11, 13], LENS = [240, 243, 242];
+  const G = S.glass, C = S.crew, HO = S.housing, sk0 = w_.skirtY, p = { s: 0, x: 0, y: 0, ax: 0, Q: null };
+  let y = 0; const cov = (lo, hi) => Math.max(0, Math.min(1, (y - lo) / 0.014 + 0.5)) * Math.max(0, Math.min(1, (hi - y) / 0.014 + 0.5));
   for (let row = 0; row < H; row++) {
-    const s = skinS(S, (row + 0.5) / H), { Q, ring } = noseSection(type, s), N = ring.length, hR = y => Q.zb + (y - body.zb) / (body.yW - body.zb) * (Q.yW - Q.zb);
-    const back = sm(S.cabin - 4, S.cabin, s);
-    const th = e5 ? sm(4.6, 14.5, s) : sm(3.0, 4.6, s);
-    const b0 = hR(V.band[0]), b1 = b0 + (V.band[1] - V.band[0]) * (e5 ? th : 0.55 + 0.45 * sm(4, 11, s)), sk = hR(V.skirtY), t0 = V.thin && hR(V.thin[0]), t1 = V.thin && t0 + (V.thin[1] - V.thin[0]);
-    const roofY = ring[NB + 2 + 12][1];
+    const s = skinS(S, (row + 0.5) / H), { Q, ring } = noseSection(type, s), N = ring.length, aaS = S.cabin / H, back = smst(S.cabin - 1.6, S.cabin, s);
+    const roofY = ring[NB + 2 + 12][1], hasSkirt = S.noseSkirt || s > S.noseLen - 1.2, sk = S.noseSkirt ? mixn(1.34, sk0, smst(1, 7, s)) : sk0;
+    p.s = s; p.Q = Q;
     for (let col = 0; col < W; col++) {
-      const fi = (col + 0.5) / W * (N - 1), k = Math.min(N - 2, fi | 0), fr = fi - k, p = ring[k], q = ring[k + 1], x = p[0] + (q[0] - p[0]) * fr, y = p[1] + (q[1] - p[1]) * fr, ax = Math.abs(x), ph = p[2] < 0 || q[2] < 0 ? 0 : p[2] + (q[2] - p[2]) * fr;
-      const aa = 0.012, cov = (lo, hi) => Math.max(0, Math.min(1, (y - lo) / aa + 0.5)) * Math.max(0, Math.min(1, (hi - y) / aa + 0.5));
-      let rough = 0.27, metal = 0.06, lamp = 0; c3[0] = low[0]; c3[1] = low[1]; c3[2] = low[2];
-      if (e5) { set(top, cov(b0 + (b1 - b0) * 0.5, 9)); if (th > 0.02) set(line, cov(b0, b1)); }
-      else if (th > 0) { set(line, cov(b0, b1) * sm(3.4, 3.5, s)); set(line, cov(t0, t1) * sm(4.6, 4.7, s)); }
-      if (y > roofY) set(roof, back);
-      if (y < sk) { set(skirt, 0.25 + 0.75 * back); rough = 0.55; }
-      if (Math.abs(y - sk) < 0.008) set(INK, 0.6);
-      if (y < sk && s > 1.6 && Math.abs((s - 1.6) % 1.45 - 0.7) < aaS) set(INK, 0.55);
-      if (ax < 0.9 && y < Q.zb + 0.02) set(INK, 0.8);
-      set([84, 76, 66], (1 - sm(Q.zb, sk + 0.3, y)) * 0.28);
-      // coupler cover: an oval seam round the tip; body-shell joints; hood hatch
-      const cc = S.cover, cd = Math.hypot(ax / cc[0], Math.max(0, s - 0) / cc[1]); if (y > sk && Math.abs(cd - 1) < 0.018) set(INK, 0.8 * (1 - Math.abs(cd - 1) / 0.018));
-      if (s > cc[1] && Math.abs(s - S.joint) < aaS) set(INK, 0.35);
-      if (e5 && Math.abs(ax - (0.56 + s * 0.055)) < 0.006 && s > cc[1] && s < 8.6 && ph > 0.2) set(INK, 0.16);
-      // crew door
-      if (P && y > P.y0 - 0.02 && y < P.y1 + 0.02) { const u = Math.abs(s - P.s), v = Math.max(P.y0 - y, y - P.y1); if (u < 0.36 && Math.max(u - 0.35, v) > -0.012 && ax > 1) set(INK, 0.7); if (u < 0.17 && y > P.w0 && y < P.w1 && ax > 1) { set(GLASS); rough = 0.05; metal = 0; } }
+      const fi = (col + 0.5) / W * (N - 1), k = Math.min(N - 2, fi | 0), fr = fi - k, a = ring[k], q = ring[k + 1], x = a[0] + (q[0] - a[0]) * fr, ax = Math.abs(x), ph = a[2] < 0 || q[2] < 0 ? 0 : a[2] + (q[2] - a[2]) * fr;
+      y = a[1] + (q[1] - a[1]) * fr; p.x = x; p.y = y; p.ax = ax;
+      let rough = 0.18, metal = 0.08, lamp = 0; const lw = hx(V.low); c3[0] = lw[0]; c3[1] = lw[1]; c3[2] = lw[2];
+      V.nose(p, set, cov);
+      if (y > roofY) set(V.roof, back);
+      if (hasSkirt && y < sk) { set(V.skirt, 1); rough = 0.55; if (Math.abs((s - 1.6) % 1.2 - 0.6) < aaS) set(INK, 0.6); }
+      if (hasSkirt && Math.abs(y - sk) < 0.009) set(INK, 0.75);
+      if (!S.noseSkirt && y < sk && Math.abs(s - (S.noseLen - 1.2)) < aaS) set(INK, 0.7);
+      set([84, 76, 66], (1 - smst(Q.zb, 1.6, y)) * 0.3);
+      // chin: the notch the coupler looks out of, bolts either side
+      if (!S.noseSkirt && s < S.cap + 0.4 && ax < 0.62 && y < Q.zb + 0.17 * Math.sqrt(1 - (ax / 0.62) ** 2)) set([16, 18, 20], 1);
+      if (ax < 0.9 && y < Q.zb + 0.015) set(INK, 0.8);
+      // coupler cover seam round the tip, split down the middle; body joint
+      const cc = S.cover, cd = s > cc[1] + 0.05 ? 9 : Math.hypot(ax / cc[0], y > S.tipY ? s / cc[1] : (S.tipY - y) / 0.56); if (Math.abs(cd - 1) < 0.016) set(INK, 0.8 * (1 - Math.abs(cd - 1) / 0.016));
+      if (cd < 1 && ax < 0.006 && !S.noseSkirt) set(INK, 0.45);
+      if (Math.abs(s - S.joint) < aaS) set(INK, 0.3);
+      // crew door (and the passenger door next to it on the N700)
+      for (const [ds, dw, ww] of [[C ? C.s : -9, 0.33, 0.11], [S.door || -9, 0.42, 0.15]]) if (ds > 0 && ax > 1 && y > 1.58 && y < 3.64) {
+        const u = Math.abs(s - ds), v = Math.max(1.62 - y, y - 3.6), e = Math.max(u - dw, v); if (Math.abs(e) < 0.012) set(INK, 0.85);
+        const wy = (y - 2.93) / 0.31, wx = u / ww; if (wx ** 4 + wy ** 4 < 1.35) set(FRAME); if (wx ** 4 + wy ** 4 < 1) { set(GLASS); rough = 0.05; metal = 0; }
+      }
       // windscreen
-      if (ph > 0.12) {
+      if (ph > 0.06) {
         const u = (s - G.s) / G.a, wid = G.b * (1 + G.flare * u), e = Math.abs(u) ** G.n + (ax / wid) ** G.n;
         if (e < G.rim) { set(FRAME); rough = 0.3; metal = 0; }
         if (e < 1) {
           const sky = 0.5 - u * 0.5; set(GLASS); c3[0] += 12 * sky; c3[1] += 18 * sky; c3[2] += 22 * sky; rough = 0.05;
           if (u < -0.55) set([24, 28, 30], 0.6);                                    // the desk behind the lower edge
-          for (const px of G.pillars) if (Math.abs(ax - px * (1 + G.flare * u)) < 0.026) { set(FRAME); rough = 0.35; }
+          for (const px of G.pillars) if (Math.abs(ax - px * (1 + G.flare * u) - 0.05 * u) < 0.028) { set(FRAME); rough = 0.35; }
           if (Math.abs(ax * 0.9 + (u + 0.78) * 0.45 - 0.42) < 0.008 && u < -0.15 && u > -0.82) set([44, 48, 50]);   // wipers
         }
-        for (const [ls, lx, ra, rs, code] of S.lamps) { const r2 = Math.hypot((ax - lx) / ra, (s - ls - (S.lampSkew || 0) * (ax - lx)) / rs); if (r2 < 1.28) { set([70, 76, 80]); rough = 0.2; metal = 0.7; } if (r2 < 1) { set(code < 1 ? [120, 24, 20] : LENS); rough = 0.08; metal = 0; lamp = code; } }
+        for (const [ls, lx, ra, rs, code] of S.lamps) { const r2 = Math.hypot((ax - lx) / ra, (s - ls) / rs); if (r2 < 1.25) { set([70, 76, 80]); rough = 0.2; metal = 0.7; } if (r2 < 1) { set(code < 1 ? [120, 24, 20] : LENS); rough = 0.08; metal = 0; lamp = code; } }
       }
-      if (S.housing) { const h = S.housing, u = (s - h.s0) / (h.s1 - h.s0), m = h.x0 + (h.x1 - h.x0) * u, w = h.w * Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 4)); if (u > 0 && u < 1 && ph > 0.02 && Math.abs(ax - m) < w && !lamp) { const e = Math.abs(ax - m) / w; set(e > 0.86 ? [120, 128, 134] : [18, 22, 26]); rough = 0.08; metal = e > 0.86 ? 0.4 : 0; for (const [ls, , ra, rs, code] of h.lens) { const mm = h.x0 + (h.x1 - h.x0) * ((ls - h.s0) / (h.s1 - h.s0)); if (Math.hypot((ax - mm) / ra, (s - ls) / rs) < 1) { set(code < 1 ? [120, 24, 20] : LENS); lamp = code; } } } }
-      const o = (row * W + col) * 4; A[o] = c3[0]; A[o + 1] = c3[1]; A[o + 2] = c3[2]; A[o + 3] = 255; B[o] = lamp * 255; B[o + 1] = rough * 255; B[o + 2] = metal * 255; B[o + 3] = 255;
+      if (HO && ph > 0.02) {
+        if (HO.axis === 'x') { const u = (s - HO.s0) / (HO.s1 - HO.s0), m = HO.x0 + (HO.x1 - HO.x0) * u, w = HO.w * Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 4)); if (u > 0 && u < 1 && Math.abs(ax - m) < w) { const e = Math.abs(ax - m) / w; set(e > 0.86 ? [120, 128, 134] : [18, 22, 26]); rough = 0.08; metal = e > 0.86 ? 0.4 : 0; for (const [ls, , ra, rs, code] of HO.lens) { const mm = HO.x0 + (HO.x1 - HO.x0) * ((ls - HO.s0) / (HO.s1 - HO.s0)); if (Math.hypot((ax - mm) / ra, (s - ls) / rs) < 1) { set(code < 1 ? [120, 24, 20] : LENS); lamp = code; } } } }
+        else if (ax > 0.4 && s > HO.pts[0][0] - 0.1 && s < HO.pts[2][0] + 0.6 && inPoly(HO.pts, s, y)) { set([20, 24, 28]); rough = 0.08; metal = 0.2; for (const [ls, ly, rs, ry, code] of HO.lens) { const r2 = Math.hypot((s - ls) / rs, (y - ly) / ry); if (r2 < 1.25) { set([96, 102, 106]); metal = 0.7; } if (r2 < 1) { set(code < 1 ? [120, 24, 20] : LENS); metal = 0; lamp = code; } } }
+      }
+      const o = (row * W + col) * 4; A[o] = c3[0]; A[o + 1] = c3[1]; A[o + 2] = c3[2]; A[o + 3] = 255;
+      if (!(row & 1) && !(col & 1)) { const o2 = ((row >> 1) * DW + (col >> 1)) * 4; D[o2] = lamp * 255; D[o2 + 1] = rough * 255; D[o2 + 2] = metal * 255; D[o2 + 3] = 255; }
     }
   }
-  gA.putImageData(iA, 0, 0); gD.putImageData(iD, 0, 0);
-  const t1 = new THREE.CanvasTexture(cA), t2 = new THREE.CanvasTexture(cD); t1.colorSpace = THREE.SRGBColorSpace; for (const t of [t1, t2]) t.anisotropy = 8;
+  const put = (d, w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').putImageData(new ImageData(d, w, h), 0, 0); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; return t; };
+  const t1 = put(A, W, H), t2 = put(D, DW, DH); t1.colorSpace = THREE.SRGBColorSpace;
   return (leadSkinCache[type] = { map: t1, data: t2 });
 }
-// one material per cab end: the lamp colour (head/tail) is a uniform
+// one material per cab end: the lamp colour (head/tail, or off when coupled) is a uniform
 function leadMaterial(type) {
   const sk = leadSkin(type), m = new THREE.MeshStandardMaterial({ map: sk.map, roughnessMap: sk.data, metalnessMap: sk.data, roughness: 1, metalness: 1 }), uLamp = { value: new THREE.Color(0xfff6d8) };
   m.userData.lamp = uLamp;
   m.onBeforeCompile = shader => {
     patchStation(shader); shader.uniforms.uLamp = uLamp;
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLamp;')
-      .replace('#include <emissivemap_fragment>', 'float litM = texture2D(roughnessMap, vRoughnessMapUv).r, isHead = step(.3, uLamp.b);\n\ttotalEmissiveRadiance += uLamp * (step(.75, litM) * isHead * 2.4 + step(.3, litM) * step(litM, .75) * (1. - isHead) * 1.9);');
+      .replace('#include <emissivemap_fragment>', 'float litM = texture2D(roughnessMap, vRoughnessMapUv).r, isHead = step(.3, uLamp.b);\n\ttotalEmissiveRadiance += uLamp * (step(.75, litM) * isHead * (1.0 + 1.6 * uNight) + step(.3, litM) * step(litM, .75) * (1. - isHead) * 1.9);');
   };
   m.customProgramCacheKey = () => 'lead';
   return m;
 }
 // lens centres on the shell (tip at z = +lead/2), for the glow discs
 function leadLampPoints(type) {
-  const S = SHINK[type], pts = [];
-  const at = (s, x) => { const { ring } = noseSection(type, s); let y = 0; for (let k = NB + 2; k < ring.length / 2; k++) if (ring[k][0] >= x && ring[k + 1][0] <= x) y = ring[k][1]; return [y, S.lead / 2 - s]; };
-  for (const [s, x, , , code] of [...S.lamps, ...(S.housing ? S.housing.lens.map(l => [l[0], S.housing.x0 + (S.housing.x1 - S.housing.x0) * ((l[0] - S.housing.s0) / (S.housing.s1 - S.housing.s0)), 0, 0, l[4]]) : [])]) if (code === 1) for (const q of [-1, 1]) { const [y, z] = at(s, x); pts.push([q * x, y + 0.04, z + 0.14]); }
+  const S = SHINK[type], H = S.housing, pts = [];
+  const yAt = (s, x) => { const { ring } = noseSection(type, s); for (let k = NB + 2; k < ring.length / 2; k++) if (ring[k][0] >= x && ring[k + 1][0] <= x) return ring[k][1]; return 2; };
+  const xAt = (s, y) => { const { ring } = noseSection(type, s); for (let k = NB + 2; k < ring.length / 2; k++) if (ring[k][1] <= y && ring[k + 1][1] >= y) return ring[k][0]; return 1; };
+  const list = S.lamps.filter(l => l[4] === 1).map(([s, x]) => [x, yAt(s, x), s]);
+  if (H) for (const l of H.lens) if (l[4] === 1) { if (H.axis === 'x') { const x = H.x0 + (H.x1 - H.x0) * ((l[0] - H.s0) / (H.s1 - H.s0)); list.push([x, yAt(l[0], x), l[0]]); } else list.push([xAt(l[0], l[1]), l[1], l[0]]); }
+  for (const [x, y, s] of list) for (const q of [-1, 1]) pts.push([q * x, y + 0.04, S.lead / 2 - s + 0.16]);
   return pts;
 }
 
@@ -4929,9 +5086,9 @@ function carBake(typeKey) {
     [stripGeo(side, L, true, true), S_SIDE_A],                          // one sheet reads correctly on both sides
     [stripGeo(roofArc, L, false, false), S_ROOF],
   ];
-  // car ends and floor
-  const plainUV = (g, col) => { const n = g.attributes.position.count, c = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.set(col, i * 3); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2).fill(0.03).map((v, i) => (i % 2 ? 0.95 : 0.03)), 2)); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };
-  for (const e of [1, -1]) parts.push([plainUV(capGeo(ring, e * L / 2, e).toNonIndexed(), shink ? PAINT.dark : lin(0x8b8f94)), S_PARTS]);
+  // car ends and floor (Shinkansen: pale full-width gangway frame)
+  for (const e of [1, -1]) parts.push([endCap(ring, e * L / 2, e, shink ? lin(0x9a9fa3) : lin(0x8b8f94)), S_PARTS]);
+  if (!shink) for (const e of [1, -1]) for (const x of [-1, 1]) K.box(x * (bw / 2 - 0.12), 2.45, e * (L / 2 + 0.11), 0.09, 1.7, 0.2, lin(0x4a4f55));       // anti-fall hoods
   K.box(0, P.bottomY + 0.02, 0, bw - 0.02, 0.04, L, PAINT.black);
   if (!shink) {
     addUnderfloor(K, P.sillY, -P.bogie + 1.62, P.bogie - 1.62);
@@ -4965,8 +5122,10 @@ const pantoCache = {};
 function pantoBake(profKey) {
   if (pantoCache[profKey]) return pantoCache[profKey];
   const K = pantoKit(profKey), { P } = profileOf(profKey);
-  if (P.kind === 's') for (const sx of [-1, 1]) {                        // noise-screen plates either side
-    K.plateX([[-2.4, P.topY - 0.3], [-1.6, P.topY + 0.5], [1.6, P.topY + 0.5], [2.4, P.topY - 0.3]], sx * 1.18 - 0.03, sx * 1.18 + 0.03, PAINT.roofG);
+  // noise screens either side of the pantograph (the E7 / E8 do without)
+  const scr = { e5: '#1b9298', e6: '#d9dde0', e2: '#c9cccd', n700: '#dfe1e2', n700s: '#dfe1e2' }[profKey];
+  if (scr) for (const sx of [-1, 1]) {
+    K.plateX([[-2.6, P.topY - 0.32], [-1.5, P.topY + 0.42], [1.5, P.topY + 0.42], [2.6, P.topY - 0.32]], sx * (P.halfW - 0.5) - 0.03, sx * (P.halfW - 0.5) + 0.03, lin(parseInt(scr.slice(1), 16)));
   }
   return (pantoCache[profKey] = K.geo());
 }
@@ -5066,117 +5225,89 @@ function glassHook(m, win) {
     };
 }
 
-const roofMats = {};
-function buildTrain(typeKey) {
-  const T = trainTypes[typeKey];
-  const isShink = !!T.shink;
-  const group = new THREE.Group();
-  const cars = [];
-  const lampsPlus = [], lampsMinus = [];   // marker lights at each train end
-  const halosPlus = [], halosMinus = [];
-
-  const sideMat = glazedSideMaterial(isShink ? shinkSheet(T.profile) : commuterSheet(typeKey));
-  const roofKey = isShink ? T.profile : 'c';
-  const roofMat = roofMats[roofKey] || (roofMats[roofKey] = new THREE.MeshStandardMaterial(isShink
-    ? { map: shinkRoof(T.profile), roughness: 0.34, metalness: 0.06 } : { map: commuterRoof(), roughness: 0.62, metalness: 0.12 }));
-
-  // one instanced, multi-material body for every car of the consist
-  const slotMats = { [S_SIDE_A]: sideMat, [S_ROOF]: roofMat, [S_PARTS]: partsMat };
-  const bake = carBake(typeKey);
-  const { P } = profileOf(T.profile), L = P.len;
-  // per-car lengths: Shinkansen lead cars are their own, longer cars
-  const carLens = [];
-  for (let i = 0; i < T.cars; i++)
-    carLens.push(isShink && (i === 0 || i === T.cars - 1) ? SHINK[T.profile].lead : L);
-  const bodyIdx = carLens.map(() => -1);
-  let nb = 0;
-  carLens.forEach((cl, i) => { if (!(isShink && (i === 0 || i === T.cars - 1))) bodyIdx[i] = nb++; });
-  const body = new THREE.InstancedMesh(bake.geo, bake.slots.map(s => slotMats[s]), Math.max(1, nb));
-  body.count = nb;
-  body.castShadow = true;
-  group.add(body);
-  const gear = new THREE.InstancedMesh(gearBake(typeKey), partsMat, Math.max(1, nb));
-  gear.count = nb; gear.castShadow = true;
-  group.add(gear);
-  // soft contact shade on the track bed under every car
-  const contact = new THREE.InstancedMesh(contactGeo, contactMat, T.cars);
-  contact.frustumCulled = false; contact.renderOrder = 1;
-  group.add(contact);
-  // gangway bellows / Shinkansen diaphragms — between cars only, never
-  // on a cab end, so they are their own (cars-1) instances, each at the
-  // rear end of ITS car (cars differ in length)
-  const gangway = new THREE.InstancedMesh(isShink ? diaphragmGeo(T.profile) : commuterGangway, isShink ? diaphragmMat : partsMat, T.cars - 1);
-  group.add(gangway);
-  const gwLocals = carLens.map(cl => isShink
-    ? xform(0, 0, -cl / 2 - CAR_GAP / 2)
-    : xform(0, 0, -cl / 2 - CAR_GAP / 2));
-  const gwLocal = gwLocals[1] || gwLocals[0];
-
-  for (let i = 0; i < T.cars; i++) {
-    const car = new THREE.Object3D();          // rail frame: follows the track exactly
-    const bn = new THREE.Object3D();           // the car body: rides on its suspension
-    car.add(bn); car.userData.bn = bn;
-    if (isShink ? i === 3 : (i === 2 || i === 5)) {
-      const p = new THREE.Mesh(pantoBake(T.profile), partsMat);
-      p.position.z = isShink ? 0 : 6.3; p.castShadow = true;
-      car.add(p);
+const roofMats = {}, sideMats = {};
+const COUPLE_GAP = 0.75;                      // between two coupled noses
+const couplerGeo = (() => { const K = new Kit(); K.box(0, RAIL_Y + 0.62, 0, 0.3, 0.32, 1.9, PAINT.dark); K.box(0, RAIL_Y + 0.62, 0, 0.42, 0.42, 0.34, PAINT.axle); return K.geo(); })();
+function buildTrain(typeKey, solo = false) {
+  const T = trainTypes[typeKey], isShink = !!T.shink, group = new THREE.Group();
+  const units = (!solo && T.units || [typeKey]).map(k => ({ key: k, U: trainTypes[k] }));
+  const cars = [], carLens = [], carProf = [], carKey = [], bogieZ = [], bodyOf = [], gapAfter = [], leads = [], pick = [];
+  const lampsPlus = [], lampsMinus = [], lampsOff = [], halosPlus = [], halosMinus = [];
+  const instanced = [];                       // everything whose matrices follow the cars
+  units.forEach(({ key, U }, ui) => {
+    const prof = U.profile, { P } = profileOf(prof), n0 = cars.length, S = SHINK[prof];
+    const sideMat = sideMats[key] || (sideMats[key] = glazedSideMaterial(isShink ? shinkSheet(prof) : commuterSheet(key)));
+    const roofKey = isShink ? prof : 'c';
+    const roofMat = roofMats[roofKey] || (roofMats[roofKey] = new THREE.MeshStandardMaterial(isShink
+      ? { map: shinkRoof(prof), roughness: 0.34, metalness: 0.06 } : { map: commuterRoof(), roughness: 0.62, metalness: 0.12 }));
+    const slotMats = { [S_SIDE_A]: sideMat, [S_ROOF]: roofMat, [S_PARTS]: partsMat };
+    // one instanced, multi-material body for every ordinary car of the set,
+    // and one for the bogies; lead cars of the Shinkansen are their own
+    const isLead = i => isShink && (i === 0 || i === U.cars - 1), nb = isShink ? U.cars - 2 : U.cars, bake = carBake(key);
+    const body = new THREE.InstancedMesh(bake.geo, bake.slots.map(k => slotMats[k]), nb), gear = new THREE.InstancedMesh(gearBake(key), partsMat, nb);
+    const gangway = new THREE.InstancedMesh(isShink ? diaphragmGeo(prof) : commuterGangway, isShink ? diaphragmMat : partsMat, U.cars - 1);
+    body.castShadow = gear.castShadow = true;
+    for (const m of [body, gear, gangway]) { group.add(m); instanced.push(m); }
+    pick.push(body);
+    let k = 0;
+    for (let i = 0; i < U.cars; i++) {
+      const car = new THREE.Object3D(), bn = new THREE.Object3D();          // rail frame / the body on its suspension
+      car.add(bn); car.userData.bn = bn; group.add(car); cars.push(car);
+      const cl = isLead(i) ? S.lead : P.len; carLens.push(cl); carProf.push(prof); carKey.push(key);
+      bodyOf.push(isLead(i) ? null : { body, gear, k: k++ });
+      bogieZ.push(isLead(i) ? S.bogies.map(b => (i === 0 ? 1 : -1) * (cl / 2 - b)) : [P.bogie, -P.bogie]);
+      gapAfter.push(i < U.cars - 1 ? { gap: CAR_GAP, mesh: gangway, k: i, m: xform(0, 0, -cl / 2 - CAR_GAP / 2) } : null);
+      if (isShink ? i === 2 || (U.cars > 6 && i === U.cars - 3) : (i === 2 || i === 5)) {
+        const p = new THREE.Mesh(pantoBake(prof), partsMat); p.position.z = isShink ? 0 : 6.3; p.castShadow = true; car.add(p);
+      }
     }
-    group.add(car);
-    cars.push(car);
-  }
-
-  const leads = [];
-  function addEnd(carIdx, sign) {
-    const car = cars[carIdx];
-    if (isShink) {
-      // the whole lead car: nose, cab and passenger section in one shell
-      const lg = leadGeo(T.profile), lm = leadMaterial(T.profile);
-      const shell = new THREE.Mesh(lg.nose, lm), cabin = new THREE.Mesh(lg.cabin.geo, lg.cabin.slots.map(k => slotMats[k]));
-      for (const m of [shell, cabin]) { if (sign < 0) m.rotation.y = Math.PI; m.castShadow = true; car.userData.bn.add(m); }
-      const gb = leadGear(T.profile);
-      const gear = new THREE.Mesh(gb, partsMat);
-      if (sign < 0) gear.rotation.y = Math.PI;
-      car.add(gear);
-      leads.push(shell);
-      // lamps are lens areas of the shell: head/tail colour is a uniform
-      (sign > 0 ? lampsPlus : lampsMinus).push({ color: lm.userData.lamp.value });
-      const halo = new THREE.Mesh(glowGeo(leadLampPoints(T.profile), T.profile === 'e5' ? 0.45 : 0.55), haloMatHead);
-      if (sign < 0) halo.rotation.y = Math.PI;
-      car.userData.bn.add(halo);
-      (sign > 0 ? halosPlus : halosMinus).push(halo);
-      return;
+    if (ui < units.length - 1) {              // coupled noses: a coupler bridges the gap
+      const last = cars.length - 1, c = new THREE.Mesh(couplerGeo, partsMat);
+      gapAfter[last] = { gap: COUPLE_GAP }; c.position.z = -carLens[last] / 2 - COUPLE_GAP / 2; cars[last].add(c);
     }
-    // commuter cab: shell with its painted sheet, then skirt and coupler
-    const pk = T.profile, cm = cabMaterial(typeKey), sh = CAB_SHAPE[pk], hd = LAMPS[pk].head;
-    const f = new THREE.Mesh(cabShellGeo(pk), cm), sk = new THREE.Mesh(cabGearFor(pk), partsMat);
-    for (const m of [f, sk]) { m.position.z = sign * L / 2; if (sign < 0) m.rotation.y = Math.PI; m.castShadow = true; car.userData.bn.add(m); }
-    (sign > 0 ? lampsPlus : lampsMinus).push({ color: cm.userData.lamp.value });
-    const halo = new THREE.Mesh(glowGeo([[hd[0], hd[1], sh.z(hd[0], hd[1]) + 0.07], [-hd[0], hd[1], sh.z(hd[0], hd[1]) + 0.07]], 0.62), haloMatHead);
-    halo.position.z = sign * L / 2; if (sign < 0) halo.rotation.y = Math.PI;
-    car.userData.bn.add(halo);
-    (sign > 0 ? halosPlus : halosMinus).push(halo);
-  }
-  addEnd(0, 1);
-  addEnd(T.cars - 1, -1);
-
-  // bogie centres along each car (local z; car frame +z = route +s)
-  const bogieZ = carLens.map((cl, i) => {
-    if (isShink && (i === 0 || i === T.cars - 1)) {
-      const b = SHINK[T.profile].bogies.map(x => cl / 2 - x);
-      return i === 0 ? b : b.map(z => -z);
+    for (const sign of [1, -1]) {
+      const car = cars[sign > 0 ? n0 : cars.length - 1], outer = sign > 0 ? ui === 0 : ui === units.length - 1;
+      const lamps = !outer ? lampsOff : sign > 0 ? lampsPlus : lampsMinus, halos = sign > 0 ? halosPlus : halosMinus;
+      let meshes, lm, pts, r, z0 = 0;
+      if (isShink) {
+        // the whole lead car: lofted nose, then an ordinary cabin
+        const lg = leadGeo(prof); lm = leadMaterial(prof);
+        const shell = new THREE.Mesh(lg.nose, lm), g = new THREE.Mesh(leadGear(prof), partsMat);
+        meshes = [shell, new THREE.Mesh(lg.cabin.geo, lg.cabin.slots.map(q => slotMats[q]))]; pick.push(...meshes); leads.push(shell);
+        if (sign < 0) g.rotation.y = Math.PI; car.add(g);
+        pts = leadLampPoints(prof); r = S.lamps.length ? 0.45 : 0.55;
+      } else {
+        // commuter cab: shell with its painted sheet, then skirt and coupler
+        const sh = CAB_SHAPE[prof], hd = LAMPS[prof].head, z = sh.z(hd[0], hd[1]) + 0.07; lm = cabMaterial(key);
+        meshes = [new THREE.Mesh(cabShellGeo(prof), lm), new THREE.Mesh(cabGearFor(prof), partsMat)]; z0 = sign * P.len / 2;
+        pts = [[hd[0], hd[1], z], [-hd[0], hd[1], z]]; r = 0.62;
+      }
+      for (const m of meshes) { m.position.z = z0; if (sign < 0) m.rotation.y = Math.PI; m.castShadow = true; car.userData.bn.add(m); }
+      lamps.push({ color: lm.userData.lamp.value });
+      if (!outer) { lm.userData.lamp.value.setHex(0); continue; }
+      const halo = new THREE.Mesh(glowGeo(pts, r), haloMatHead); halo.position.z = z0; if (sign < 0) halo.rotation.y = Math.PI;
+      car.userData.bn.add(halo); halos.push(halo);
     }
-    return [P.bogie, -P.bogie];
   });
-  const bodyW = isShink ? 3.36 : 2.95;
+  // soft contact shade on the track bed under every car
+  const contact = new THREE.InstancedMesh(contactGeo, contactMat, cars.length);
+  contact.frustumCulled = false; contact.renderOrder = 1; group.add(contact);
   // distance from the head (tip) to each car's centre
-  const carOff = [];
-  let acc = 0;
-  carLens.forEach(cl => { carOff.push(acc + cl / 2); acc += cl + CAR_GAP; });
-  const len = acc - CAR_GAP;
+  const carOff = []; let acc = 0;
+  carLens.forEach((cl, i) => { carOff.push(acc + cl / 2); acc += cl + (gapAfter[i] ? gapAfter[i].gap : 0); });
   if (trainProbe && trainProbe.tex) trainProbe.apply(group);
-  return { group, cars, body, bodyIdx, gear, contact, bogieZ, bodyW, leads, gangway, gwLocal, gwLocals, carLens, carOff,
-    lampsPlus, lampsMinus,
-    halosPlus, halosMinus, len, carLen: L, tipZ: carLens[0] / 2, type: T, typeKey };
+  return { group, cars, carLens, carProf, carKey, carOff, bogieZ, bodyOf, gapAfter, instanced, contact, leads, pick, lampsPlus, lampsMinus, halosPlus, halosMinus,
+    unitCars: units.map(u => u.U.cars), len: acc, carLen: carLens[1], tipZ: carLens[0] / 2, type: T, typeKey, cards: T.cards || [typeKey] };
+}
+// put every body / bogie / gangway instance where its car is
+const _gb = new THREE.Matrix4();
+function placeInstances(t) {
+  t.cars.forEach((car, i) => {
+    const b = t.bodyOf[i], g = t.gapAfter[i];
+    if (b) { b.body.setMatrixAt(b.k, _gb.multiplyMatrices(car.matrix, car.userData.bn.matrix)); b.gear.setMatrixAt(b.k, car.matrix); }
+    if (g && g.mesh) g.mesh.setMatrixAt(g.k, _gb.multiplyMatrices(car.matrix, g.m));
+  });
+  for (const m of t.instanced) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); }     // culling / picking bounds
 }
 
 // headlights face the direction of travel (terminals reverse out)
@@ -5242,13 +5373,8 @@ function addTrain(typeKey, line, dir, phase, terminal = false) {
    warm interior shows through), passengers step off and on, then the
    gaps close again. It's an instanced overlay per train, positioned
    from the texture's real door locations, so it reads from far away. */
-const DOOR_U = {
-  // door centres along each side texture (u = 0..1 across the car side)
-  // (commuters: four doors, 4.94 m apart, the same on both sides)
-  ...Object.fromEntries(['yamanote', 'keihin', 'chuo', 'ueno'].map(k => { const u = DOOR_Z.map(z => 0.5 + z / 19.5); return [k, { A: u, B: u, w: 1.3 }]; })),
-  tokaido:  { A: [0.06, 0.94], B: [0.06, 0.94], w: 0.9 },
-  tohoku:   { A: [0.06, 0.94], B: [0.06, 0.94], w: 0.9 },
-};
+// (commuters: four doors, 4.94 m apart, the same on both sides; Shinkansen:
+// one at each end of a car, the lead car's only at its coupled end)
 const doorGapTex = canvasTex(64, 128, (g, w, h) => {
   const gr = g.createLinearGradient(0, 0, 0, h);
   gr.addColorStop(0, '#fff6dc'); gr.addColorStop(0.7, '#ffe2a8'); gr.addColorStop(1, '#b89a6a');
@@ -5260,32 +5386,20 @@ const doorGapTex = canvasTex(64, 128, (g, w, h) => {
 const doorGapMat = new THREE.MeshBasicMaterial({ map: doorGapTex });
 const doorGapGeo = new THREE.PlaneGeometry(1, 1);
 function attachDoors(t) {
-  const spec = DOOR_U[t.typeKey];
-  const us = t.platSideLocal > 0 ? spec.A : spec.B;
   const s = t.platSideLocal, n = t.cars.length;
   t.doorLocal = [];     // per door: [carIndex, localZ]
+  t.carDoor = t.carProf.map(k => { const { P, halfWAt } = profileOf(k), y = P.kind === 's' ? [1.62, 3.6] : [P.sillY + 0.1, P.sillY + 1.95]; return { y, x: halfWAt((y[0] + y[1]) / 2), w: P.kind === 's' ? 0.84 : 1.3 }; });
   for (let i = 0; i < n; i++) {
     const L = t.carLens[i];
-    if (t.type.shink && (i === 0 || i === n - 1)) {
-      // lead car: one passenger door, 1.7m from the coupled end (as painted)
-      // mesh side facing the platform (the rear lead car is turned round)
-      const meshSide = i === 0 ? s : -s;
-      const dEnd = SHINK_DOOR;
-      const dz = L / 2 - dEnd;
-      t.doorLocal.push([i, i === 0 ? -dz : dz]);
-      continue;
-    }
-    for (const u of us) t.doorLocal.push([i, s > 0 ? L / 2 - u * L : -L / 2 + u * L]);
+    if (!t.type.shink) { for (const z of DOOR_Z) t.doorLocal.push([i, -s * z]); continue; }
+    const z = L / 2 - shinkWin(t.carProf[i]).door, front = t.leads.length && i > 0 && t.gapAfter[i - 1] && t.gapAfter[i - 1].mesh, back = t.gapAfter[i] && t.gapAfter[i].mesh;
+    if (front) t.doorLocal.push([i, z]);
+    if (back) t.doorLocal.push([i, -z]);
   }
   const im = new THREE.InstancedMesh(doorGapGeo, doorGapMat, t.doorLocal.length);
   im.visible = false; im.frustumCulled = false;
   t.group.add(im);
   t.doorMesh = im;
-  t.doorW = spec.w;
-  // doors run from the car floor (≈ platform level) up 1.85m
-  const { P, halfWAt } = profileOf(t.type.profile);
-  t.doorY = t.type.shink ? [1.55, 3.42] : [P.sillY + 0.1, P.sillY + 1.95];
-  t.doorX = halfWAt((t.doorY[0] + t.doorY[1]) / 2);
 }
 const _dm = new THREE.Matrix4(), _dq = new THREE.Quaternion(), _dp = new THREE.Vector3(), _ds = new THREE.Vector3();
 const _yAxis = new THREE.Vector3(0, 1, 0);
@@ -5299,10 +5413,10 @@ function updateDoorMesh(t, dt) {
   t.doorDirty = false;
   const s = t.platSideLocal, e = smooth(t.doorK);
   _dq.setFromAxisAngle(_yAxis, s > 0 ? Math.PI / 2 : -Math.PI / 2);
-  const [y0, y1] = t.doorY;
   t.doorLocal.forEach(([ci, z], i) => {
-    _dp.set(s * (t.doorX + 0.03), (y0 + y1) / 2, z);
-    _ds.set(Math.max(0.001, t.doorW * e), y1 - y0, 1);
+    const D = t.carDoor[ci];
+    _dp.set(s * (D.x + 0.03), (D.y[0] + D.y[1]) / 2, z);
+    _ds.set(Math.max(0.001, D.w * e), D.y[1] - D.y[0], 1);
     _dm.compose(_dp, _dq, _ds).premultiply(t.cars[ci].matrix);
     im.setMatrixAt(i, _dm);
   });
@@ -5312,7 +5426,7 @@ function updateDoorMesh(t, dt) {
 const _dw = new THREE.Vector3();
 function doorWorld(t, i, out, off = 0.6) {
   const [ci, z] = t.doorLocal[i];
-  out.set(t.platSideLocal * (t.doorX + off), PLAT_Y, z).applyMatrix4(t.cars[ci].matrix);
+  out.set(t.platSideLocal * (t.carDoor[ci].x + off), PLAT_Y, z).applyMatrix4(t.cars[ci].matrix);
   return out;
 }
 
@@ -5384,7 +5498,7 @@ const crowd = (() => {
   function doorAtStop(t, i, out, off) {
     const [ci, lz] = t.doorLocal[i];
     t.route.posAt(t.sStop - t.carOff[ci], _sp);
-    const lx = t.platSideLocal * (t.doorX + off), cy = Math.cos(_sp.yaw), sy = Math.sin(_sp.yaw);
+    const lx = t.platSideLocal * (t.carDoor[ci].x + off), cy = Math.cos(_sp.yaw), sy = Math.sin(_sp.yaw);
     return out.set(_sp.x + lx * cy + lz * sy, 0, _sp.z - lx * sy + lz * cy);
   }
   function doorSpots(t, i) {
@@ -5395,7 +5509,7 @@ const crowd = (() => {
     if (a.z < pl.z0 + 2 || a.z > pl.z1 - 2) return null;              // the door is past the platform end
     const room = 2 * half(pl, a.z) + 0.35;                           // deck width at this door
     if (room < 1.4) return null;
-    const d = Math.min(0.9, room - 0.6), w = t.doorW / 2 + 0.35;
+    const d = Math.min(0.9, room - 0.6), w = t.carDoor[t.doorLocal[i][0]].w / 2 + 0.35;
     return { pl, door: [a.x, a.z], inx, inz,
       queue: [[-1, 0], [1, 0], [-1, 0.75], [1, 0.75]].map(([sd, back]) => onPlat(pl, a.x + inx * (d + back) + ax * sd * w, a.z + inz * (d + back) + az * sd * w)),
       out: room };
@@ -5526,9 +5640,11 @@ addTrain('ueno',     'UTN', 1, 22);
 addTrain('ueno',     'UTS',-1, 30);
 addTrain('chuo',     'CH1', 1, 5,  true);
 addTrain('tokaido',  'TKS1',-1, 11, true);
-addTrain('tokaido',  'TKS5',-1, 44, true);
-addTrain('tohoku',   'THS1', 1, 17, true);
-addTrain('tohoku',   'THS3', 1, 52, true);
+addTrain('hikari',   'TKS5',-1, 44, true);
+addTrain('tohoku',   'THS1', 1, 17, true);    // はやぶさ + こまち
+addTrain('tsubasa',  'THS3', 1, 34, true);    // やまびこ + つばさ
+addTrain('yamabiko', 'THS2', 1, 62, true);
+addTrain('kagayaki', 'THS4', 1, 74, true);
 
 /* ---------- ride: each car body answers the track under ITS bogies ----------
    The track carries a fixed, position-based irregularity (a few
@@ -5608,21 +5724,10 @@ function placeCars(t) {
     bn.position.y = K * (yA + yB) / 2;
     bn.rotation.set(-K * (yA - yB) / (zA - zB) - dir * t.accF * A.accPitch, 0, K * rl + cant);
     bn.updateMatrix();
-    if (t.bodyIdx[i] >= 0) {
-      t.body.setMatrixAt(t.bodyIdx[i], _gw2.multiplyMatrices(car.matrix, bn.matrix));
-      t.gear.setMatrixAt(t.bodyIdx[i], car.matrix);
-    }
-    if (i < n - 1) t.gangway.setMatrixAt(i, _gw.multiplyMatrices(car.matrix, t.gwLocals[i]));
-    t.contact.setMatrixAt(i, _cs.makeScale(t.bodyW + 0.6, 1, t.carLens[i] + 0.4).premultiply(car.matrix));
+    t.contact.setMatrixAt(i, _cs.makeScale(2 * t.carDoor[i].x + 0.65, 1, t.carLens[i] + 0.4).premultiply(car.matrix));
   }
-  t.body.instanceMatrix.needsUpdate = true;
-  t.gear.instanceMatrix.needsUpdate = true;
-  t.gangway.instanceMatrix.needsUpdate = true;
+  placeInstances(t);
   t.contact.instanceMatrix.needsUpdate = true;
-  // instances move every frame — keep culling/raycast bounds honest
-  t.body.computeBoundingSphere();
-  t.gear.computeBoundingSphere();
-  t.gangway.computeBoundingSphere();
 }
 
 function despawn(t) {
@@ -5631,7 +5736,7 @@ function despawn(t) {
   crowd.clearFor(t);
   t.state = 'wait';
   // a train somebody picked comes back sooner (the block rules still apply)
-  t.timer = t.typeKey === rig.selType ? 2 + Math.random() * 2 : 5 + Math.random() * 9;
+  t.timer = t.cards.includes(rig.selType) ? 2 + Math.random() * 2 : 5 + Math.random() * 9;
   t.group.visible = false;
   t.doorK = t.doorTarget = 0;
   sound.drop(t);                 // no rail hits left over from its last metres
@@ -6431,15 +6536,17 @@ const likelyLowEnd = isMobile || navigator.hardwareConcurrency <= 4;
 ================================================================ */
 let lang = prefs.lang || ((navigator.language || 'ko').toLowerCase().startsWith('ja') ? 'ja' : 'ko');
 let appReady = false, started = false;
-const TYPE_ORDER = ['yamanote', 'keihin', 'chuo', 'ueno', 'tokaido', 'tohoku'];
+const TYPE_ORDER = ['yamanote', 'keihin', 'chuo', 'ueno', 'tokaido', 'hikari', 'tohoku', 'komachi', 'tsubasa', 'kagayaki', 'yamabiko'];
 const LINE_COLOR = {
   yamanote: '#9acd32', keihin: '#00b2e5', chuo: '#f15a22',
   ueno: 'linear-gradient(90deg,#f68b1e 50%,#1b9c6b 50%)', tokaido: '#1565c0',
-  tohoku: 'linear-gradient(90deg,#1ca2a6 70%,#ff4fa3 70%)',
+  hikari: 'linear-gradient(90deg,#f2f3f4 55%,#1c3f86 55%)', tohoku: 'linear-gradient(90deg,#1ca2a6 70%,#ff4fa3 70%)',
+  komachi: 'linear-gradient(90deg,#c01f49 70%,#e6e9eb 70%)', tsubasa: 'linear-gradient(90deg,#2a2090 55%,#f0943a 55% 75%,#f1f0ea 75%)',
+  kagayaki: 'linear-gradient(90deg,#2560dc 50%,#a8714a 50% 72%,#f0eee6 72%)', yamabiko: 'linear-gradient(90deg,#f1f2f3 45%,#cf2f86 45% 60%,#2f2c66 60%)',
 };
 const SHORT = {
-  ko: { yamanote: '야마노테선', keihin: '케이힌토호쿠선', chuo: '주오선', ueno: '우에노도쿄라인', tokaido: '도카이도 신칸센', tohoku: '하야부사' },
-  ja: { yamanote: '山手線', keihin: '京浜東北線', chuo: '中央線', ueno: '上野東京ライン', tokaido: '東海道新幹線', tohoku: 'はやぶさ' },
+  ko: { yamanote: '야마노테선', keihin: '케이힌토호쿠선', chuo: '주오선', ueno: '우에노도쿄라인', tokaido: '노조미', hikari: '히카리', tohoku: '하야부사', komachi: '고마치', tsubasa: '쓰바사', kagayaki: '가가야키', yamabiko: '야마비코' },
+  ja: { yamanote: '山手線', keihin: '京浜東北線', chuo: '中央線', ueno: '上野東京ライン', tokaido: 'のぞみ', hikari: 'ひかり', tohoku: 'はやぶさ', komachi: 'こまち', tsubasa: 'つばさ', kagayaki: 'かがやき', yamabiko: 'やまびこ' },
 };
 const STR = {
   ko: {
@@ -6460,7 +6567,7 @@ const STR = {
   },
 };
 let L = STR[lang];
-const tname = t => SHORT[lang][t.typeKey];
+const tname = t => SHORT[lang][t === rig.train && t.cards.includes(rig.selType) ? rig.selType : t.typeKey];
 
 /* ---------- short spoken lines (Web Speech) ----------
    Only about the train being watched, never two at once, never the
@@ -6605,7 +6712,9 @@ function shotPose(t, shot, P, T, A) {
     }
     return;
   }
-  const ls = leadS(t), sg = runSign(t);
+  // the card of the rear set of a coupled pair (こまち) frames that set's nose
+  const sg = runSign(t), rear = shot !== 'cab' && t.unitCars.length > 1 && t.cards.indexOf(rig.selType) === 1 && sg > 0;
+  const ls = rear ? t.sHead - t.carOff[t.unitCars[0]] + t.carLens[t.unitCars[0]] / 2 : leadS(t);
   frameAt(t, ls, _fa);
   // the anchor rides with the leading cab, including its height on the
   // ramp, so the framing climbs and dips with the track (not the bounce)
@@ -6616,7 +6725,7 @@ function shotPose(t, shot, P, T, A) {
     // driver's eye: in the cockpit behind the windscreen (Shinkansen) or
     // just inside the flat cab front (commuters); looking down the line
     // at the rail level 70m ahead, so the view tips with the gradient
-    const eye = shink ? SHINK[t.type.profile].cabEye : [-0.45, 3.25];
+    const eye = shink ? SHINK[t.carProf[sg > 0 ? 0 : t.cars.length - 1]].cabEye : [-0.45, 3.25];
     frameAt(t, ls - sg * eye[0], _fb);
     P.set(_fb.x, _fb.y + eye[1], _fb.z);
     frameAt(t, ls + sg * 70, _fb);
@@ -6732,7 +6841,7 @@ function director(now) {
 function bestInstance(type) {
   let best = null, bs = -1e9;
   for (const t of trains) {
-    if (t.typeKey !== type) continue;
+    if (!t.cards.includes(type)) continue;
     let s;
     if (t.group.visible) {
       if (t.state === 'enter') s = 100 - (t.sStop - t.sHead) / 20;
@@ -6752,7 +6861,7 @@ function leaving(t) {
 function callTrain(type) {
   // "call" the picked train: shorten its layover. It still has to get
   // its entry & platform blocks like everyone else.
-  const waiting = trains.filter(t => t.typeKey === type && t.state === 'wait');
+  const waiting = trains.filter(t => t.cards.includes(type) && t.state === 'wait');
   if (!waiting.length) return;
   const t = waiting.reduce((a, b) => (a.timer < b.timer ? a : b));
   t.timer = Math.min(t.timer, 1.2);
@@ -6849,7 +6958,7 @@ function startTransition(fromPos, fromTgt) {
 function updateRig(dt, now) {
   // 1. who / what are we watching?
   if (!rig.selType) director(now);
-  else if (!rig.train || rig.train.typeKey !== rig.selType || leaving(rig.train)) {
+  else if (!rig.train || !rig.train.cards.includes(rig.selType) || leaving(rig.train)) {
     const next = bestInstance(rig.selType);
     if (next !== rig.train) { rig.train = next; if (!next.group.visible) callTrain(rig.selType); }
     else if (!next.group.visible) callTrain(rig.selType);
@@ -6950,8 +7059,8 @@ function pickTrain(cx, cy) {
   _ndc.set((cx / W) * 2 - 1, -(cy / H) * 2 + 1);
   raycaster.setFromCamera(_ndc, camera);
   const vis = trains.filter(t => t.group.visible);
-  const hits = raycaster.intersectObjects(vis.flatMap(t => [t.body, ...t.leads]), false);
-  if (hits.length) return vis.find(t => t.body === hits[0].object || t.leads.includes(hits[0].object));
+  const hits = raycaster.intersectObjects(vis.flatMap(t => t.pick), false);
+  if (hits.length) return vis.find(t => t.pick.includes(hits[0].object));
   let best = null, bd = 1e9, bz = 1e9;
   const R = 46;
   for (const t of vis) {
@@ -6971,7 +7080,7 @@ function pickTrain(cx, cy) {
   return best;
 }
 function tapTrain(t) {
-  if (rig.train !== t || rig.selType !== t.typeKey) selectType(t.typeKey, t);
+  if (rig.train !== t || !t.cards.includes(rig.selType)) selectType(t.typeKey, t);
   honk(t);
 }
 function honk(t) {
@@ -7187,7 +7296,7 @@ const ui = (() => {
     // cards: here / at platform / coming (ring = time until it arrives)
     for (const type of TYPE_ORDER) {
       const c = cards[type];
-      const mine = trains.filter(x => x.typeKey === type);
+      const mine = trains.filter(x => x.cards.includes(type));
       const vis = mine.filter(x => x.group.visible);
       let s = 'away', ring = 0;
       if (vis.some(x => x.state === 'dwell' || x.state === 'melody' || x.state === 'closing')) s = 'stop';
@@ -7223,12 +7332,8 @@ function layoutStraight(tr) {
   tr.contact.count = 0;
   tr.cars.forEach((car, i) => {
     car.position.set(0, 0, -(tr.carOff[i] - tr.carOff[0])); car.updateMatrix();
-    if (tr.bodyIdx[i] >= 0) { tr.body.setMatrixAt(tr.bodyIdx[i], car.matrix); tr.gear.setMatrixAt(tr.bodyIdx[i], car.matrix); }
   });
-  tr.gear.instanceMatrix.needsUpdate = true; tr.gear.computeBoundingSphere();
-  tr.cars.slice(0, -1).forEach((car, i) => tr.gangway.setMatrixAt(i, _gw.multiplyMatrices(car.matrix, tr.gwLocals[i])));
-  tr.body.instanceMatrix.needsUpdate = true; tr.gangway.instanceMatrix.needsUpdate = true;
-  tr.body.computeBoundingSphere(); tr.gangway.computeBoundingSphere();
+  placeInstances(tr);
 }
 function renderThumbs() {
   const W = 168, H = 104;
@@ -7249,7 +7354,7 @@ function renderThumbs() {
   const sm = renderer.shadowMap.enabled;
   renderer.shadowMap.enabled = false;
   for (const type of TYPE_ORDER) {
-    const tr = buildTrain(type);
+    const tr = buildTrain(type, true);
     layoutStraight(tr);
     tr.group.traverse(o => { if (o.material === haloMatHead || o.material === haloMatTail) o.visible = false; });
     ts.add(tr.group);
