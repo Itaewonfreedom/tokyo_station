@@ -548,6 +548,9 @@ function buildRoute(line, dir) {
 ================================================================ */
 // a sheet that is painted once: after the upload the GPU has it, so the
 // canvas behind it (as much memory again) is released
+// the hour goes with the light outside (morning, evening, night), the minutes are the real ones: boards and clocks all show it
+const sceneMinutes = () => [10, 17, 20][tod] * 60 + new Date().getMinutes(), hhmm = m => `${(m / 60 | 0) % 24}:${String(m % 60).padStart(2, '0')}`;
+const timed = [];                       // [every how many minutes, redraw(minutes), last]
 function once(t) { t.onUpdate = () => { const c = t.image; t.userData.size = [c.width, c.height]; t.onUpdate = null; requestAnimationFrame(() => { c.width = c.height = 1; }); }; return t; }
 function canvasTex(w, h, draw, rx = 1, ry = 1) {
   const c = document.createElement('canvas');
@@ -618,7 +621,8 @@ function worldMat(tex, metres, opts = {}) {
       .replace('#include <map_fragment>', `
         vec4 tA = texture2D(map, vWXZ * uWS);
         float big = texture2D(map, vWXZ * uWS * 0.071 + 0.37).r;          // large-scale tone, hides the repeat
-        diffuseColor *= vec4(tA.rgb * (0.82 + 0.45 * big), 1.0);`);
+        diffuseColor *= vec4(tA.rgb * (0.82 + 0.45 * big), 1.0);
+        { float gr = smoothstep(.0, .06, diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * uDark; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.33))) * vec3(.62, .70, .50), gr * .62); }        // colour drains out of the grass after dark`);
   };
   m.customProgramCacheKey = () => 'worldMat' + ws;
   return m;
@@ -1873,6 +1877,7 @@ const STAIRS = PLATFORMS.map(p => {
   const roofHook = sh => { patchStation(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
     if (gl_FrontFacing) {
       #include <map_fragment>
+      diffuseColor.rgb *= 1. - .55 * uDark;              // nothing but the glow of the sky up there at night
     } else { float rz = vMapUv.y * 8. / 0.3, rw = fwidth(rz), rb = mix(smoothstep(.12, .3, abs(fract(rz) - .5)), .62, smoothstep(.16, .5, rw)); diffuseColor.rgb = (
 #ifdef PALE
  mix(vec3(.165, .170, .175), vec3(.315, .315, .305), rb)
@@ -2061,20 +2066,23 @@ const PLAT_INFO = [
   ];
   // one board per track, as on the real platforms: a taupe case, a printed line with number, line and directions, two rows of LEDs.
   // All in one atlas (a row per platform, a column per track) → a single draw call for the faces
-  const CW = 512, CH = 152, AT = document.createElement('canvas'); AT.width = CW * 2; AT.height = CH * PLATFORMS.length;
+  const CW = 512, CH = 152;
   const NEXT = { 高尾: '豊田', 青梅: '高尾', 大宮: '南浦和', '上野・池袋': '池袋・新宿', '品川・渋谷': '大崎', 大船: '磯子', 宇都宮: '小金井', 高崎: '籠原', 熱海: '平塚', 小田原: '国府津', '新青森・秋田': '盛岡・秋田', 仙台: '盛岡', '山形・新庄': '山形', '金沢・敦賀': '長野', 新大阪: '博多', 岡山: '新大阪', 博多: '広島', 名古屋: '三島', 広島: '新大阪' };
   const jp = '"Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans CJK JP", sans-serif';
-  { const g = AT.getContext('2d'); g.textBaseline = 'middle';
+  const drawBoards = now => { const AT = document.createElement('canvas'); AT.width = CW * 2; AT.height = CH * PLATFORMS.length;
+    const g = AT.getContext('2d'); g.textBaseline = 'middle';
     PLATFORMS.forEach((p, i) => (DEP[i] || DEP[0]).forEach(([no, type, time, dest], k) => {
-      const ox = k * CW, oy = i * CH, info = PLAT_INFO[i], right = k === 1, shink = i >= 5, m = +time.slice(3), t2 = m + (shink ? 12 : i < 3 ? 4 : 9), time2 = `${10 + (t2 / 60 | 0)}:${String(t2 % 60).padStart(2, '0')}`;
+      const ox = k * CW, oy = i * CH, info = PLAT_INFO[i], right = k === 1, shink = i >= 5, m = now + +time.slice(3) - 20, time1 = hhmm(m), time2 = hhmm(m + (shink ? 12 : i < 3 ? 4 : 9));
       g.fillStyle = '#635c53'; g.fillRect(ox, oy, CW, CH); g.fillStyle = '#4d4740'; g.fillRect(ox + 10, oy + 8, CW - 20, CH - 16);
       g.fillStyle = '#f3f1ea'; g.font = 'bold 40px Arial, sans-serif'; g.textAlign = right ? 'right' : 'left'; g.fillText(no, right ? ox + CW - 22 : ox + 22, oy + 34);
       const hx = right ? ox + 22 : ox + 84; g.fillStyle = info.color; g.fillRect(hx + 206, oy + 15, 10, 38);
       g.textAlign = 'left'; g.fillStyle = '#f3f1ea'; g.font = `bold 21px ${jp}`; g.fillText(info.name, hx, oy + 26, 200); g.fillText(dest + '方面', hx + 224, oy + 26, 176); g.font = '11.5px Arial, sans-serif'; g.fillText(info.en, hx, oy + 46, 200); g.fillText('for ' + (shink ? 'Shinkansen stations' : 'local stations'), hx + 224, oy + 46, 176);
-      [[type, time, dest], [i === 3 || i === 4 ? '快速' : type, time2, NEXT[dest] || dest]].forEach(([ty, ti, de], r) => { const y = oy + 60 + r * 42; g.fillStyle = '#0c0b0a'; g.fillRect(ox + 18, y, CW - 36, 37); g.font = `bold 27px ${jp}`; g.fillStyle = r && !shink ? '#ff4a26' : '#ff7a22'; g.fillText(ty, ox + 28, y + 20, 150); g.fillStyle = '#ffb02e'; g.font = 'bold 28px Arial, sans-serif'; g.fillText(ti, ox + 190, y + 20); g.font = `bold 27px ${jp}`; g.fillStyle = '#ff9420'; g.fillText(de, ox + 282, y + 20, 132); g.fillStyle = '#7fc44a'; g.font = `bold 24px ${jp}`; g.fillText((shink ? 16 - (i % 3) * 2 : i < 3 ? 10 + (i > 0 && k === (i === 1 ? 1 : 0) ? 1 : 0) : 15) + '両', ox + 424, y + 20, 64);
+      [[type, time1, dest], [i === 3 || i === 4 ? '快速' : type, time2, NEXT[dest] || dest]].forEach(([ty, ti, de], r) => { const y = oy + 60 + r * 42; g.fillStyle = '#0c0b0a'; g.fillRect(ox + 18, y, CW - 36, 37); g.font = `bold 27px ${jp}`; g.fillStyle = r && !shink ? '#ff4a26' : '#ff7a22'; g.fillText(ty, ox + 28, y + 20, 150); g.fillStyle = '#ffb02e'; g.font = 'bold 28px Arial, sans-serif'; g.fillText(ti, ox + 190, y + 20); g.font = `bold 27px ${jp}`; g.fillStyle = '#ff9420'; g.fillText(de, ox + 282, y + 20, 132); g.fillStyle = '#7fc44a'; g.font = `bold 24px ${jp}`; g.fillText((shink ? 16 - (i % 3) * 2 : i < 3 ? 10 + (i > 0 && k === (i === 1 ? 1 : 0) ? 1 : 0) : 15) + '両', ox + 424, y + 20, 64);
         g.fillStyle = 'rgba(8,7,6,.42)'; for (let x = 0; x < CW - 36; x += 3) g.fillRect(ox + 18 + x, y, 1, 37); for (let q = 0; q < 37; q += 3) g.fillRect(ox + 18, y + q, CW - 36, 1); });
-    })); }
-  const atlas = new THREE.CanvasTexture(AT); atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = 8;
+    }));
+    return AT; };
+  const atlas = new THREE.CanvasTexture(drawBoards(sceneMinutes())); atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = 8; once(atlas);
+  timed.push([2, m => { atlas.image = drawBoards(m); once(atlas); atlas.needsUpdate = true; }, sceneMinutes()]);
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x5f584f, roughness: 0.55, metalness: 0.35 }), BW = 2.36, BH = 0.70;
   const depBits = [], faces = [];
   PLATFORMS.forEach((p, i) => {
@@ -3104,7 +3112,8 @@ const station = new THREE.Group();
       zb(-2.6, 2.6, 0, 0.9, xf - 0.2, xb, stoneMat); for (let k = 0; k < 4; k++) zb(-3.4, 3.4, 0, 0.72 - k * 0.18, xf - 0.55 - k * 0.38, xf, stoneMat);
     }
     // planted bed with clipped hedges, two flagpoles
-    const flag = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8, map: canvasTex(96, 64, (g, w, h) => { g.fillStyle = '#fafafa'; g.fillRect(0, 0, w, h); g.fillStyle = '#bc002d'; g.beginPath(); g.arc(w / 2, h / 2, h * 0.3, 0, 7); g.fill(); }) });
+    const flag = ((m) => { m.customProgramCacheKey = () => 'flag'; m.onBeforeCompile = sh => { patchStation(sh); sh.uniforms.uWind = skyUniforms.uCloudT;
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\t{ float u = uv.x, t = uWind * 2600.; transformed.x += u * (.16 * sin(u * 6. - t) + .05 * sin(u * 11. - t * 1.7 + position.y)); transformed.y += u * .05 * sin(t * .8); }'); }; return m; })(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8, map: canvasTex(96, 64, (g, w, h) => { g.fillStyle = '#fafafa'; g.fillRect(0, 0, w, h); g.fillStyle = '#bc002d'; g.beginPath(); g.arc(w / 2, h / 2, h * 0.3, 0, 7); g.fill(); }) }));
     for (const s of [-1, 1]) {
       zb(s * 11 - 6.2, s * 11 + 6.2, 0, 0.5, X - 6.4, X - 1.6, stoneMat); hedge(X - 68.1, X - 63.9, 0.45, 0.98, s * 11 - 5.9, s * 11 + 5.9, scene, 11 + s); lawnRects.push([X - 68.4, X - 63.6, s * 11 - 6.2, s * 11 + 6.2]);
       add(new THREE.CylinderGeometry(0.06, 0.1, 13.5, 8), stoneMat, X - 7.4, 6.75, s * 7.4); const f = new THREE.PlaneGeometry(2.7, 1.8, 8, 1), fp = f.attributes.position; for (let i = 0; i < fp.count; i++) { const u = fp.getX(i) + 1.35; fp.setZ(i, Math.sin(u * 2.6) * 0.16 * u); fp.setY(i, fp.getY(i) - u * u * 0.10); } f.computeVertexNormals(); add(f.rotateY(Math.PI / 2 + 0.35 * s).translate(-0.3, 0, -1.3), flag, X - 7.4, 12.3, s * 7.4);
@@ -5176,6 +5185,18 @@ const SIG_COL = { R: new THREE.Color(1.9, 0.015, 0.012), Y: new THREE.Color(2.0,
   for (const [a, b, z0, z1] of [['KA', 'YA', 100, 118], ['YB', 'KB', 100, 118], ['UTN', 'UTS', 140, 158], ['CH1', 'CH2', 118, 138]]) { const k = lineXAt(a, -z0) < lineXAt(b, -z0) ? 1 : -1; for (const z of [z0, z1]) { machine(a, -z, -k); machine(b, -z, k); } }
   for (const l in LINES) if (LINES[l].into) { const m = mergeZ(l); if (m != null) { const s = Math.sign(m), k = Math.sign(lineXAt(l, m - s * 24) - lineXAt(LINES[l].into, m - s * 24)) || 1; machine(LINES[l].into, m - s * 2, -k); machine(LINES[l].into, m - s * 7, -k); } }
 
+  // under the Chuo deck, against the brick station: a row of store sheds and equipment cases on a concrete strip, a cable rack along the piers
+  { let q = 7; const rr = () => (q = q * 16807 % 2147483647) / 2147483647, base = DECK + 0.32, wall = lin(0xe4e1d6).map(v => v * 1.5), wall2 = lin(0xc3cdc8).map(v => v * 1.5), roof = lin(0x6b7072), door = lin(0x7f8a8c);
+    const run = (z, o0, o1, y0, y1, col) => { const K = kitAt(z), a = corridorEdges(z - 1).left, b = corridorEdges(z + 1).left, P = (e, o, y, d) => [e + o, y, z + d];             // a length of something that follows the curve: its top and its two sides
+      K.quad(P(a, o0, y1, -1), P(b, o0, y1, 1), P(b, o1, y1, 1), P(a, o1, y1, -1), [0, 1, 0], null, col); K.quad(P(b, o1, y0, 1), P(a, o1, y0, -1), P(a, o1, y1, -1), P(b, o1, y1, 1), [1, 0, 0], null, col); K.quad(P(a, o0, y0, -1), P(b, o0, y0, 1), P(b, o0, y1, 1), P(a, o0, y1, -1), [-1, 0, 0], null, col); };
+    for (let z = -45; z < 88; z += 2) { run(z, 0.95, 5.15, base - 0.1, base + 0.07, K0.conc); run(z, 4.95, 5.05, base + 0.51, base + 0.59, K0.grey); run(z, 4.89, 5.15, base + 0.59, base + 0.69, K0.dark); if ((z & 7) === 3) kitAt(z).box(corridorEdges(z).left + 5.0, base + 0.28, z, 0.08, 0.5, 0.08, K0.grey); }
+    for (let z = -43; z < 84;) { const L = 2.6 + Math.floor(rr() * 3) * 1.3, x = corridorEdges(z + L / 2).left + 1.75, K = kitAt(z), kind = rr();
+      if (kind < 0.52) { const h = 2.35 + rr() * 0.5, c = rr() < 0.5 ? wall : wall2; K.box(x, base + h / 2, z + L / 2, 2.1, h, L, c); K.box(x + 0.08, base + h + 0.06, z + L / 2, 2.5, 0.12, L + 0.3, roof); K.box(x + 1.07, base + 1.0, z + 0.85, 0.05, 1.96, 0.86, door, { x: PART_UV.door1 }); K.box(x + 1.10, base + 1.05, z + 1.2, 0.05, 0.12, 0.05, K0.dark);
+        for (let k = 2.0; k < L - 0.7; k += 1.25) K.box(x + 1.06, base + 1.75, z + k + 0.3, 0.04, 0.55, 0.85, door, { x: PART_UV.louvre }); K.box(x + 1.12, base + h - 0.22, z + L * 0.55, 0.10, 0.10, 0.5, K0.pale); if (rr() < 0.6) K.box(x + 1.35, base + 0.42, z + L - 0.6, 0.42, 0.74, 0.86, K0.pale, { x: PART_UV.acPanel }); }
+      else if (kind < 0.86) for (let k = 0.7; k < L; k += 1.3) { const h = 1.25 + Math.floor(rr() * 3) * 0.25; K.box(x - 0.2, base + h / 2 + 0.12, z + k, 0.8, h, 1.14, rr() < 0.7 ? K0.grey : K0.pale, { x: rr() < 0.5 ? PART_UV.door2 : PART_UV.hatch }); K.box(x - 0.2, base + h + 0.15, z + k, 0.9, 0.06, 1.2, K0.grey); }
+      else for (let k = 0; k < 3; k++) K.box(x - 0.5 + rr() * 0.4, base + 0.2 + k * 0.17, z + L / 2, 0.9 - k * 0.14, 0.15, L - 0.8, k & 1 ? K0.dark : K0.conc);           // spare sleepers, stacked
+      z += L + 0.9 + (rr() < 0.3 ? 2.6 : 0); } }
+
   // between the rails: balises before every signal and along the platforms, impedance bonds where the track circuits meet
   for (const l in LINES) {
     const shink = /^T[HK]S/.test(l), [a, b] = lineSpan(l), put = (z, kind) => { if (z < a + 3 || z > b - 3) return; const K = kitAt(z), x = lineXAt(l, z), y = lineY(l, z) + 0.36;
@@ -6038,7 +6059,7 @@ function sideMaterial(key, prof, shink) {
   sc = sc * (1. - flm.a * (1. - .75 * winM)) + flm.rgb * (1. - .75 * winM); diffuseColor.rgb = sc; sR = clamp(sR + flm.a * .3, 0., 1.);` + GLASS_BODY)
       // no sheet of that size is flat: the welds and frames behind it pull the skin about by a hair, and a glancing reflection shows it
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-  { float k = (1. - winM) * (1. - smoothstep(.15, .6, px)) * smoothstep(0., .2, vRun) * ${shink ? '.011' : '.008'}, a = sin(M.x * 6.41 + sin(y * 3.1 + vInst) * 1.3) * .55 + sin(M.x * 2.3 + vInst * 1.7) * .45, b = sin(y * 7.3 + M.x * 1.7) * .5 + sin(M.x * 3.9 + y * 2.1 + vInst) * .5;
+  { float k = (1. - winM) * (1. - smoothstep(.15, .6, px)) * smoothstep(0., .2, vRun) * ${shink ? '.0062' : '.006'}, a = sin(M.x * 4.1 + sin(y * 3.1 + vInst) * 1.3) * .5 + sin(M.x * 1.7 + vInst * 1.7) * .5, b = sin(y * 7.3 + M.x * 1.7) * .5 + sin(M.x * 3.9 + y * 2.1 + vInst) * .5;
     vec3 T = normalize(vAlong); normal = normalize(normal + (T * a + cross(normal, T) * b) * k); }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(sR, 0.05, winM);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(sM, 0.0, winM);')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n\tmaterial.specularColor = mix(material.specularColor, vec3(.10), winM); material.specularF90 = mix(material.specularF90, .5, winM);')
@@ -6562,6 +6583,7 @@ addTrain('kagayaki', 'THS4', 1, 74, true);
 const gates = (() => {
   const W = 1024, UV = {}, reg = (n, x, y, w, h) => { UV[n] = [(x + 1) / W, 1 - (y + h - 1) / W, (x + w - 1) / W, 1 - (y + 1) / W]; return [x, y, w, h]; };
   const JP = '"Noto Sans CJK JP","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif';
+  let drawClock = null;
   const tex = canvasTex(W, W, g => {
     let s = 77; const r = () => (s = s * 16807 % 2147483647) / 2147483647, F = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
     const T = (t, x, y, f, c, a = 'center', mw) => { g.font = f; g.fillStyle = c; g.textAlign = a; g.textBaseline = 'middle'; g.fillText(t, x, y, mw); };
@@ -6631,13 +6653,15 @@ const gates = (() => {
     { const [x, y, w, h] = reg('bins', 441, 881, 140, 143); F('#b9bec0', x, y, w, h); for (let i = 0; i < 3; i++) { F('#8c9295', x + i * 47 + 1, y, 2, h); F(['#2b6fd0', '#d33b34', '#3a8a3e'][i], x + 8 + i * 47, y + 12, 32, 14); g.fillStyle = '#111'; g.beginPath(); g.arc(x + 24 + i * 47, y + 46, 11, 0, 7); g.fill(); } }
     { const [x, y, w, h] = reg('stripe', 582, 881, 90, 60); F('#f4f2ea', x, y, w, h); g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.fillStyle = '#c8372f'; for (let i = -3; i < 8; i++) { g.beginPath(); g.moveTo(x + i * 24, y + h); g.lineTo(x + i * 24 + 12, y + h); g.lineTo(x + i * 24 + 72, y); g.lineTo(x + i * 24 + 60, y); g.fill(); } g.restore(); }
     { const [x, y, w, h] = reg('plate', 672, 881, 40, 143); F('#fdfdfa', x, y, w, h); F('#f0843c', x + 8, y + 5, 24, 16); 'とうきょう'.split('').forEach((c, i) => T(c, x + w / 2, y + 36 + i * 22, `bold 21px ${JP}`, '#141414')); }
-    { const [x, y, w, h] = reg('clock', 712, 881, 143, 143); F('#090b0a', x, y, w, h); const c = [x + w / 2, y + h / 2]; g.strokeStyle = '#79f26a'; g.lineCap = 'round'; for (let i = 0; i < 60; i++) { const a = i * Math.PI / 30, k = i % 5 ? 60 : 54; g.lineWidth = i % 5 ? 1.5 : 4; g.beginPath(); g.moveTo(c[0] + Math.cos(a) * k, c[1] + Math.sin(a) * k); g.lineTo(c[0] + Math.cos(a) * 63, c[1] + Math.sin(a) * 63); g.stroke(); } for (let i = 1; i <= 12; i++) T(String(i), c[0] + Math.sin(i * Math.PI / 6) * 43, c[1] - Math.cos(i * Math.PI / 6) * 43, 'bold 15px Arial', '#79f26a'); g.lineWidth = 6; g.beginPath(); g.moveTo(...c); g.lineTo(c[0] - 24, c[1] - 15); g.stroke(); g.lineWidth = 4; g.beginPath(); g.moveTo(...c); g.lineTo(c[0] + 26, c[1] - 40); g.stroke(); }
+    // platform clock: a green face on black; its hands are drawn anew every minute, straight into this corner of the sheet
+    const clockAt = (g, x, y, w, h, now) => { const F = (c, X, Y, A, B) => { g.fillStyle = c; g.fillRect(X, Y, A, B); }, T = (t, X, Y, f, c) => { g.font = f; g.fillStyle = c; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, X, Y); }; F('#090b0a', x, y, w, h); const c = [x + w / 2, y + h / 2]; g.strokeStyle = '#79f26a'; g.lineCap = 'round'; for (let i = 0; i < 60; i++) { const a = i * Math.PI / 30, k = i % 5 ? 60 : 54; g.lineWidth = i % 5 ? 1.5 : 4; g.beginPath(); g.moveTo(c[0] + Math.cos(a) * k, c[1] + Math.sin(a) * k); g.lineTo(c[0] + Math.cos(a) * 63, c[1] + Math.sin(a) * 63); g.stroke(); } for (let i = 1; i <= 12; i++) T(String(i), c[0] + Math.sin(i * Math.PI / 6) * 43, c[1] - Math.cos(i * Math.PI / 6) * 43, 'bold 15px Arial', '#79f26a'); for (const [a, l, wd] of [[now / 360 * Math.PI, 30, 6], [now / 30 * Math.PI, 50, 4]]) { g.lineWidth = wd; g.beginPath(); g.moveTo(...c); g.lineTo(c[0] + Math.sin(a) * l, c[1] - Math.cos(a) * l); g.stroke(); } };
+    { const [x, y, w, h] = reg('clock', 712, 881, 143, 143); clockAt(g, x, y, w, h, sceneMinutes()); drawClock = (now) => { const e = document.createElement('canvas'); e.width = w; e.height = h; clockAt(e.getContext('2d'), 0, 0, w, h, now); const t = new THREE.CanvasTexture(e); t.colorSpace = THREE.SRGBColorSpace; renderer.copyTextureToTexture(new THREE.Vector2(x, W - y - h), t, tex); t.dispose(); }; }
     // platform doors: housing panel with its seams and labels, the glazed sliding leaf, the Shinkansen glass fence
     { const [x, y, w, h] = reg('leaf', 856, 881, 80, 110); F('#d5d6d1', x, y, w, h); const q = g.createLinearGradient(x, y, x + w, y + h); q.addColorStop(0, '#93a3a8'); q.addColorStop(1, '#6a7a80'); g.fillStyle = q; g.fillRect(x + 7, y + 8, w - 14, 58); F('rgba(255,255,255,.25)', x + 18, y + 8, 10, 58); F('#f0c52e', x + 24, y + 76, 32, 14); }
     { const [x, y, w, h] = reg('keep', 584, 946, 84, 42); F('#f6f5f0', x, y, w, h); F('#c5281f', x + 3, y + 3, w - 6, 20); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 15px sans-serif'; g.fillText('立入禁止', x + w / 2, y + 14); g.fillStyle = '#333'; g.font = '9px sans-serif'; g.fillText('関係者以外 / Staff only', x + w / 2, y + 32, w - 8); }
     { const [x, y, w, h] = reg('fence', 937, 881, 86, 110); F('#a9b0b3', x, y, w, h); const q = g.createLinearGradient(x, y, x + w, y + h); q.addColorStop(0, '#8b979c'); q.addColorStop(1, '#5d686d'); g.fillStyle = q; g.fillRect(x + 4, y + 8, w - 8, h - 22); F('rgba(255,255,255,.22)', x + 20, y + 8, 14, h - 22); }
   });
-  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.repeat.set(1, 1); tex.anisotropy = 8; once(tex);
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.repeat.set(1, 1); tex.anisotropy = 8; once(tex); timed.push([1, m => drawClock(m), sceneMinutes()]);
   const mat = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.62, metalness: 0.08 }), glow = new THREE.MeshBasicMaterial({ map: tex, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -12 });      // lit faces sit a few mm in front of their boxes: always let them win
   // the waiting rooms: a real room behind the glass (one ray per pixel), seats along the far side, some of them taken
   glow.customProgramCacheKey = () => 'platGlow'; glow.onBeforeCompile = sh => { sh.uniforms.uNight = stationU.uNight; const [ru0, rv0, ru1, rv1] = UV.room;
@@ -6729,7 +6753,7 @@ const gates = (() => {
       const free = h => STAIRS[i].every(q => Math.abs(q.z - zm) > STAIR_LEN / 2 + h + 1.5 && Math.abs(q.entZ - zm) > h + 3.5) && (!P.roofless || Math.abs(((zm + 540) % 16 + 24) % 16 - 8) < 8 - h - 0.6);
       const hang = Math.abs(zm - P.off) > 50 && Math.abs(zm - P.off) < 60;                                      // (the line's own sign hangs here)
       if (!hang && nb++ % 2 === 0) place(names[P.c === 0 ? (P.up ? 1 : 0) : P.c === 1 ? 0 : P.c < 4 ? 2 : P.c < 6 ? 3 : 4], P, zm + 4);
-      if (k === (n >> 1)) place(item.clock, P, zm - 4.5);
+      if (k === (n >> 1)) place(item.clock, P, zm - 4.5, 0.62);
       let what = plan[k0 % plan.length], h = what === 'room' ? 3.6 : what === 'kiosk' ? 2.4 : 1.1; if (!free(h)) { what = 'bench'; h = 0.6; if (!free(h)) continue; } else k0++;
       furniture[i].push([zm, h + 0.35, what === 'bench' ? 0.95 : 1.15]); place(item[what], P, zm); if (what === 'kiosk') place(item.bins, P, zm + 3.4);
     }
@@ -8223,9 +8247,12 @@ const cine = (() => {
     return 0.1;
   }
   // may a camera stand here? not on a track, in a platform, a roof, a deck or a house
+  const inBrick = p => p.x < -51.8 && p.x > -76 && p.y < 27 && Math.abs(p.z) < 136;                 // within the brick station, its back wall and roof
   function free(p) {
     const e = corridorEdges(p.z); if (p.y < 34 && (p.x < e.left - 0.5 || p.x > e.right + 0.5)) return false;
     if (Math.abs(p.z) > Z_END - 330 || p.y < DECK + 0.5) return false;
+    if (p.z > -48 && p.z < 90 && p.x < e.left + 3.6 && p.y < DECK + 3.6) return false;       // the sheds under the Chuo deck
+    if (inBrick(p)) return false;
     if (p.y < DECK + 2.2 && Math.abs(p.z) > 190 && (p.x < e.left + 1.5 || p.x > e.right - 1.5)) return false;// parapet and cable trough
     if (p.y < DECK + 9.6) for (const [x, z] of GANTRY_LEGS) if (Math.abs(p.z - z) < 1.7 && (Math.abs(p.x - x) < 1.9 || (p.y > DECK + 7.2 && Math.abs(p.x - x) < 60))) return false;        // a mast, or the beam it carries
     for (const l in LINES) { const [a, b] = lineSpan(l); if (p.z < a || p.z > b) continue; const y = lineY(l, p.z); if (p.y > y - 1.3 && p.y < y + 5.4 && Math.abs(p.x - lineXAt(l, p.z)) < 1.78) return false; }
@@ -8392,7 +8419,7 @@ const cine = (() => {
       const us = c.where === 'stand' ? [0.02, 0.3, 0.62, 0.96] : [0.04, 0.45, 0.85];
       for (const u of us) {
         const k = u * c.dur, s = t && t.group.visible ? ahead(t, k + 0.6) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p);
-        if (!c.any && !free(_p)) { bad = true; break; }
+        if (!c.any && !free(_p) || inBrick(_p)) { bad = true; break; }
         if (c.away) { ok++; continue; }
         if (!c.ride && noseBlocked(t, [_p.x, _p.y, _p.z], _t.x, _t.y, _t.z)) { if (u < 0.1) { bad = true; break; } continue; }
         if (!lineBlocked(_t, _p) && !(!c.ride && c.kind !== 'roadside' && (veiled(_p, _t, c.fov(k, _t.distanceTo(_p)), c.onDeck ? 0.45 : 1) || masted(_p, _t) || (frameAt(t, s, G), masted(_p, G))))) ok++; else if (u < 0.1 || c.where === 'stand') { bad = true; }
@@ -9238,11 +9265,11 @@ function updateCameo(dt) {
 }
 
 // drive the station clock hands from the real time
+let clockMin = -1;
 function updateClock() {
+  const now = sceneMinutes(); if (appReady && now !== clockMin) { const t = timed.find(t => Math.abs(now - t[2]) >= t[0]); if (t) { t[2] = now; t[1](now); } else clockMin = now; }       // (one sheet a frame)
   const cl = station.userData.clock; if (!cl) return;
-  const now = new Date();
-  const m = now.getMinutes() + now.getSeconds() / 60;
-  const h = (now.getHours() % 12) + m / 60;
+  const m = now % 60 + new Date().getSeconds() / 60, h = (now / 60 | 0) % 12 + m / 60;
   cl.minute.rotation.z = -m / 60 * Math.PI * 2;
   cl.hour.rotation.z = -h / 12 * Math.PI * 2;
 }
