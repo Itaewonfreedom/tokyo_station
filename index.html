@@ -271,7 +271,7 @@ const SUN_DAY = new THREE.Color(0xfff7ec), SUN_MOON = new THREE.Color(0x9ab4f0);
 const HEMI_SKY_D = new THREE.Color(0xdde2e8), HEMI_SKY_N = new THREE.Color(0x7d93cc);
 const HEMI_GND_D = new THREE.Color(0x6a665f), HEMI_GND_N = new THREE.Color(0x5a4638);
 let composer = null, bloomPass = null;   // night bloom (created on demand)
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 1600);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 2000);
 camera.position.set(-50, 46, 150);
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -296,7 +296,7 @@ function savePref(k, v) {
    ladders merge it to 5 through lines, then the lines themselves sweep
    together into an 18m corridor squeezed between buildings.
 ================================================================ */
-const Z_END = 760;
+const Z_END = 1240;                     // how far the lines run either way (the city follows)
 const PLATFORM_LEN = 210;
 const LADDER_CLEAR = 105;
 const GAUGE = 0.75, GAUGE_N = 0.566;      // half gauge at the rail centre: 1435 mm Shinkansen, 1067 mm JR conventional
@@ -410,7 +410,9 @@ const CHUO_FAR = [-19.5, -14.9];          // where the Chuo pair runs once it's 
 const THROAT_N = { KA: [104, 300], YA: [104, 300], CH1: [104, 300], CH2: [104, 300], YB: [96, 300], KB: [96, 300], UTN: [140, 330], UTS: [140, 330] }, THROAT_N_DEF = [164, 350];
 const THROAT_S = { KA: [82, 300], YA: [82, 300], YB: [82, 300], KB: [82, 300], UTN: [106, 320], UTS: [106, 320] }, THROAT_S_DEF = [166, 340];
 // beyond the south throat the whole corridor keeps sweeping south-west
-const driftS = z => -40 * smooth(Math.min(1, Math.max(0, (z - 300) / 320)));
+const driftS = z => -40 * smooth(Math.min(1, Math.max(0, (z - 300) / 320))) - 95 * smooth(Math.min(1, Math.max(0, (z - 640) / 640)));
+// and the northern one leans over to the north-east on its way to Kanda
+const driftN = z => 70 * smooth(Math.min(1, Math.max(0, (-z - 620) / 640)));
 // the Chuo pair: on its upper deck through the station and out over the
 // Keihin-Tohoku/Yamanote pair, then across to the west and down a ramp
 const chuoUp = z => smooth(Math.min(1, Math.max(0, (z + 560) / 180)));
@@ -425,6 +427,7 @@ function lineXAt(line, z) {
   const [z0, z1] = (north ? THROAT_N : THROAT_S)[tr] || (north ? THROAT_N_DEF : THROAT_S_DEF);
   let target = north ? laneN(lane) : laneS(lane) + driftS(z);
   if (L.up && north) target = lerp(target, CHUO_FAR[lane], chuoWest(z));
+  if (north) target += driftN(z);
   const az = Math.abs(z);
   if (az >= z1) return target;
   if (az <= z0) return x;
@@ -560,7 +563,7 @@ const asphaltTex = canvasTex(512, 512, (g, w, h) => {
   for (let i = 0; i < 60; i++) {                                   // binder / patch tone
     const x = R(0, w), y = R(0, h), r = R(30, 120), v = R(-1, 1);
     const gr = g.createRadialGradient(x, y, 0, x, y, r);
-    gr.addColorStop(0, v > 0 ? 'rgba(150,152,156,.10)' : 'rgba(30,32,36,.12)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    gr.addColorStop(0, v > 0 ? 'rgba(150,152,156,.035)' : 'rgba(30,32,36,.04)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = gr; for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) { g.save(); g.translate(ox, oy); g.fillRect(x - r, y - r, 2 * r, 2 * r); g.restore(); }
   }
   for (let i = 0; i < 26000; i++) {                                // aggregate
@@ -1074,8 +1077,15 @@ function updateCut(dt) {
 /* ================================================================
    Ground / funnel ballast / rails / ladders / squeeze curves
 ================================================================ */
+// the Nihonbashi river: out from under Hibiya-dori by the palace moat, under the line, then east with the Shuto expressway over it
+const RIVER = [[-286, -655], [-215, -640], [-110, -606], [10, -553], [90, -505], [171, -460], [232, -430], [307, -384], [363, -339], [480, -300], [560, -285]], RIVER_HW = 12;
+// both banks of it (left, right looking down the list)
+const riverBank = (s, hw = RIVER_HW) => RIVER.map(([x, z], i) => { const a = RIVER[Math.max(0, i - 1)], b = RIVER[Math.min(RIVER.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [x - (b[1] - a[1]) / l * hw * s, z + (b[0] - a[0]) / l * hw * s]; });
+const MOATS = [[-Z_END - 200, -24], [8, Z_END + 200]];       // z ranges, x -392 … -312
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(1700, 1700),
+  (() => { const W = 1000, L = Z_END + 450, s = new THREE.Shape([[-W, -L], [W, -L], [W, L], [-W, L]].map(([x, z]) => new THREE.Vector2(x, -z))), hole = pts => s.holes.push(new THREE.Path(pts.map(([x, z]) => new THREE.Vector2(x, -z))));
+    for (const [a, b] of MOATS) hole([[-392, a], [-312, a], [-312, b], [-392, b]]);
+    hole([...riverBank(1), ...riverBank(-1).reverse()]); return new THREE.ShapeGeometry(s); })(),
   worldMat(asphaltTex, 5, { roughness: 0.95 })
 );
 ground.rotation.x = -Math.PI / 2;
@@ -1083,6 +1093,7 @@ ground.position.y = -0.05;
 ground.receiveShadow = true;
 scene.add(ground);
 
+let parapets = [];
 // funnel-shaped strips at a given height (ballast top + viaduct soffit)
 function funnelStrip(y, mat) {
   const pos = [], uv = [], idx = [];
@@ -1109,13 +1120,28 @@ function funnelStrip(y, mat) {
 // the viaduct's concrete deck (double-sided so it never looks hollow);
 // the ballast beds and slab track are laid on top of it per track
 const deckStrip = () => funnelStrip(DECK + 0.05, deckConcreteMat);
+// out on the open line the viaduct has a concrete parapet: posts and panels, a coping, streaks under every joint; cable troughs run inside it
+{
+  const tex = canvasTex(256, 128, (g, w, h) => {
+    g.fillStyle = '#a9a69d'; g.fillRect(0, 0, w, h); g.fillStyle = '#bdbab1'; g.fillRect(0, 0, w, 14); g.fillStyle = 'rgba(40,38,34,.55)'; g.fillRect(0, 14, w, 3);
+    for (let i = 0; i < 4; i++) { const x = i * w / 4; g.fillStyle = '#98958c'; g.fillRect(x, 17, 9, h); g.fillStyle = 'rgba(30,28,26,.6)'; g.fillRect(x + 9, 17, 2, h); const q = g.createLinearGradient(0, 14, 0, h); q.addColorStop(0, 'rgba(52,46,38,.42)'); q.addColorStop(1, 'rgba(52,46,38,.05)'); g.fillStyle = q; g.fillRect(x + 5, 14, 5 + Math.random() * 14, h); }
+    for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(${Math.random() > .5 ? '60,54,46' : '205,202,192'},${Math.random() * .14})`; g.fillRect(Math.random() * w, 14 + Math.random() * h, 2 + Math.random() * 22, 1 + Math.random() * 6); }
+  }), mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }), bits = [];
+  const strip = (za, zb, xOf, prof) => { const pos = [], uv = [], idx = [], n = Math.ceil((zb - za) / 8), m = prof.length; for (let i = 0; i <= n; i++) { const z = za + (zb - za) * i / n, x = xOf(z); prof.forEach(([dx, y, v]) => { pos.push(x + dx, y, z); uv.push(z / 8, v); }); if (i) for (let k = 0; k < m - 1; k++) { const a = (i - 1) * m + k, b = a + m; idx.push(a, a + 1, b, b, a + 1, b + 1); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); const f = g.toNonIndexed(); f.computeVertexNormals(); const M = new THREE.Mesh(f, mat); M.castShadow = M.receiveShadow = true; scene.add(M); bits.push(M); };
+  const wall = [[0.12, DECK - 0.1, 0], [0.12, DECK + 1.35, 0.9], [-0.12, DECK + 1.35, 1], [-0.12, DECK - 0.1, 0]], trough = [[0.24, DECK + 0.04, 0.3], [0.24, DECK + 0.24, 0.45], [-0.24, DECK + 0.24, 0.62], [-0.24, DECK + 0.04, 0.75]];
+  for (const [za, zb] of [[-Z_END, -196], [196, Z_END]]) for (let z = za; z < zb - 1; z += (zb - za) / 4) { const e = z + (zb - za) / 4; for (const s of ['left', 'right']) { const k = s === 'left' ? 1 : -1; strip(z, e, q => corridorEdges(q)[s] + k * 0.14, wall); strip(z, e, q => corridorEdges(q)[s] + k * 0.85, trough); } }
+  parapets = bits;
+}
 // concrete soffit closing the underside of the viaduct
 funnelStrip(DECK - 0.55, new THREE.MeshStandardMaterial({
   color: 0x6e6a64, roughness: 1, side: THREE.DoubleSide }));
 
 // streets that pass under the railway viaduct (Marunouchi ↔ Yaesu), as on
 // the map: z on the west wall, z on the east wall, street width
-const UNDERPASSES = [{ zw: -263, ze: -263, w: 22 }, { zw: 410, ze: 410, w: 12 }, { zw: 560, ze: 540, w: 12 }];   // Eitai-dori first
+const UNDERPASSES = [{ zw: -263, ze: -263, w: 22 }, { zw: 410, ze: 410, w: 12 }, { zw: 560, ze: 540, w: 12 },
+  { zw: -820, ze: -820, w: 14 }, { zw: -1000, ze: -1000, w: 12 }, { zw: 820, ze: 820, w: 14 }];   // Eitai-dori first
+const WATERGATES = [{ zw: -568, ze: -543, w: 30 }];         // the Nihonbashi river goes under the line too
 /* ---------- viaduct: the yard rides a ~3-storey brick arch structure
    (like the real red-brick viaduct under Tokyo Station's tracks) ---------- */
 {
@@ -1139,12 +1165,12 @@ const UNDERPASSES = [{ zw: -263, ze: -263, w: 22 }, { zw: 410, ze: 410, w: 12 },
   archTex.repeat.set(1, 1);
   const wallMat = new THREE.MeshStandardMaterial({ map: archTex, roughness: 0.95, side: THREE.DoubleSide });
   // where a street passes under the viaduct the wall opens (a lintel stays)
-  const opening = (side, z) => UNDERPASSES.some(u => Math.abs(z - (side === 'left' ? u.zw : u.ze)) < u.w / 2 + 1.5);
+  const opening = (side, z) => UNDERPASSES.concat(WATERGATES).some(u => Math.abs(z - (side === 'left' ? u.zw : u.ze)) < u.w / 2 + 1.5);
   for (const side of ['left', 'right']) {
     const pos = [], uv = [], idx = [];
     const zs = [];
     for (let z = -Z_END; z <= Z_END; z += 8) zs.push(z);
-    for (const u of UNDERPASSES) { const zc = side === 'left' ? u.zw : u.ze; zs.push(zc - u.w / 2 - 1.5, zc + u.w / 2 + 1.5); }
+    for (const u of UNDERPASSES.concat(WATERGATES)) { const zc = side === 'left' ? u.zw : u.ze; zs.push(zc - u.w / 2 - 1.5, zc + u.w / 2 + 1.5); }
     zs.sort((p, q) => p - q);
     for (let k = 0; k < zs.length - 1; k++) {
       const z0 = zs[k], z1 = zs[k + 1]; if (z1 - z0 < 0.01) continue;
@@ -1521,7 +1547,7 @@ for (const B of bedChunks.values()) {
   m.receiveShadow = true; m.matrixAutoUpdate = false;
   scene.add(m);
 }
-deckStrip();
+deckStrip(); mergeStatic(parapets, scene, 520);
 // sleepers & pads: instanced, split into z-chunks so off-screen ones cull
 {
   const chunked = (list, geo, mat) => {
@@ -1930,7 +1956,7 @@ const PLAT_INFO = [
       }
     }
   });
-  if (faces.length) scene.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(faces), new THREE.MeshBasicMaterial({ map: atlas })));
+  if (faces.length) scene.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(faces), new THREE.MeshBasicMaterial({ map: atlas, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -12 })));
   mergeStatic(depBits, scene);
 }
 
@@ -2321,7 +2347,7 @@ const WIRE_CONTACT = DECK + 6.0; // contact wire (what the pantograph touches)
 
   const footMat = new THREE.MeshStandardMaterial({ color: 0x8a8780, roughness: 1 });
   const footGeo = new THREE.BoxGeometry(1.0, 0.8, 1.0);
-  for (let z = -740; z <= 740; z += GANTRY_STEP) {
+  for (let z = -740 - 10 * GANTRY_STEP; z <= Z_END - 16; z += GANTRY_STEP) {
     const { left, right } = corridorEdges(z);
     let xL = left - 1.6;
     const xR = right + 1.6;
@@ -3239,6 +3265,9 @@ const cityFar = new THREE.Group();
     [PLAZA.x0 - 130, PLAZA.x0, -9, 9],                                 // the axis avenue
     ...UNDERPASSES.map(u => [-140, 175, Math.min(u.zw, u.ze) - u.w / 2 - 1, Math.max(u.zw, u.ze) + u.w / 2 + 1]),   // under-viaduct streets
   ];
+  // the Tokyo International Forum: a glass hall shaped like a ship's hull along the line, four stone halls beside it
+  const FORUM = { z0: 372, z1: 556, h: 48, x0: -131, xc: z => corridorEdges(z).left - 27, hw: z => 14.5 * Math.pow(Math.max(0, Math.sin(Math.PI * (z - 372) / 184)), 0.62) };
+  for (let z = FORUM.z0; z < FORUM.z1; z += 23) blocked.push([FORUM.x0, Math.min(corridorEdges(z).left, corridorEdges(z + 23).left) - 8, z, z + 23]);
   const hits = (x0, x1, z0, z1, m = 5) => blocked.some(([a, b, c, d]) => x0 < b + m && x1 > a - m && z0 < d + m && z1 > c - m);
 
   const heliPads = [];
@@ -3310,8 +3339,10 @@ const cityFar = new THREE.Group();
   const EW_E = [[-720, 12], [-620, 12], [-540, 12], [-455, 12], [-390, 12], [-330, 12], [-263, 22], [-205, 10], [-150, 10],
     [-95, 10], [-40, 10], [15, 14], [70, 10], [125, 10], [180, 10], [235, 10], [293, 10], [347, 24], [410, 10], [470, 10],
     [540, 12], [620, 12], [700, 12]];
-  // the Nihonbashi river (north-east), with the Shuto expressway over it
-  const RIVER = [[90, -505], [171, -460], [232, -430], [307, -384], [363, -339], [480, -300], [560, -285]];
+  // the same grid carries on beyond, laid out after the middle so that the middle keeps its buildings
+  const EXT_WN = [[-1210, 12], [-1090, 12], [-1000, 12], [-910, 12], [-820, 14], EW_W[0]], EXT_WS = [EW_W[EW_W.length - 1], [820, 14], [910, 12], [1000, 12], [1090, 12], [1210, 12]];
+  const EXT_EN = [[-1210, 12], [-1130, 10], [-1065, 10], [-1000, 12], [-940, 10], [-880, 10], [-820, 14], [-770, 10], EW_E[0]], EXT_ES = [EW_E[EW_E.length - 1], [760, 10], [820, 14], [880, 10], [940, 10], [1000, 12], [1065, 10], [1130, 10], [1210, 12]];
+  const ALL_W = [...EXT_WN.slice(0, -1), ...EW_W, ...EXT_WS.slice(1)], ALL_E = [...EXT_EN.slice(0, -1), ...EW_E, ...EXT_ES.slice(1)];
   const riverDist = (x, z) => {
     let d = 1e9;
     for (let i = 0; i < RIVER.length - 1; i++) {
@@ -3343,7 +3374,7 @@ const cityFar = new THREE.Group();
   // Marunouchi: big blocks → one or two towers each
   const westStrips = NS_W.slice();
   westStrips.unshift([-60, 0]);                     // the strip up to the rail corridor
-  for (const [x0r, x1, z0, z1] of blocksOf(westStrips, EW_W)) {
+  for (const [x0r, x1, z0, z1] of [EW_W, EXT_WN, EXT_WS].flatMap(q => blocksOf(westStrips, q))) {
     let x0 = x0r, xe = x1;
     if (xe > -137) {                                // corridor-side strip: stop short of the viaduct
       let m = 1e9; for (let z = z0; z <= z1; z += 4) m = Math.min(m, corridorEdges(z).left - 7);
@@ -3364,7 +3395,7 @@ const cityFar = new THREE.Group();
     }
   }
   // Yaesu → Nihonbashi/Kyobashi: small lots, merged per style and district
-  for (const [ox0, ox1, z0, z1] of blocksOf(NS_E, EW_E)) {
+  for (const [ox0, ox1, z0, z1] of [EW_E, EXT_EN, EXT_ES].flatMap(q => blocksOf(NS_E, q))) {
     const zc = (z0 + z1) / 2, x0 = SOTO(zc) + ox0, x1 = SOTO(zc) + ox1, w = x1 - x0, d = z1 - z0;
     if (w < 10 || d < 10) continue;
     blockPave.push([x0 - 2, x1 + 2, z0 - 2, z1 + 2]);
@@ -3381,12 +3412,12 @@ const cityFar = new THREE.Group();
   }
   // the ring between the Yaesu frontage and Sotobori-dori, and anything
   // north/south of the grids, keeps the old corridor-hugging fill
-  for (const side of [-1, 1]) {
-    let z = -720;
-    while (z < 720) {
+  for (const [zA, zB] of [[-720, 720], [-1205, -724], [724, 1205]]) for (const side of [-1, 1]) {
+    let z = zA;
+    while (z < zB) {
       const d = 26 + rng() * 22, gap = 7 + rng() * 12, zC = z + d / 2, edges = corridorEdges(zC);
       let xEdge = side < 0 ? edges.left - 9 : edges.right + 9;
-      const limit = side < 0 ? -137 : SOTO(zC) - 10;
+      const limit = side < 0 ? (edges.left > -122 ? -137 : -205) : SOTO(zC) - 10;
       for (let row = 0; row < 2; row++) {
         const w = 20 + rng() * 18, street = row === 0 ? 0 : 8 + rng() * 8;
         const x = side < 0 ? xEdge - street - w / 2 : xEdge + street + w / 2;
@@ -3399,11 +3430,50 @@ const cityFar = new THREE.Group();
       z += d + gap;
     }
   }
+  // between the line and Sotobori-dori there is room for more than the two rows: small lots with lanes, away from the station
+  for (let z0 = -1205; z0 < 1200; z0 += 38) {
+    const z1 = z0 + 30, zc = (z0 + z1) / 2; if (Math.abs(zc) < 330) continue;
+    const xa = Math.max(corridorEdges(z0).right, corridorEdges(z1).right) + 10, xb = SOTO(zc) - 13; if (xb - xa < 24) continue;
+    blockPave.push([xa - 2, xb + 2, z0 - 2, z1 + 2]);
+    const n = Math.max(1, Math.round((xb - xa) / 27)), w = (xb - xa) / n;
+    for (let i = 0; i < n; i++) {
+      const x0 = xa + w * i + 1, x1 = xa + w * (i + 1) - (i % 3 === 2 ? 6 : 1); if (rng() < 0.07 || !lotOK(x0, x1, z0, z1)) continue;
+      const h = rng() < 0.15 ? 60 + rng() * 45 : 20 + rng() * 34, x = (x0 + x1) / 2, seed = cityBox(x, zc, x1 - x0, z1 - z0, 0, h, [4, 5, 4, 2, 1, 4][(rng() * 6) | 0], { far: true }); placed.push([x0, x1, z0, z1]);
+      if (rng() < 0.7) cityBox(x + (rng() - 0.5) * 5, zc + (rng() - 0.5) * 6, (x1 - x0) * 0.35, 9, h, 2.2 + rng() * 2, FAM.plant, { far: true, seed });
+    }
+  }
+  // the Forum itself
+  {
+    const n = 30, zs = Array.from({ length: n + 1 }, (_, i) => FORUM.z0 + (FORUM.z1 - FORUM.z0) * i / n), side = s => zs.map(z => [FORUM.xc(z) + s * FORUM.hw(z), z]);
+    const outline = [...side(-1), ...side(1).slice(1, -1).reverse()]; 
+    // the roof: glass laid over white ribs that hang like a keel turned upside down
+    const glass = new THREE.MeshStandardMaterial({ color: 0x9fb9c6, roughness: 0.12, metalness: 0.55, side: THREE.DoubleSide }), white = new THREE.MeshStandardMaterial({ color: 0xeceeee, roughness: 0.45, metalness: 0.2 });
+    station.userData.glowMats.push(Object.assign(glass, { emissive: new THREE.Color(0xffdcae), emissiveIntensity: 0 }));
+    { const P = [], ix = []; outline.forEach(([x, z], i) => { P.push(x, 0, z, x, FORUM.h, z); const a = i * 2, b = ((i + 1) % outline.length) * 2; ix.push(a, b, a + 1, a + 1, b, b + 1); }); const w = new THREE.BufferGeometry(); w.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); w.setIndex(ix); w.computeVertexNormals(); const wall = new THREE.Mesh(w, glass); wall.castShadow = wall.receiveShadow = true; cityNear.add(wall); }
+    const pos = [], idx = [], m = 6, bits = [], rise = z => 1.2 + FORUM.hw(z) * 0.30;
+    zs.forEach((z, i) => { for (let k = 0; k <= m; k++) { const u = k / m * 2 - 1; pos.push(FORUM.xc(z) + u * FORUM.hw(z), FORUM.h + rise(z) * (1 - u * u), z); } if (i) for (let k = 0; k < m; k++) { const a = (i - 1) * (m + 1) + k, b = a + m + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); } });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); const roof = new THREE.Mesh(g, glass); roof.castShadow = true; cityNear.add(roof);
+    const bar = (a, b, t) => { const d = b.clone().sub(a), l = d.length(); bits.push(new THREE.BoxGeometry(t, t, l).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)); };
+    for (let i = 1; i < n; i++) { const z = zs[i], P = k => { const u = k / m * 2 - 1; return new THREE.Vector3(FORUM.xc(z) + u * (FORUM.hw(z) + 0.3), FORUM.h + 0.25 + rise(z) * (1 - u * u), z); }; for (let k = 0; k < m; k++) bar(P(k), P(k + 1), 0.45); for (const s of [-1, 1]) bits.push(new THREE.BoxGeometry(0.4, FORUM.h, 0.5).translate(FORUM.xc(z) + s * (FORUM.hw(z) + 0.15), FORUM.h / 2, z)); }
+    for (const s of [-1, 1]) for (let i = 0; i < n; i++) bar(new THREE.Vector3(FORUM.xc(zs[i]) + s * (FORUM.hw(zs[i]) + 0.2), FORUM.h + 0.2, zs[i]), new THREE.Vector3(FORUM.xc(zs[i + 1]) + s * (FORUM.hw(zs[i + 1]) + 0.2), FORUM.h + 0.2, zs[i + 1]), 0.7);
+    for (let y = 6; y < FORUM.h; y += 6) for (const s of [-1, 1]) for (let i = 0; i < n; i++) bar(new THREE.Vector3(FORUM.xc(zs[i]) + s * (FORUM.hw(zs[i]) + 0.08), y, zs[i]), new THREE.Vector3(FORUM.xc(zs[i + 1]) + s * (FORUM.hw(zs[i + 1]) + 0.08), y, zs[i + 1]), 0.22);
+    const ribs = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(bits), white); ribs.castShadow = ribs.receiveShadow = true; cityNear.add(ribs);
+    // halls A – D
+    for (const [z0, z1, h] of [[375, 420, 56], [424, 462, 34], [466, 500, 30], [504, 553, 40]]) { const x1 = Math.min(FORUM.xc(z0) - FORUM.hw(z0), FORUM.xc(z1) - FORUM.hw(z1), FORUM.xc((z0 + z1) / 2) - FORUM.hw((z0 + z1) / 2)) - 7; if (x1 - FORUM.x0 > 9) { const seed = cityBox((FORUM.x0 + x1) / 2, (z0 + z1) / 2, x1 - FORUM.x0, z1 - z0, 0, h, FAM.stone); cityBox((FORUM.x0 + x1) / 2, (z0 + z1) / 2, (x1 - FORUM.x0) * 0.6, (z1 - z0) * 0.5, h, 3, FAM.plant, { seed }); } }
+    blockPave.push([FORUM.x0 - 2, corridorEdges(FORUM.z0).left - 9, FORUM.z0 - 2, FORUM.z0 + 60], [FORUM.x0 - 2, corridorEdges(FORUM.z0 + 120).left - 9, FORUM.z0 + 60, FORUM.z0 + 120], [FORUM.x0 - 2, corridorEdges(FORUM.z1).left - 9, FORUM.z0 + 120, FORUM.z1 + 2]);
+  }
   // pavements: every block is a slightly raised, lighter slab, so the
   // streets read from above like on the map
   {
+    for (let i = blockPave.length - 1; i >= 0; i--) {
+      const [x0, x1, z0, z1] = blockPave[i], near = (a, b, c, d, m) => { for (let u = 0; u <= 4; u++) for (let v = 0; v <= 4; v++) if (riverDist(lerp(a, b, u / 4), lerp(c, d, v / 4)) < m) return true; return false; };
+      if (z0 > -250 || !near(x0, x1, z0, z1, RIVER_HW + 14)) continue;
+      blockPave.splice(i, 1); const nx = Math.ceil((x1 - x0) / 5), nz = Math.ceil((z1 - z0) / 5);
+      for (let b = 0; b < nz; b++) { let from = -1; for (let a = 0; a <= nx; a++) { const X = q => x0 + (x1 - x0) * q / nx, Z = q => z0 + (z1 - z0) * q / nz, ok = a < nx && !near(X(a), X(a + 1), Z(b), Z(b + 1), RIVER_HW + 1); if (ok && from < 0) from = a; if (!ok && from >= 0) { blockPave.push([X(from), X(a), Z(b), Z(b + 1)]); from = -1; } } }
+    }
+    const walk = []; for (const s of [-1, 1]) { const A = riverBank(s, RIVER_HW + 0.4), B = riverBank(s, RIVER_HW + 11), p = [], ix = []; A.forEach((a, i) => { p.push(a[0], 0, a[1], B[i][0], 0, B[i][1]); if (i) { const k = i * 2 - 2; ix.push(...(s > 0 ? [k, k + 2, k + 1, k + 1, k + 2, k + 3] : [k, k + 1, k + 2, k + 1, k + 3, k + 2])); } }); const w = new THREE.BufferGeometry(); w.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); w.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(p.length / 3 * 2), 2)); w.setIndex(ix); w.computeVertexNormals(); walk.push(w.toNonIndexed().translate(0, -0.032, 0)); }
     const geos = blockPave.map(([x0, x1, z0, z1], i) => new THREE.BoxGeometry(x1 - x0, 0.16, z1 - z0).translate((x0 + x1) / 2, 0.08 + (i % 5) * 0.006, (z0 + z1) / 2));
-    const pave = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(geos), worldMat(paverTex, 2.4, { color: 0xd8d4cc, roughness: 0.92 }));
+    const pave = new THREE.Mesh(BufferGeometryUtils.mergeGeometries([...geos.map(g => g.toNonIndexed()), ...walk]), worldMat(paverTex, 2.4, { color: 0xd8d4cc, roughness: 0.92, side: THREE.DoubleSide }));
     pave.receiveShadow = true; pave.userData.noFade = true;
     cityFar.add(pave);
   }
@@ -3411,13 +3481,14 @@ const cityFar = new THREE.Group();
   {
     const water = new THREE.MeshStandardMaterial({ color: 0x2f5a62, roughness: 0.12, metalness: 0.25 });
     const stone = new THREE.MeshStandardMaterial({ color: 0x8e8a80, roughness: 0.95 });
-    const green = new THREE.MeshStandardMaterial({ color: 0x5d8f4c, roughness: 1 });
+    const green = worldMat(grassTex, 4.2, { color: 0x9fae86, roughness: 1 });
     const g = [], s2 = [], gr = [];
-    for (const [za, zb] of [[-760, -24], [8, 760]]) {
-      g.push(new THREE.BoxGeometry(80, 0.1, zb - za).translate(-352, -0.2, (za + zb) / 2));
-      for (const x of [-311, -393]) s2.push(new THREE.BoxGeometry(2.2, 2.4, zb - za).translate(x, 0.2, (za + zb) / 2));
+    for (const [za, zb] of MOATS) {
+      g.push(new THREE.BoxGeometry(82, 0.1, zb - za).translate(-352, -3.0, (za + zb) / 2));
+      for (const [x, d] of [[-311.2, 1], [-392.8, -1]]) { s2.push(new THREE.BoxGeometry(1.8, 4.6, zb - za).translate(x, -1.5, (za + zb) / 2)); void d; }
+      for (const z of [za, zb]) s2.push(new THREE.BoxGeometry(82, 4.6, 1.6).translate(-352, -1.6, z));
     }
-    gr.push(new THREE.BoxGeometry(460, 0.12, 1520).translate(-625, 0.06, 0));      // palace grounds
+    gr.push(new THREE.BoxGeometry(460, 0.12, 2 * Z_END + 400).translate(-625, 0.06, 0));      // palace grounds
     gr.push(new THREE.BoxGeometry(80, 0.12, 32).translate(-352, 0.06, -8));        // the Gyoko-dori crossing
     for (const [list, mat] of [[g, water], [s2, stone], [gr, green]]) {
       const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(list), mat);
@@ -3426,6 +3497,8 @@ const cityFar = new THREE.Group();
     // pine clusters on the palace side
     const pts = [];
     for (let i = 0; i < 220; i++) pts.push([-405 - rng() * 420, 0, -740 + rng() * 1480, 0.8 + rng() * 0.8]);
+    for (let i = 0; i < 130; i++) pts.push([-405 - rng() * 300, 0, (i % 2 ? 1 : -1) * (750 + rng() * 460), 0.8 + rng() * 0.8]);
+    for (let i = 0; i < 260; i++) { const z = -1150 + rng() * 2300; if (Math.abs(z + 8) > 26) pts.push([-401 - rng() * rng() * 60, 0, z, 0.9 + rng() * 0.9]); }      // the pines lining the moat
     plantTrees(TREE.pine, pts, cityFar, 0.30, rng);
   }
   // the Nihonbashi river with the Shuto expressway riding over it, and
@@ -3436,10 +3509,17 @@ const cityFar = new THREE.Group();
     const wg = [], rg = [];
     for (let i = 0; i < RIVER.length - 1; i++) {
       const [ax, az] = RIVER[i], [bx, bz] = RIVER[i + 1], len = Math.hypot(bx - ax, bz - az), ang = Math.atan2(bx - ax, bz - az);
-      wg.push(new THREE.BoxGeometry(26, 0.1, len + 26).rotateY(ang).translate((ax + bx) / 2, -0.2, (az + bz) / 2));
-      rg.push(new THREE.BoxGeometry(18, 1.2, len + 2).rotateY(ang).translate((ax + bx) / 2, 13, (az + bz) / 2));
-      for (let k = 0; k < len; k += 32) rg.push(new THREE.BoxGeometry(2, 12.4, 2).translate(ax + (bx - ax) * k / len, 6.2, az + (bz - az) * k / len));
+      wg.push(new THREE.BoxGeometry(2 * RIVER_HW + 3, 0.1, len + 8).rotateY(ang).translate((ax + bx) / 2, -3.2 - (i % 2) * 0.01, (az + bz) / 2));
+      rg.push(new THREE.BoxGeometry(18, 1.2, len + 8).rotateY(ang).translate((ax + bx) / 2, 21, (az + bz) / 2));
+      for (let k = 0; k < len; k += 32) { const x = ax + (bx - ax) * k / len, z = az + (bz - az) * k / len, e = corridorEdges(z); if (x < e.left - 3 || x > e.right + 3) rg.push(new THREE.BoxGeometry(2.4, 20.4, 2.4).translate(x, 10.2, z)); }
     }
+    // quays: stone walls with a parapet, closed off where the river goes into its culvert
+    { const pos = [], uv = [], idx = [], quad = (a, b, y0, y1) => { const n = pos.length / 3, l = Math.hypot(a[0] - b[0], a[1] - b[1]) / 4; pos.push(a[0], y0, a[1], b[0], y0, b[1], b[0], y1, b[1], a[0], y1, a[1]); uv.push(0, y0 / 4, l, y0 / 4, l, y1 / 4, 0, y1 / 4); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); };
+      for (const s of [-1, 1]) { const B = riverBank(s), O = riverBank(s, RIVER_HW + 0.5); for (let i = 0; i < B.length - 1; i++) { quad(B[i], B[i + 1], -3.4, 0.95); quad(O[i], O[i + 1], -0.1, 0.95); const n = pos.length / 3; for (const [q, w] of [[B, i], [B, i + 1], [O, i + 1], [O, i]]) { pos.push(q[w][0], 0.95, q[w][1]); uv.push(0.02, 0.02); } idx.push(n, n + 1, n + 2, n, n + 2, n + 3); } }
+      for (const e of [0, RIVER.length - 1]) quad(riverBank(-1)[e], riverBank(1)[e], -3.4, 0.95);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); const f = g.toNonIndexed(); f.computeVertexNormals();
+      const ashlar = canvasTex(256, 256, (c, w, h) => { c.fillStyle = '#4c4943'; c.fillRect(0, 0, w, h); for (let j = 0; j < 8; j++) for (let i = -1; i < 5; i++) { const v = 128 + Math.random() * 46, x = (i + (j % 2) * 0.5) * w / 4; c.fillStyle = `rgb(${v},${v * 0.975 | 0},${v * 0.91 | 0})`; c.fillRect(x + 1.5, j * h / 8 + 1.5, w / 4 - 3, h / 8 - 3); } for (let i = 0; i < 40; i++) { c.fillStyle = `rgba(${Math.random() > .5 ? '46,52,38' : '30,28,26'},${Math.random() * .22})`; c.fillRect(Math.random() * w, Math.random() * h, 3 + Math.random() * 12, 20 + Math.random() * 70); } });
+      const q = new THREE.Mesh(f, new THREE.MeshStandardMaterial({ map: ashlar, roughness: 0.95, side: THREE.DoubleSide })); q.receiveShadow = true; q.userData.noFade = true; cityFar.add(q); }
     // KK line: an elevated deck over the yard, clear of the catenary
     const zK = 347;
     rg.push(new THREE.BoxGeometry(900, 1.4, 20).translate(40, 21, zK));
@@ -3553,7 +3633,7 @@ const cityFar = new THREE.Group();
     const nodes = [], edges = [], key = new Map();
     const node = (x, z) => { const k = x.toFixed(1) + ',' + z.toFixed(1); if (key.has(k)) return key.get(k);
       const n = { x, z, e: [], ph: Math.random() * 40 }; nodes.push(n); key.set(k, n); return n; };
-    const roadBlock = [...LM.flatMap(b => b.rects), ...hug.map(b => [b.x0, b.x1, b.z0, b.z1]),
+    const roadBlock = [[FORUM.x0, -70, FORUM.z0, FORUM.z1], ...LM.flatMap(b => b.rects), ...hug.map(b => [b.x0, b.x1, b.z0, b.z1]),
       [GR.x0, GR.x1, GR.z0, GR.z1], [SITE.x0, SITE.x1, SITE.z0, SITE.z1], [-131, -50, PLAZA.z0 - 3, PLAZA.z1 + 3], [PLAZA.x0 - 130, PLAZA.x0, -9, 9],
       [-143, -131, -92, 64]];               // the station-front street is footway between the two traffic plazas
     const clearRoad = (a, b) => {
@@ -3563,23 +3643,23 @@ const cityFar = new THREE.Group();
         if (roadBlock.some(([x0, x1, z0, z1]) => x > x0 - 1 && x < x1 + 1 && z > z0 - 1 && z < z1 + 1)) return false;
         const e = corridorEdges(z); if (x > e.left - 3 && x < e.right + 3) return false;
       }
-      return true;
+      return Math.abs(a.z + b.z) < 1280 || !Array.from({ length: Math.ceil(L / 4) + 1 }, (_, k) => k * 4 / L).some(u => { const e = corridorEdges(a.z + (b.z - a.z) * Math.min(1, u)), x = a.x + (b.x - a.x) * Math.min(1, u); return x > e.left - 5 && x < e.right + 5; });      // not where the line has swung across the avenue
     };
     const link = (a, b, axis, w) => { if (a === b || !clearRoad(a, b)) return;
       const e = { a, b, axis, w, len: Math.hypot(b.x - a.x, b.z - a.z), dx: (b.x - a.x), dz: (b.z - a.z) };
       e.dx /= e.len; e.dz /= e.len; edges.push(e); a.e.push(e); b.e.push(e); };
     // Marunouchi: N-S avenues × E-W streets
-    const zsW = EW_W.map(q => q[0]).filter(z => z > -700 && z < 700);
+    const zsW = ALL_W.map(q => q[0]).filter(z => z > -1200 && z < 1200);
     for (const [x, w] of NS_W) for (let j = 0; j < zsW.length - 1; j++) link(node(x, zsW[j]), node(x, zsW[j + 1]), 'ns', w);
-    for (const [z, w] of EW_W) { if (z <= -700 || z >= 700) continue;
+    for (const [z, w] of ALL_W) { if (z <= -1200 || z >= 1200) continue;
       for (let i = 0; i < NS_W.length - 1; i++) link(node(NS_W[i][0], z), node(NS_W[i + 1][0], z), 'ew', w); }
     // the stub into the north traffic plaza (the south one opens off the z=68 street end)
     link(node(-137, -121), node(TPLAZAS[0].mouth[0], TPLAZAS[0].mouth[1]), 'ns', 10);
     // Yaesu / Nihonbashi: offsets from Sotobori-dori × E-W streets
-    const zsE = EW_E.map(q => q[0]).filter(z => z > -700 && z < 700);
+    const zsE = ALL_E.map(q => q[0]).filter(z => z > -1200 && z < 1200);
     for (const [o, w] of NS_E) for (let j = 0; j < zsE.length - 1; j++)
       link(node(SOTO(zsE[j]) + o, zsE[j]), node(SOTO(zsE[j + 1]) + o, zsE[j + 1]), 'ns', w);
-    for (const [z, w] of EW_E) { if (z <= -700 || z >= 700) continue;
+    for (const [z, w] of ALL_E) { if (z <= -1200 || z >= 1200) continue;
       for (let i = 0; i < NS_E.length - 1; i++) link(node(SOTO(z) + NS_E[i][0], z), node(SOTO(z) + NS_E[i + 1][0], z), 'ew', w); }
     // through the viaduct: allowed to cross the rail corridor
     const underOK = [];
@@ -3624,6 +3704,10 @@ const cityFar = new THREE.Group();
       const j = key.get(NS_W[0][0].toFixed(1) + ',' + (347).toFixed(1));
       if (prev && j) { const m = node(tsS(347), 347); if (clearRoad(prev, m)) { link(prev, m, 'ns', 14); edges[edges.length - 1].ts = true; } if (clearRoad(m, j)) link(m, j, 'ew', 14); }
     }
+    // a bridge wherever a street meets the river
+    { const deck = [], para = []; for (const e of edges) { let s0 = -1; for (let s = 0; s <= e.len + 2; s += 2) { const x = e.a.x + e.dx * Math.min(s, e.len), z = e.a.z + e.dz * Math.min(s, e.len), wet = s <= e.len && riverDist(x, z) < RIVER_HW + e.w * 0.5 + 2; if (wet && s0 < 0) s0 = s; if (!wet && s0 >= 0) { const l = s - s0 + 8, m = (s + s0) / 2, ang = Math.atan2(e.dx, e.dz), cx = e.a.x + e.dx * m, cz = e.a.z + e.dz * m; deck.push(new THREE.BoxGeometry(e.w + 5, 0.9, l).rotateY(ang).translate(cx, -0.47, cz)); const nb = [...new Set([...e.a.e, ...e.b.e])].filter(q => q !== e && Math.abs(q.dx * e.dx + q.dz * e.dz) < 0.8);
+        for (const k of [-1, 1]) for (let q = -l / 2 + 1; q < l / 2; q += 2) { const px = cx + e.dx * q + e.dz * k * (e.w / 2 + 2.4), pz = cz + e.dz * q - e.dx * k * (e.w / 2 + 2.4); if (riverDist(px, pz) > RIVER_HW + 1 || nb.some(o => { const u = (px - o.a.x) * o.dx + (pz - o.a.z) * o.dz; return u > -o.w && u < o.len + o.w && Math.abs((px - o.a.x) * o.dz - (pz - o.a.z) * o.dx) < o.w / 2 + 2.6; })) continue; para.push(new THREE.BoxGeometry(0.36, 1.1, 2.02).rotateY(ang).translate(px, 0.5, pz)); } s0 = -1; } } }
+      if (deck.length) { const d = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(deck), worldMat(asphaltTex, 5, { roughness: 0.95 })), q = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(para.length ? para : [new THREE.BoxGeometry(0.1, 0.1, 0.1)]), new THREE.MeshStandardMaterial({ color: 0xa8a294, roughness: 0.9 })); for (const m of [d, q]) { m.castShadow = m.receiveShadow = true; m.userData.noFade = true; cityFar.add(m); } } }
     const live = edges.filter(e => e.a.e.length + e.b.e.length > 2);
     edges.forEach((e, i) => { e.id = i; });
 
@@ -3639,7 +3723,7 @@ const cityFar = new THREE.Group();
       return Object.assign({ kind, K, col: K.cols[(Math.random() * K.cols.length) | 0], vmax: (kind === 'bus' ? 9 : 11) + Math.random() * 4, v: 0,
         ox: 0, oz: 0, yaw: 0, init: false }, o); };
     // street cars, spread over the live edges
-    for (let i = 0; i < 420 && live.length; i++) {
+    for (let i = 0; i < 560 && live.length; i++) {
       const e = live[(Math.random() * live.length) | 0];
       cars.push(mk(pickKind(), { mode: 'grid', e, fwd: Math.random() < 0.5, s: Math.random() * e.len }));
     }
@@ -3705,7 +3789,7 @@ const cityFar = new THREE.Group();
     const poly = (pts, y, w) => { const segs = []; let L = 0;
       for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az); segs.push({ ax, az, dx: (bx - ax) / l, dz: (bz - az) / l, s0: L, l }); L += l; }
       return { segs, L, y, w }; };
-    ROUTES.push(poly(RIVER, 13.65, 18), poly([[-400, 347], [480, 347]], 21.75, 20));
+    ROUTES.push(poly(RIVER, 21.65, 18), poly([[-400, 347], [480, 347]], 21.75, 20));
     for (const r of ROUTES) for (let i = 0; i < Math.round(r.L / 26); i++)
       cars.push(mk(Math.random() < 0.15 ? 'van' : Math.random() < 0.3 ? 'taxi' : 'car', { mode: 'road', r, fwd: i % 2 === 0, s: Math.random() * r.L, vmax: 18 + Math.random() * 5 }));
 
@@ -3983,7 +4067,7 @@ const cityFar = new THREE.Group();
           const yaw = Math.atan2(e.dx, e.dz), mx = (e.a.x + e.b.x) / 2, mz = (e.a.z + e.b.z) / 2;
           const fw = e.w > 10 ? 5 : 3.5;
           for (const [off, wd] of [[e.w / 2 + fw / 2, fw], [-(e.w / 2 + 1), 2]])
-            slabs.push(new THREE.BoxGeometry(wd, 0.16, e.len + 1).rotateY(yaw).translate(mx + nx * off, 0.08, mz + nz * off));
+            slabs.push(new THREE.BoxGeometry(wd, 0.16, e.len + 1).rotateY(yaw).translate(mx + nx * off, 0.13, mz + nz * off));
           for (let d = 4; d < e.len - 2; d += 9) treeP.push([e.a.x + e.dx * d + nx * (e.w / 2 + 2.2), e.a.z + e.dz * d + nz * (e.w / 2 + 2.2)]);
         }
         if (slabs.length) {
@@ -5992,7 +6076,7 @@ const gates = (() => {
     { const [x, y, w, h] = reg('fence', 937, 881, 86, 110); F('#a9b0b3', x, y, w, h); const q = g.createLinearGradient(x, y, x + w, y + h); q.addColorStop(0, '#8b979c'); q.addColorStop(1, '#5d686d'); g.fillStyle = q; g.fillRect(x + 4, y + 8, w - 8, h - 22); F('rgba(255,255,255,.22)', x + 20, y + 8, 14, h - 22); }
   });
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.repeat.set(1, 1); tex.anisotropy = 8; once(tex);
-  const mat = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.62, metalness: 0.08 }), glow = new THREE.MeshBasicMaterial({ map: tex, vertexColors: true });
+  const mat = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.62, metalness: 0.08 }), glow = new THREE.MeshBasicMaterial({ map: tex, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -12 });      // lit faces sit a few mm in front of their boxes: always let them win
   const PL = UV.plain, C = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
   const STEEL = C(0x8f979b), WHITE = C(0xe9e9e4), CREAM = C(0xe4dcc2), DARK = C(0x2e3236), GREY = C(0xb3b7b6);
   class PKit extends Kit {                                      // the same writer, on this sheet
@@ -6042,8 +6126,8 @@ const gates = (() => {
     const k = new PKit(), rY = x => { x = Math.abs(x); return (x < 3.6 ? 6.45 - (6.45 - 6.18) * x / 3.6 : 6.18 - (6.18 - 5.75) * (x - 3.6) / 3.6) - 0.17; };
     for (const s of [-1, 1]) {
       const x = s * 1.25; k.box(x, 2.45, 0, 0.24, 4.9, 0.24, post, {}, '+y'); k.box(x, 0.06, 0, 0.32, 0.12, 0.32, post.map(v => v * 0.7));
-      k.box(x, 2.32, 0, 0.255, 0.42, 0.255, post, { x: UV.stripe, z: UV.stripe }); k.box(x, 0.95, 0, 0.25, 0.05, 0.25, C(0x3f8f5a));
-      face(k, x + 0.128, 1.05, 0, 0.17, 0.86, 'x', UV.plate); face(k, x - 0.128, 1.05, 0, 0.17, 0.86, '-x', UV.plate);
+      k.box(x, 2.32, 0, 0.275, 0.42, 0.275, post, { x: UV.stripe, z: UV.stripe }); k.box(x, 0.95, 0, 0.268, 0.05, 0.268, C(0x3f8f5a));
+      face(k, x + 0.146, 1.05, 0, 0.17, 0.86, 'x', UV.plate); face(k, x - 0.146, 1.05, 0, 0.17, 0.86, '-x', UV.plate);
       k.bar([x, 4.75], [s * 4.7, rY(4.7)], 0.14, 0.2, 0, post); k.bar([x, 4.75], [s * 0.05, rY(0)], 0.12, 0.16, 0, post);
       k.bar([0, rY(0) + 0.02], [s * 3.6, rY(3.6) + 0.02], 0.16, 0.3, 0, post); k.bar([s * 3.6, rY(3.6) + 0.02], [s * 7.0, rY(7.0) + 0.02], 0.16, 0.26, 0, post);
       k.box(s * 1.62, 3.55, 0, 0.6, 0.05, 0.05, post); k.box(x + s * 0.2, 3.0, 0.2, 0.16, 0.24, 0.16, C(0xc9cbc8));                    // lamp bracket, loudspeaker
@@ -6118,7 +6202,8 @@ const gates = (() => {
     const hw = sk ? 0.8 : 1.0, col = LINE_C[ln] ? C(LINE_C[ln]) : STEEL;
     const fixed = (a, b) => { const n = Math.max(1, Math.round((b - a) / (sk ? 2.2 : 3))); for (let i = 0; i < n; i++) seg(ln, a + (b - a) * i / n, a + (b - a) * (i + 1) / n, (x, y, z, yaw, l) => { const k = new PKit();
       if (sk) { k.box(0, 0.62, 0, 0.05, 1.05, l - 0.08, GREY, { x: UV.fence }); k.box(0, 1.2, 0, 0.12, 0.09, l, STEEL); k.box(0, 0.05, 0, 0.12, 0.1, l, STEEL); k.box(0, 0.62, -l / 2, 0.1, 1.2, 0.09, STEEL); }
-      else { k.box(0, 0.66, 0, 0.24, 1.2, l - 0.02, C(0xeeece2)); k.box(0, LH - 0.02, 0, 0.25, 0.11, l, C(0xf4f3ec)); k.box(0, 1.17, 0, 0.246, 0.09, l - 0.02, col); k.box(0, 0.03, 0, 0.2, 0.06, l - 0.1, DARK); k.box(0, 0.9, l * 0.32, 0.25, 0.16, 0.3, C(0xf0c52e)); }
+      else { // stacked, never overlapping: a colour band laid 3 mm proud of the panel fought with it and blinked
+        k.box(0, 0.59, 0, 0.24, 1.07, l - 0.02, C(0xeeece2)); k.box(0, 1.17, 0, 0.24, 0.09, l - 0.02, col); k.box(0, 1.275, 0, 0.25, 0.12, l, C(0xf4f3ec)); k.box(0, 0.0275, 0, 0.2, 0.055, l - 0.1, DARK); k.box(0, 0.9, l * 0.32, 0.27, 0.16, 0.3, C(0xf0c52e)); }
       S.add(k, x, y, z, yaw); }); };
     const R = rows[ln] = { i0: leaves.length, n: 0, k: -1, at: [] };
     zs.forEach((z, i) => { const p = i ? zs[i - 1] + hw : z - 4; if (z - hw - p > 0.15) fixed(Math.max(P.z0 + 1.5, p), z - hw); if (i === zs.length - 1) fixed(z + hw, Math.min(P.z1 - 1.5, z + 4));
@@ -6220,6 +6305,7 @@ function placeCars(t) {
   t.contact.instanceMatrix.needsUpdate = true;
 }
 
+const ONE_WAY = l => LINES[l].type === 'T' && !Object.values(LINES).some(q => q.into === l);
 function despawn(t) {
   release(t.exitBlock, t);
   release(t.platBlock, t);
@@ -6336,6 +6422,8 @@ function updateTrain(t, dt) {
       t.sHead += t.speed * dt;
       if (blocks[t.platBlock] === t && t.sHead - t.len > t.sExitClear)
         release(t.platBlock, t);
+      // out on the open line nobody else uses this track the other way: let the next one follow
+      if (blocks[t.exitBlock] === t && t.sHead - t.len > t.sStop + 620 && ONE_WAY(t.line)) release(t.exitBlock, t);
       if (t.sHead >= t.route.S - 1) despawn(t);
       else placeCars(t);
       break;
@@ -6995,8 +7083,8 @@ function updateDayNight(dt) {
 const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
 const qualities = {
   low:  { px: 0.7, shadows: false, shadowSize: 512,  fogFar: 450, detail: false },
-  med:  { get px() { return Math.min(devicePixelRatio, 1.25); }, shadows: true,  shadowSize: 1024, fogFar: 650, detail: true },
-  high: { get px() { return Math.min(devicePixelRatio, isMobile ? 1.5 : 2); }, shadows: true, shadowSize: 2048, fogFar: 800, detail: true },
+  med:  { get px() { return Math.min(devicePixelRatio, 1.25); }, shadows: true,  shadowSize: 1024, fogFar: 780, detail: true },
+  high: { get px() { return Math.min(devicePixelRatio, isMobile ? 1.5 : 2); }, shadows: true, shadowSize: 2048, fogFar: 1000, detail: true },
 };
 /* the drawing resolution gives way before the frame rate does: when frames
    run long for a while the pixel ratio steps down (to 60 % at most), and
@@ -7536,7 +7624,8 @@ const cine = (() => {
   // may a camera stand here? not on a track, in a platform, a roof, a deck or a house
   function free(p) {
     const e = corridorEdges(p.z); if (p.y < 34 && (p.x < e.left - 0.5 || p.x > e.right + 0.5)) return false;
-    if (Math.abs(p.z) > 460 || p.y < DECK + 0.5) return false;
+    if (Math.abs(p.z) > Z_END - 330 || p.y < DECK + 0.5) return false;
+    if (p.y < DECK + 2.2 && Math.abs(p.z) > 190 && (p.x < e.left + 1.5 || p.x > e.right - 1.5)) return false;        // parapet and cable trough
     for (const l in LINES) { const [a, b] = lineSpan(l); if (p.z < a || p.z > b) continue; const y = lineY(l, p.z); if (p.y > y - 1.3 && p.y < y + 5.4 && Math.abs(p.x - lineXAt(l, p.z)) < 1.78) return false; }
     for (const q of PLATFORMS) { if (p.z < q.z0 - 1 || p.z > q.z1 + 1) continue; const d = Math.abs(p.x - platX(q, p.z)), y = p.y - platY(q) - PLAT_Y; if (d < 2.75 * platTaper(q, p.z) && y > -2 && y < 0.35) return false; if (d < 7.6 && y > 4.6 && y < 7.1) return false; if (d < 2.5 && y > 2.4 && y < 4.3) return false; }
     if (p.z < LINES.CH1.buf + 11 && Math.abs(p.x - (lineXAt('CH1', p.z) + lineXAt('CH2', p.z)) / 2) < 7.2) { const y = p.y - lineY('CH1', p.z); if (lineY('CH1', p.z) > DECK + 1.5 && y > -1.6 && y < 0.3) return false; }
@@ -7652,7 +7741,7 @@ const cine = (() => {
       return { dur, stiff: 2.2, hand: 0.15, any: true, away: true, pos: (k, s, P) => { const u = k / dur; P.set(lerp(c.p[0], c.q[0], u), lerp(c.p[1], c.q[1], u), lerp(c.p[2], c.q[2], u)); }, aim: (k, s, T) => { const u = k / dur, e = u * u * (3 - 2 * u); T.set(lerp(c.a[0], c.b[0], e), lerp(c.a[1], c.b[1], e), lerp(c.a[2], c.b[2], e)); }, fov: k => lerp(c.f[0], c.f[1], k / dur) };
     },
   };
-  const dealt = [], _p = new THREE.Vector3(), _t = new THREE.Vector3();
+  const dealt = [], _p = new THREE.Vector3(), _t = new THREE.Vector3(), wrap = a => a - Math.round(a / 6.2831853) * 6.2831853;
   function deal(where, t, bans) {
     const w = { ...DECK_OF[where] }; if (rig.selType && where !== 'none') delete w.city; if (t && t.unitCars.length > 1 && w.mount) w.mount *= 0.7;
     for (const k of bans) delete w[k]; dealt.slice(-3).forEach((k, i, a) => { if (w[k]) w[k] *= i === a.length - 1 ? 0 : i === a.length - 2 ? 0.25 : 0.6; });
@@ -7664,7 +7753,10 @@ const cine = (() => {
     for (let n = 0; n < 26; n++) {
       const kind = deal(where, t, bans); if (!kind) break;
       const c = make[kind](t); if (!c) { if (n % 3 === 2) bans.add(kind); continue; } c.kind = kind; c.where = where; c.train = t;
-      if (c.sure) return c; let ok = 0, bad = false;
+      if (c.sure) return c;
+      // no take that would have to swing round faster than an eye likes to follow
+      if (!c.away) { const lim = (c.kind === 'roadside' || c.kind === 'platform' ? 1.5 : 0.85) * RAD; let y0 = 0, fast = false; for (let i = 0; i <= 14 && !fast; i++) { const k = i / 14 * c.dur, s = t.group.visible ? ahead(t, k + 0.6) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p); const y = Math.atan2(_t.x - _p.x, _t.z - _p.z); if (i) fast = Math.abs(wrap(y - y0)) / (c.dur / 14) > lim * Math.max(24, c.fov(k, _t.distanceTo(_p))) * Math.min(1.6, camera.aspect); y0 = y; } if (fast) { yield; continue; } }
+      let ok = 0, bad = false;
       for (const u of [0.04, 0.45, 0.85]) {
         const k = u * c.dur, s = t && t.group.visible ? ahead(t, k + 0.6) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p);
         if (!c.any && !free(_p)) { bad = true; break; }
@@ -7678,7 +7770,7 @@ const cine = (() => {
     return spare;
   }
   const S = { take: null, k: 0, next: null, plan: null, planFor: '', yaw: 0, pitch: 0, vy: 0, vp: 0, py: 0, pp: 0, fov: 45, roll: 0, seed: 1, hid: 0, look: 0, cutIn: 0 };
-  const _P = new THREE.Vector3(), _T = new THREE.Vector3(), _d = new THREE.Vector3(), wrap = a => a - Math.round(a / 6.2831853) * 6.2831853;
+  const _P = new THREE.Vector3(), _T = new THREE.Vector3(), _d = new THREE.Vector3(), _hP = new THREE.Vector3(), _hT = new THREE.Vector3();
   const keyOf = t => (t ? trains.indexOf(t) : -1) + sit(t);
   function think(t) {
     const key = keyOf(t); if (S.planFor !== key) { S.plan = planner(t, sit(t)); S.planFor = key; S.next = null; }
@@ -7707,7 +7799,9 @@ const cine = (() => {
       }
       if (S.next && (!c || (S.cutIn && S.k >= S.cutIn))) cut(t);
       const q = S.take; if (!q || (!q.away && !(q.train && q.train.group.visible))) return false; if (S.k > q.dur + 6) { S.take = null; return false; }
-      S.k += dt; const k = S.k, tr = q.away ? null : q.train, s = tr ? (S.sg > 0 ? tr.sHead : tr.sHead - tr.len) : 0; if (tr && runSign(tr) !== S.sg) S.cutIn = S.cutIn || S.k;      /* leaving the other way: hold this end until the cut, don't whip round */ q.pos(k, s, _P); q.aim(k, s, _T, _P);
+      S.k += dt; const k = S.k, tr = q.away ? null : q.train, s = tr ? (S.sg > 0 ? tr.sHead : tr.sHead - tr.len) : 0; 
+      // it is about to leave the other way: hold the picture until the cut (everything measured from the leading end has just swapped ends)
+      if (tr && runSign(tr) !== S.sg) { S.cutIn = S.cutIn || S.k; _P.copy(_hP); _T.copy(_hT); } else { q.pos(k, s, _P); q.aim(k, s, _T, _P); _hP.copy(_P); _hT.copy(_T); }
       _d.copy(_T).sub(_P); const dist = Math.max(1, _d.length()); let yw = Math.atan2(_d.x, _d.z), pt = Math.asin(clamp(_d.y / dist, -1, 1));
       // zoom late; never let the picture fill completely
       const want = q.fov(k, dist); S.fov += (want - S.fov) * (1 - Math.exp(-dt * (want > S.fov ? 2.6 : 1.1)));
@@ -7722,8 +7816,8 @@ const cine = (() => {
       const hand = q.hand * calm, sd = S.seed, amp = hand * 0.55 * clamp(S.fov / 40, 0.35, 1.2) * RAD;
       const sy = amp * n1(now * 0.42, sd) * 1.5, sp = amp * n1(now * 0.37, sd + 11) * 1.1, roll = S.lean * RAD * calm;
       const Y = S.yaw + sy, X = clamp(S.pitch + sp, -1.5, 1.5); _d.set(Math.sin(Y) * Math.cos(X), Math.sin(X), Math.cos(Y) * Math.cos(X));
-      camera.position.copy(_P); rig.pos.copy(_P); rig.tgt.copy(_P).addScaledVector(_d, clamp(dist, 6, 260)); camera.lookAt(rig.tgt); camera.rotateZ(roll); controls.target.copy(rig.tgt); rig.fov = S.fov; applyFov(S.fov); setNear(q.ride ? 0.22 : 0.5);
-      if (Math.abs(_P.z) > 440 && !q.away) S.hid = 9;                       // running out of town
+      camera.position.copy(_P); rig.pos.copy(_P); rig.tgt.copy(_P).addScaledVector(_d, clamp(dist, 6, 260)); camera.lookAt(rig.tgt); camera.rotateZ(roll); controls.target.copy(rig.tgt); rig.fov = S.fov; applyFov(S.fov); setNear(q.ride ? 0.4 : 0.5);
+      if (Math.abs(_P.z) > Z_END - 340 && !q.away) S.hid = 9;                       // running out of town
       // lost behind something for more than a moment? cut
       if (!q.away && !q.cab && !q.ride && (S.look -= dt) <= 0) { S.look = 0.3; S.hid = lineBlocked(_T, _P) || noseBlocked(tr, [_P.x, _P.y, _P.z], _T.x, _T.y, _T.z) ? S.hid + 0.3 : Math.max(0, S.hid - 0.6); }
       rig.cur = q.cab ? 'cab' : 'cine'; return true;
