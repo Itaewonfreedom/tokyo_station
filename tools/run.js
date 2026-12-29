@@ -33,7 +33,7 @@ const [W, H] = size.split('x').map(Number);
   await pg.click('#overlay').catch(() => {});
   await pg.addStyleTag({ content: '#dock,#actions,#shots,.corner,#b-back,#gear-hint,#sheet{display:none!important}' });
   const pre = `window.__noRaf = true; const S = __sim, T = S.THREE;
-    const shot = (q = .88) => { S.renderer.render(S.scene, S.camera); return S.renderer.domElement.toDataURL('image/jpeg', q); };
+    const shot = (q = .88) => { S.present ? S.present(0) : S.renderer.render(S.scene, S.camera); return S.renderer.domElement.toDataURL('image/jpeg', q); };
     const cam = (P, Q, fov = 50) => { S.rig.manual = true; S.rig.lastTouch = S.now; S.rig.hasCarry = false; S.camera.position.set(...P); S.controls.target.set(...Q); S.camera.fov = fov; S.camera.lookAt(...Q); S.camera.updateProjectionMatrix(); S.camera.updateMatrixWorld(); };
     const settle = (P, Q, fov) => { cam(P, Q, fov); for (let i = 0; i < 30; i++) { S.run(1 / 30, 30); cam(P, Q, fov); } };
     const stats = () => { S.renderer.render(S.scene, S.camera); const i = S.renderer.info; let tex = 0; const seen = new Set();

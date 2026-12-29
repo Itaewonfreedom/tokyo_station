@@ -274,7 +274,7 @@ const TRAIN_GLOW = 0.5;        // lit car windows: warm, never blown out
 const HEMI_DAY = 0.42, HEMI_NIGHT = 1.35;
 const SUN_DAY = new THREE.Color(0xfff7ec), SUN_MOON = new THREE.Color(0x9ab4f0);
 // the hemisphere fill goes cool-sky over warm-city-ground at night
-const HEMI_SKY_D = new THREE.Color(0xdde2e8), HEMI_SKY_N = new THREE.Color(0x8b8c9a);
+const HEMI_SKY_D = new THREE.Color(0xdde2e8), HEMI_SKY_N = new THREE.Color(0x918d8c);
 const HEMI_GND_D = new THREE.Color(0x6a665f), HEMI_GND_N = new THREE.Color(0x5a4638);
 let composer = null, bloomPass = null;   // night bloom (created on demand)
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 2000);
@@ -658,10 +658,10 @@ const skyUniforms = {
   sunDir: { value: SUN_DIR.clone() },
   sunGlow: { value: 1 },
   moonDir: { value: new THREE.Vector3(-420, 600, -640).normalize() },
-  moonGlow: { value: 0 }, uDuskK: { value: 0 },
+  moonGlow: { value: 0 }, uDuskK: { value: 0 }, uLin: { value: 0 },
 };
 const SKY_VERT = `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`;
-const SKY_FRAG = `uniform vec3 topColor,bottomColor,sunDir,moonDir,uCloud; uniform float sunGlow,moonGlow,uCloudT,uCloudK,uDuskK; varying vec3 vP;
+const SKY_FRAG = `uniform vec3 topColor,bottomColor,sunDir,moonDir,uCloud; uniform float sunGlow,moonGlow,uCloudT,uCloudK,uDuskK,uLin; varying vec3 vP;
   float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1.,0.)), f.x), mix(h2(i + vec2(0.,1.)), h2(i + vec2(1.,1.)), f.x), f.y); }
   float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.03 + 17.1; a *= .5; } return s; }
@@ -686,6 +686,8 @@ const SKY_FRAG = `uniform vec3 topColor,bottomColor,sunDir,moonDir,uCloud; unifo
       vec3 cc = uCloud * mix(.62, 1.04, li);
       c = mix(c, cc, dn * uCloudK * smoothstep(.02, .22, d.y) * .88);
     }
+    // these are display colours; on the way through the bloom passes they will be tone-mapped and encoded once more, so undo that first
+    if (uLin > .5) { vec3 y = pow(clamp(c, 0., .98), vec3(2.2)), A = 2.51 - 2.43 * y, B = .03 - .59 * y; c = (-B + sqrt(B * B + .56 * A * y)) / (2. * A); }
     gl_FragColor = vec4(c, 1.);
   }`;
 // the sky, stars and moon ride along with the camera: out at the ends of
@@ -3296,7 +3298,7 @@ function cityBuild(near, farG) {
   // dark close to the wall; after dark the shop windows light the pavement in front of them (premultiplied: glow + ground × (1 − shade))
   const mS = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     uniforms: { uNight: stationU.uNight, uFar: { get value() { return scene.fog.far; } } }, vertexShader: 'attribute float aS; varying float vS, vD; varying vec2 vW; void main() { vS = aS; vec4 q = modelViewMatrix * vec4(position, 1.); vD = -q.z; vW = position.xz; gl_Position = projectionMatrix * q; }',
-    fragmentShader: `varying float vS, vD; varying vec2 vW; uniform float uNight, uFar; void main() { float f = 1. - smoothstep(uFar * .2, uFar, vD), a = .42 * smoothstep(.55, 1., vS), g = vS * vS * uNight * (.6 + .4 * sin(vW.x * .9) * sin(vW.y * .9)); gl_FragColor = vec4(vec3(1., .74, .46) * g * .42 * f, a * f * (1. - .6 * uNight)); }` });
+    fragmentShader: `varying float vS, vD; varying vec2 vW; uniform float uNight, uFar; void main() { float f = 1. - smoothstep(uFar * .2, uFar, vD), v = clamp(vS, 0., 1.), a = .42 * smoothstep(.55, 1., v), g = v * v * uNight * (.6 + .4 * sin(vW.x * .9) * sin(vW.y * .9)); gl_FragColor = vec4(vec3(1., .74, .46) * g * .42 * f, a * f * (1. - .6 * uNight)); }` });
   for (const C of shadeChunks.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(C.p, 3)); g.setAttribute('aS', new THREE.Float32BufferAttribute(C.c, 1)); const m = new THREE.Mesh(g, mS); m.renderOrder = 1; m.userData.noFade = m.userData.noOcclude = true; (C.far ? farG : near).add(m); }
   cityChunks.clear(); shadeChunks.clear();
 }
@@ -7432,7 +7434,7 @@ const sound = (() => {
 ================================================================ */
 const dayTop = new THREE.Color(0x4f86cc), dayBot = new THREE.Color(0xcfe4f7);
 const nightTop = new THREE.Color(0x0b1020), nightBot = new THREE.Color(0x4b444e);
-const dayFog = new THREE.Color(0xcfe4f7), nightFog = new THREE.Color(0x25273a);
+const dayFog = new THREE.Color(0xcfe4f7), nightFog = new THREE.Color(0x24232d);
 
 // late afternoon: warm only where the sun actually falls; the sky fill,
 // the haze and the shade stay neutral-to-cool (no orange cast)
@@ -9063,6 +9065,8 @@ function ensureComposer() {
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2), 0.8, 0.45, 0.82);
+  // one runaway pixel must not become a flash across the picture
+  bloomPass.materialHighPassFilter.fragmentShader = bloomPass.materialHighPassFilter.fragmentShader.replace(/vec4 texel = texture2D\( tDiffuse, vUv \);/, 'vec4 texel = texture2D( tDiffuse, vUv ); texel = texel.r >= 0. && texel.g >= 0. && texel.b >= 0. ? min(texel, vec4(8.)) : vec4(0.);');
   composer.addPass(bloomPass);
   const out = new OutputPass(); out.needsSwap = false;            // nothing follows it: one multisampled target is enough, not two
   composer.addPass(out);
@@ -9073,6 +9077,44 @@ function dropComposer() {                                         // by day its 
   for (const p of composer.passes) if (p.dispose) p.dispose();
   composer.dispose(); composer = bloomPass = null;
 }
+
+/* ---------- the light trains throw on the ground at night ----------
+   One instanced decal for the whole fleet: beside every car the windows'
+   light (a lit strip above a floor, worked out exactly), ahead of the nose the
+   headlamps. It multiplies what is already there, so ballast, sleepers and
+   rails keep their texture. Clipped at the parapets. */
+const spill = (() => {
+  const N = trains.reduce((n, t) => n + t.cars.length + 5, 0), g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), A = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4);
+  A.setUsage(THREE.DynamicDrawUsage); g.setAttribute('iA', A);
+  const mat = new THREE.ShaderMaterial({ uniforms: { uK: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    vertexShader: `attribute vec4 iA; varying vec4 vA; varying vec2 vP;       // iA: free ground to either side, kind (0 windows, 1 + metres ahead of the nose: headlamps), length
+void main() { vA = iA; vec2 s = vec2(iA.z > .5 ? 9. : 13., iA.w); vP = position.xz * s; vec3 p = vec3(vP.x, .374, vP.y); gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(p, 1.); }`,
+    fragmentShader: `uniform float uK; varying vec4 vA; varying vec2 vP;
+void main() {
+  if (vP.x < -vA.x || vP.x > vA.y) discard;
+  vec3 c; float x = abs(vP.x);
+  if (vA.z > .5) { float d = vP.y + vA.w * .5 + vA.z - 1., w = .75 + d * .065; c = vec3(1., .95, .84) * 11. * exp(-pow(x / w, 2.)) * smoothstep(.6, 5., d) * exp(-d / 17.) * (1. - smoothstep(35., 50., d)); }
+  else { float d = max(x - 1.47, 0.), L = vA.z < -.5 ? .4 : 1., e = d / sqrt(d * d + 1.45) - d / sqrt(d * d + 7.3), bay = L < 1. ? 1. : 1. + .38 * exp(-d * .7) * cos(6.2831853 * vP.y / 4.9);
+    c = vec3(1., .93, .80) * L * 6.4 * e * bay * clamp((vA.w * .5 - abs(vP.y)) / 8., 0., 1.) * (1. - smoothstep(4., 5., d)); }
+  gl_FragColor = vec4(c * uK, 1.);
+}` });
+  const im = new THREE.InstancedMesh(g, mat, N), M = im.instanceMatrix.array; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  im.frustumCulled = false; im.renderOrder = 2; im.visible = false; im.userData.noFade = im.userData.noOcclude = true; scene.add(im);
+  return () => {
+    im.visible = nightBlend > .02; if (!im.visible) return;
+    mat.uniforms.uK.value = nightBlend * (bloomWanted() ? 1 : .3);            // straight to the screen the blend works on display values
+    let n = 0; const X = camera.position;
+    const add = (x, y, z, len, kind) => { const E = corridorEdges(z), up = y > DECK + 1.2, s = Math.sign(M[n * 16]) || 1, l = up ? 3.2 : x - E.left - .3, r = up ? 3.2 : E.right - x - .3; A.setXYZW(n++, s > 0 ? l : r, s > 0 ? r : l, kind, len); };
+    for (const t of trains) { if (!t.group.visible) continue; const back = t.state === 'departRev';
+      t.cars.forEach((c, i) => { const e = c.matrix.elements; if ((e[12] - X.x) ** 2 + (e[14] - X.z) ** 2 > 360000) return; for (let k = 0; k < 16; k++) M[n * 16 + k] = e[k]; add(e[12], e[13], e[14], t.carLens[i] + 8, t.type.shink ? -1 : 0); });
+      for (let k = 0; k < 5; k++) {                                               // the beam in 10 m pieces, so it follows curves and grades
+        const s = back ? t.sHead - t.len - k * 10 : t.sHead + k * 10, q = back ? -10 : 10; if (s + q < 1 || s + q > t.route.S - 1) break;
+        t.route.posAt(s, _pa); const x = _pa.x, y = _pa.y, z = _pa.z; t.route.posAt(s + q, _pb2); if ((x - X.x) ** 2 + (z - X.z) ** 2 > 360000) break;
+        const dx = (_pb2.x - x) / 10, dy = (_pb2.y - y) / 10, dz = (_pb2.z - z) / 10, l = Math.hypot(dx, dz) || 1, o = n * 16;
+        M.set([dz / l, 0, -dx / l, 0, 0, 1, 0, 0, dx, dy, dz, 0, x + dx * 5, y + dy * 5, z + dz * 5, 1], o); add(M[o + 12], M[o + 13], M[o + 14], 10, 1 + k * 10); } }
+    im.count = n; im.instanceMatrix.needsUpdate = A.needsUpdate = true;
+  };
+})();
 
 // one simulation + camera + UI tick (render happens in animate)
 let simNow = 0;
@@ -9092,7 +9134,7 @@ function step(dt) {
   { const inCab = rig.cur === 'cab' && followTrain && !rig.trans && !rig.manual && !rig.free; cab.set(inCab ? followTrain : null, rig.eye); if (inCab) setNear(0.2); }
   camera.updateMatrixWorld();
   updateCut(dt);                  // after the camera and world matrices are final
-  cullFar();
+  cullFar(); spill();
   updateCameo(dt);
   updateFlashes(dt);
   crowd.update(dt); gates.update();
@@ -9137,10 +9179,13 @@ function animate(now = performance.now()) {
   const brisk = currentQuality !== 'med' && trains.some(t => t.group.visible && t.speed > 4 && t.cars.some(c => Math.abs(c.matrixWorld.elements[14] - camera.position.z) + Math.abs(c.matrixWorld.elements[12] - camera.position.x) < 140));
   if (nightBlend === 1) renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;      // nothing casts one
   else if (!brisk) { renderer.shadowMap.autoUpdate = false; if ((shadowTick ^= 1)) renderer.shadowMap.needsUpdate = true; } else renderer.shadowMap.autoUpdate = true;
+  present(dt);
+}
+function present(dt) {
   if (bloomWanted()) {
     ensureComposer(); bloomIdle = 0;
-    bloomPass.strength = 0.85 * Math.min(1, (nightBlend - 0.04) / 0.5);
-    composer.render(dt);
+    bloomPass.strength = 0.46 * Math.min(1, (nightBlend - 0.04) / 0.5);
+    skyUniforms.uLin.value = 1; composer.render(dt); skyUniforms.uLin.value = 0;
   } else {
     renderer.render(scene, camera);
     if (composer && (bloomIdle += dt) > 10) dropComposer();
@@ -9155,7 +9200,7 @@ function animate(now = performance.now()) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => { if (renderer.getContext().isContextLost()) again(); }, 2000); });
 }
 animate();
-if (/[?&]debug\b/.test(location.search)) window.__sim = { station, sortNear, animate, signals, buffers, lineXAt, lineY,
+if (/[?&]debug\b/.test(location.search)) window.__sim = { station, sortNear, animate, present, signals, buffers, lineXAt, lineY,
   renderer, scene, camera, controls, trains, THREE, corridorEdges, placeCars, setTravel, cutU, lineBlocked, LINES, lineSpan, lineXAt, trunkOf, crowd, get traffic() { return traffic; }, PLATFORMS, platX, platTaper, platformOf,
   get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; },
   simulate(sec) {        // run the dispatcher headless (tests)
