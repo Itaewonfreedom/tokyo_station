@@ -5450,9 +5450,9 @@ const SHINK_LIV = {
     nose(p, set, cov) {
       const s = p.s, R = '#b9122e', G = '#969da3', yl = mixn(1.58, 2.36, smst(4.0, 9.9, s)), k = Math.min(1, Math.max(0, (s - 5.9) / 4.6));   // k: from the foot of the lamp back to the shoulder
       const g0 = mixn(2.02, 3.50, 1 - (1 - k) ** 2.1), w = mixn(0.10, 0.22, smst(0, 0.35, k)) + mixn(0, -0.06, smst(0.7, 1, k)), yu = mixn(2.04, 2.38, Math.min(1, k * 1.15));   // white wedge between the grey sweep and the red horn
-      set(R, cov(yl, 9)); if (k > 0) { set('#e6e9eb', cov(yu, g0)); if (s < 9.9) set(G, cov(yu - 0.05 * (1 - k), yu + 0.03) * smst(0, 0.05, k)); set(G, cov(g0, g0 + w) * smst(0, 0.04, k)); if (s >= 9.9) set('#e6e9eb', cov(-9, Math.max(yu, 2.4))); }
-      if (s < 9.9) set(G, cov(yl - 0.035, yl) * 0.8);
-      if (s > 11.4) set('#7c848b', cov(2.35 - 0.05 * smst(11.4, 12.4, s), 2.35 + 0.05 * smst(11.4, 12.4, s)));
+      set(R, cov(yl, 9)); if (k > 0) { set('#e6e9eb', cov(yu, g0)); const fd = smst(9.1, 9.85, s); if (fd > 0) set('#e6e9eb', cov(yl - 0.05, g0) * fd); if (s < 9.9) set(G, cov(yu - 0.05 * (1 - k), yu + 0.03) * smst(0, 0.05, k) * (1 - fd)); set(G, cov(g0, g0 + w) * smst(0, 0.04, k)); if (s >= 9.9) set('#e6e9eb', cov(-9, Math.max(yu, 2.4))); }
+      if (s < 9.9) set(G, cov(yl - 0.035, yl) * 0.8 * (1 - smst(9.1, 9.85, s)));
+      if (s > 11.4) set('#7c848b', cov(2.35 - 0.05 * smst(11.4, 12.4, s), 2.35 + 0.05 * smst(11.4, 12.4, s)) * smst(11.4, 11.8, s));
     },
   },
   e8: {
@@ -5487,7 +5487,7 @@ SHINK_LIV.n700s = { ...SHINK_LIV.n700, led: 'のぞみ　博多', mark: 'N700S',
 const shinkWin = type => ({ ...SHINK_WIN, ...(SHINK_LIV[type].w || {}) });
 // which window gap the lead car's cabin starts in: just behind the full section
 for (const type in SHINK) {
-  const S = SHINK[type], w = shinkWin(type), full = S.keys[S.keys.length - 1][0] + 0.05;
+  const S = SHINK[type], w = shinkWin(type), full = Math.max(S.keys[S.keys.length - 1][0] + 0.05, S.crew ? S.crew.s + 0.6 : 0, S.door ? S.door + 0.65 : 0);
   let n = 0; while (S.lead - (w.first + (n + 1) * w.pitch + w.pitch / 2) >= full) n++;
   S.cabin = S.lead - (w.first + n * w.pitch + w.pitch / 2);
 }
@@ -5552,8 +5552,8 @@ function leadGeo(type) {
     for (let k = 0; k < N; k++) nn.setXYZ(k, 0, 0, 1);
   }
   // cabin: the last (lead − cabin) metres of an ordinary car
-  const { P, side, roof, ring } = profileOf(type), roofArc = [...roof, ...roof.slice(0, -1).reverse().map(([x, y]) => [-x, y])], len = L - S.cabin, f = len / P.len;
-  const cut = (geo, flip) => { const p = geo.attributes.position, u = geo.attributes.uv; for (let i = 0; i < p.count; i++) { const front = p.getZ(i) > 0; p.setZ(i, front ? L / 2 - S.cabin : -L / 2); if (flip === 2) u.setY(i, front ? f : 0); else u.setX(i, flip ? (front ? f : 0) : (front ? 1 - f : 1)); } return geo; };
+  const { P, side, roof, ring } = profileOf(type), roofArc = [...roof, ...roof.slice(0, -1).reverse().map(([x, y]) => [-x, y])], len = L - S.cabin, f = len / P.len, wn = shinkWin(type), f0 = (wn.first + (Math.round((P.len - len - wn.first) / wn.pitch - 0.5) + 0.5) * wn.pitch) / P.len;       // (either side starts midway between two windows)
+  const cut = (geo, flip) => { const p = geo.attributes.position, u = geo.attributes.uv; for (let i = 0; i < p.count; i++) { const front = p.getZ(i) > 0; p.setZ(i, front ? L / 2 - S.cabin : -L / 2); if (flip === 2) u.setY(i, front ? f : 0); else u.setX(i, flip ? (front ? f : 0) : (front ? f0 : 1)); } return geo; };
   const K = new Kit(); K.box(0, side[0][1] + 0.03, -L / 2 + len / 2, side[0][0] * 2 - 0.02, 0.05, len, PAINT.black);
                                                        // rail guard under the chin
   const cap = endCap(ring, -L / 2, -1, PAINT.dark);
@@ -5626,8 +5626,8 @@ function* paintLead(type, map, data) {
       if (Math.abs(s - S.joint) < aaS) set(INK, 0.3);
       // crew door (and the passenger door next to it on the N700)
       if (ax > 1 && y > 1.58 && y < 3.64) for (const [ds, dw, ww] of doors) {
-        const u = Math.abs(s - ds), v = Math.max(1.62 - y, y - 3.6), e = Math.max(u - dw, v); if (Math.abs(e) < 0.012) set(INK, 0.85);
-        const wy = (y - 2.93) / 0.31, wx = u / ww; if (wx ** 4 + wy ** 4 < 1.35) set(FRAME); if (wx ** 4 + wy ** 4 < 1) { set(GLASS); rough = 0.05; metal = 0; }
+        const u = Math.abs(s - ds), v = Math.max(1.62 - y, y - 3.6), e = Math.max(u - dw, v); set(INK, 0.68 * soft(0.007 - Math.abs(e)));
+        const wy = (y - 2.93) / 0.31, wx = u / ww; const we = (wx ** 4 + wy ** 4) ** 0.25; set(FRAME, soft((1.08 - we) * ww * 1.6)); { const k = soft((1 - we) * ww * 1.6); if (k > 0) { set(GLASS, k); if (k > 0.5) { rough = 0.05; metal = 0; } } }
       }
       // windscreen
       if (ph > 0.06 && s > G.s - G.a * 1.4 && s < G.s + G.a * 1.4) {
@@ -5841,7 +5841,7 @@ const trainGlowMats = [];
 const CAB_DAY = '.06';
 const GLASS_GLSL = `
 uniform vec4 uWin;           // car length, side arc length, window band lo / hi (arc m from the sill)
-varying float vInst; varying vec3 vAlong;
+varying float vInst, vRun; varying vec3 vAlong;
 float carHash(float i) { return fract(sin(i * 12.9898 + 4.1) * 43758.5453); }
 float cHash(vec2 p) { return fract(sin(dot(p, vec2(41.7, 289.3))) * 24634.63); }
 float cSoft(float d, float w) { return clamp(.5 - d / w, 0., 1.); }
@@ -6013,13 +6013,13 @@ function sideMaterial(key, prof, shink) {
   m.customProgramCacheKey = () => (shink ? 'sideS' : 'sideC');
   m.onBeforeCompile = shader => {
     patchStation(shader); Object.assign(shader.uniforms, { uWin, uA, uC, uMark, uMk });
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vInst; varying vec3 vAlong;').replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\n\tvInst = float(gl_InstanceID); vAlong = normalMatrix * (instanceMatrix * vec4(0., 0., 1., 0.)).xyz;\n#else\n\tvInst = 0.; vAlong = normalMatrix * vec3(0., 0., 1.);\n#endif');
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vInst, vRun; varying vec3 vAlong;').replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\n\tvRun = 1.; vInst = float(gl_InstanceID); vAlong = normalMatrix * (instanceMatrix * vec4(0., 0., 1., 0.)).xyz;\n#else\n\tvRun = step(position.z, -5.); vInst = 0.; vAlong = normalMatrix * vec3(0., 0., 1.);\n#endif');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + (shink ? '#define CABX uA[1].x\n#define CABW 3.1\n#define CABR uA[1].y\n' : '#define CABX (uWin.x * .5)\n#define CABW 2.72\n#define CABR 0.\n') + GLASS_GLSL + SIDE_GLSL)
       .replace('#include <map_fragment>', (shink ? SIDE_SHINK : SIDE_COMM) + SIDE_MARKS + `
   sc = sc * (1. - flm.a * (1. - .75 * winM)) + flm.rgb * (1. - .75 * winM); diffuseColor.rgb = sc; sR = clamp(sR + flm.a * .3, 0., 1.);` + GLASS_BODY)
       // no sheet of that size is flat: the welds and frames behind it pull the skin about by a hair, and a glancing reflection shows it
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-  { float k = (1. - winM) * (1. - smoothstep(.15, .6, px)) * ${shink ? '.011' : '.008'}, a = sin(M.x * 6.41 + sin(y * 3.1 + vInst) * 1.3) * .55 + sin(M.x * 2.3 + vInst * 1.7) * .45, b = sin(y * 7.3 + M.x * 1.7) * .5 + sin(M.x * 3.9 + y * 2.1 + vInst) * .5;
+  { float k = (1. - winM) * (1. - smoothstep(.15, .6, px)) * smoothstep(0., .2, vRun) * ${shink ? '.011' : '.008'}, a = sin(M.x * 6.41 + sin(y * 3.1 + vInst) * 1.3) * .55 + sin(M.x * 2.3 + vInst * 1.7) * .45, b = sin(y * 7.3 + M.x * 1.7) * .5 + sin(M.x * 3.9 + y * 2.1 + vInst) * .5;
     vec3 T = normalize(vAlong); normal = normalize(normal + (T * a + cross(normal, T) * b) * k); }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(sR, 0.05, winM);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(sM, 0.0, winM);')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n\tmaterial.specularColor = mix(material.specularColor, vec3(.10), winM); material.specularF90 = mix(material.specularF90, .5, winM);')
