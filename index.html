@@ -2052,6 +2052,7 @@ const PLAT_INFO = [
   { name: '東海道新幹線',     no: '16・17', en: 'Tokaido Shinkansen', color: '#1565c0' },
   { name: '東海道新幹線',     no: '18・19', en: 'Tokaido Shinkansen', color: '#1565c0' },
 ];
+const boardMats = [];                       // the overhead signs and departure boards: turned down after dark
 {
   const signTex = (info) => {
     const c = document.createElement('canvas'); c.width = 512; c.height = 136;
@@ -2071,7 +2072,7 @@ const PLAT_INFO = [
   const boardZ = (p, st) => { let z = st.entZ - st.dz * 3; const o = ((z - p.z0 - 7) % 14 + 21) % 14 - 7; return Math.abs(o) < 1.3 ? z + (o < 0 ? -1.3 - o : 1.3 - o) : z; };
   PLATFORMS.forEach((p, i) => {
     const info = PLAT_INFO[i];
-    const mat = new THREE.MeshBasicMaterial({ map: signTex(info) });
+    const mat = new THREE.MeshBasicMaterial({ map: signTex(info) }); boardMats.push(mat);
     // two single-sided faces back to back, so the text reads correctly from both ends
     const boardGeo = BufferGeometryUtils.mergeGeometries([new THREE.PlaneGeometry(3.0, 0.8).translate(0, 0, 0.01),
       new THREE.PlaneGeometry(3.0, 0.8).translate(0, 0, 0.01).rotateY(Math.PI)]);
@@ -2136,7 +2137,7 @@ const PLAT_INFO = [
       }
     }
   });
-  if (faces.length) scene.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(faces), new THREE.MeshBasicMaterial({ map: atlas })));
+  if (faces.length) scene.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(faces), boardMats[boardMats.length] = new THREE.MeshBasicMaterial({ map: atlas })));
   mergeStatic(depBits, scene);
 }
 
@@ -2803,9 +2804,9 @@ const personMat = (() => {
   m.customProgramCacheKey = () => 'person'; m.envMapIntensity = 0.7;
   return m;
 })();
-const personBlobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.42, depthWrite: false, alphaMap: (() => {
+const personBlobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16, alphaMap: (() => {
   const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'), q = g.createRadialGradient(16, 16, 2, 16, 16, 16); q.addColorStop(0, '#fff'); q.addColorStop(1, '#000'); g.fillStyle = q; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })() });
-const personBlobGeo = new THREE.PlaneGeometry(0.72, 0.72).rotateX(-Math.PI / 2);
+const personBlobGeo = new THREE.PlaneGeometry(0.86, 0.86).rotateX(-Math.PI / 2);
 // what office workers, students, travellers wear: mostly dark, a few colours
 const WEAR_TOP = [0x1d2026, 0x23262c, 0x2a3344, 0x1c1f24, 0x3a3d42, 0x5b5f66, 0x8c8272, 0xbfb49c, 0xe6e3da, 0xf0efe9, 0x5c2a30, 0x6b7355, 0x34506e, 0x9a6a3c, 0xc9b28a, 0x8fa9bf, 0xd9b8b4, 0x4a4560, 0x2f4d3c, 0xa33c34];
 const WEAR_BOT = [0x17191d, 0x20242c, 0x2b3140, 0x2e4058, 0x465a74, 0x3a3a3c, 0x6a6458, 0x9a8f78, 0xc4baa4, 0x1b1d22, 0x54505a];
@@ -2847,7 +2848,7 @@ function makePeople(N, parent) {
       if (!L.t) { L.t = c.setHex(L.top).toArray(); L.b = c.setHex(L.bot).toArray(); }
       const n3 = n * 3, n4 = n * 4, ta = A.top.array, ba = A.bot.array, la = A.look.array, wa = A.walk.array, t = L.t, b = L.b;
       ta[n3] = t[0]; ta[n3 + 1] = t[1]; ta[n3 + 2] = t[2]; ba[n3] = b[0]; ba[n3 + 1] = b[1]; ba[n3 + 2] = b[2]; la[n4] = L.skin; la[n4 + 1] = L.hair; la[n4 + 2] = L.bag; la[n4 + 3] = L.long; wa[n * 2] = ph; wa[n * 2 + 1] = amp;
-      if (d2 < 10000) { const b = nb++ * 16; B[b] = B[b + 5] = B[b + 10] = B[b + 15] = 1; B[b + 12] = x; B[b + 13] = y + 0.012; B[b + 14] = z; }
+      if (d2 < 10000) { const b = nb++ * 16; B[b] = B[b + 5] = B[b + 10] = B[b + 15] = 1; B[b + 12] = x; B[b + 13] = y + 0.02; B[b + 14] = z; }
     },
     end() {
       for (const T of [near, mid, far]) { T.im.count = T.n; T.im.visible = T.n > 0; if (T.n) for (const a of [T.im.instanceMatrix, ...Object.values(T.at)]) flush(a, T.n); }
@@ -3176,13 +3177,18 @@ const station = new THREE.Group();
   // ---- towers half way out: banded brick, a stone top storey and a bell-shaped slate roof with a copper cap; a big archway below ----
   // windows as real joinery on any wall: M maps (along the wall, up, out)
   const paneMat = new THREE.MeshStandardMaterial({ color: 0x9a9c98, roughness: 0.14, emissive: 0xffc680, emissiveIntensity: 0 }), sashMat = new THREE.MeshStandardMaterial({ color: 0xe9e8e2, roughness: 0.6 }); glowMats.push(paneMat);
+  sashMat.customProgramCacheKey = () => 'sash'; sashMat.onBeforeCompile = sh => { patchStation(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n\tdiffuseColor.rgb *= 1. - .52 * uNight;'); };
   // glazing bars are drawn on the pane and box-filtered: as thin geometry they crawled and blinked from across the yard. uv: 0…1 over the sash (the arch runs on past 1)
   paneMat.customProgramCacheKey = () => 'pane'; paneMat.defines = { USE_UV: '' }; paneMat.onBeforeCompile = sh => { patchStation(sh);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FACADE_GLSL.replace(/varying[^;]*;/g, '').replace(/vec3 fcUp[^\n]*\n/, '')).replace('#include <map_fragment>', `
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPane;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvPane = (modelMatrix * vec4(position, 1.)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPane;\n' + FACADE_GLSL.replace(/varying[^;]*;/g, '').replace(/vec3 fcUp[^\n]*\n/, '')).replace('#include <map_fragment>', `
   float pbar = 0.; { vec2 w = max(fwidth(vUv), vec2(1e-4)); float bx = fcL(vUv.x, 0., .085, w.x) + fcL(vUv.x, .46, .54, w.x) + fcL(vUv.x, .915, 1., w.x), by = fcL(vUv.y, 0., .035, w.y) + fcL(vUv.y, .325, .355, w.y) + fcL(vUv.y, .665, .695, w.y) + fcL(vUv.y, .965, 1., w.y);
     pbar = 1. - (1. - min(bx, 1.)) * (1. - min(by, 1.)); float sh_ = fcL(vUv.x, .54, .60, w.x) + fcL(vUv.x, .085, .15, w.x) + fcL(vUv.y, .30, .325, w.y) + fcL(vUv.y, .635, .665, w.y);
-    diffuseColor.rgb = mix(diffuseColor.rgb * (1. - .35 * min(sh_, 1.)), vec3(.81, .80, .75), pbar); }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix(roughnessFactor, .6, pbar);').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= 1. - pbar;'); };
+    diffuseColor.rgb = mix(diffuseColor.rgb * (1. - .35 * min(sh_, 1.)), vec3(.81, .80, .75) * (1. - .45 * uNight), pbar); diffuseColor.rgb *= 1. - .82 * uNight * (1. - pbar); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix(roughnessFactor, .6, pbar);').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+	{ // behind the panes: some rooms brighter, the folds of a net curtain, the lamp near the ceiling
+	  float w = vPane.z + vPane.x * .7, k = .62 + .38 * sin(w * 1.31 + vPane.y * .42) * sin(w * .47 + 1.); k *= .84 + .16 * sin(w * 34.) * (1. - smoothstep(.02, .08, fwidth(w)));
+	  totalEmissiveRadiance *= (1. - pbar) * k * (.55 + .55 * min(vUv.y, 1.2)) * 1.05; }`); };
   const pane = (w, h, u, y, o) => new THREE.PlaneGeometry(w, h).translate(u, y, o);
   const wallAt = (cx, cz, nx, nz) => new THREE.Matrix4().makeBasis(new THREE.Vector3(nz, 0, -nx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 0, nz)).setPosition(cx, 0, cz);
   const on = (M, geo, mat, cast = false) => add(geo.applyMatrix4(M), mat, 0, 0, 0, cast), onBox = (M, w, h, d, mat, u, y, o, cast) => on(M, new THREE.BoxGeometry(w, h, d).translate(u, y, o), mat, cast);
@@ -3240,7 +3246,7 @@ const station = new THREE.Group();
       half(4.25, 0.5, copperMat, X - 0.25, 1.4); half(4.75, 0.28, copperMat, X - 0.75, 1); half(2.6, 0.2, stoneMat, X - 0.02, 0.4);
       const bar = new THREE.CylinderGeometry(4.55, 4.55, 9, 30, 1, true, 0, Math.PI).rotateZ(Math.PI / 2); add(bar, copperMat, X + 4.2, yc, zc);
       for (let i = 0; i < 11; i++) { const a = Math.PI * (i + 0.5) / 11, v = add(new THREE.BoxGeometry(0.12, 0.8, 0.34), stoneMat, X - 0.08, yc + Math.sin(a) * 3.3, zc + Math.cos(a) * 3.3, false); v.rotation.x = Math.PI / 2 - a; }
-      const M = wallAt(X - 0.1, zc, -1, 0).multiply(new THREE.Matrix4().makeTranslation(0, yc + 0.75, 0));
+      const M = wallAt(X - 0.1, zc, -1, 0).multiply(new THREE.Matrix4().makeTranslation(0, yc + 1.18, 0)).multiply(new THREE.Matrix4().makeScale(0.88, 0.88, 1));
       on(M, new THREE.TorusGeometry(1.08, 0.17, 8, 28), stoneMat); on(M, new THREE.CircleGeometry(1.05, 28).translate(0, 0, 0.03), sashMat); for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; on(M, new THREE.BoxGeometry(0.07, i % 3 ? 0.14 : 0.26, 0.02).translate(0, 0.86, 0.06).rotateZ(-a), ironMat); } on(M, new THREE.BoxGeometry(0.1, 0.62, 0.02).translate(0, 0.28, 0.07).rotateZ(0.85), ironMat); on(M, new THREE.BoxGeometry(0.07, 0.86, 0.02).translate(0, 0.38, 0.08).rotateZ(-0.9), ironMat);
       for (const q of [-1, 1]) box(1.6, 1.0, 1.3, copperMat, X + 0.4, H + 1.2, zc + q * 4.7);
     }
@@ -3938,7 +3944,7 @@ const cityFar = new THREE.Group();
     // after dark it is lit from below: brightest in the valleys, by the floodlights on the masts
     membrane.material.customProgramCacheKey = () => 'membrane'; membrane.material.onBeforeCompile = sh => { patchStation(sh);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvUp = smoothstep(.2, -.6, normal.y) * (.62 + .38 * smoothstep(29.2, 27., position.y)) + .10;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUp;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += vec3(1., .93, .82) * vUp * .62 * uNight;'); };
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUp;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += vec3(1., .93, .82) * vUp * .36 * uNight;'); };
     membrane.castShadow = membrane.receiveShadow = true;
     cityNear.add(membrane);
     cityNear.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(mastGeo), new THREE.MeshStandardMaterial({ color: 0xd8d8d4, roughness: 0.5, metalness: 0.3 })));
@@ -5847,7 +5853,7 @@ function* paintLead(type, map, data) {
       if (!S.noseSkirt && s < S.cap + 0.4 && ax < 0.62 && y < Q.zb + 0.17 * Math.sqrt(1 - (ax / 0.62) ** 2)) set([16, 18, 20], 1);
       if (ax < 0.9 && y < Q.zb + 0.015) set(INK, 0.8);
       // coupler cover seam round the tip, split down the middle; body joint
-      const cc = S.cover, cd = s > cc[1] + 0.05 ? 9 : Math.hypot((y < yWide ? wide : ax) / cc[0], s / cc[1], Math.max(0, yWide - 0.1 - y) / 0.5); if (Math.abs(cd - 1) < 0.017) set(INK, (type === 'e7' ? 0.4 : 0.85) * (1 - Math.abs(cd - 1) / 0.017) * smst(yWide - 0.52, yWide - 0.26, y));
+      const cc = S.cover, cd = s > cc[1] + 0.05 ? 9 : Math.hypot((y < yWide ? wide : ax) / cc[0], s / cc[1], Math.max(0, yWide - 0.1 - y) / 0.5); if (Math.abs(cd - 1) < 0.012) set(INK, (type === 'e7' ? 0.35 : 0.72) * (1 - Math.abs(cd - 1) / 0.012) * smst(yWide - 0.52, yWide - 0.26, y));
       if (cd < 1 && ax < 0.006 && !S.noseSkirt) set(INK, 0.24);
       if (Math.abs(s - S.joint) < aaS) set(INK, 0.3);
       // crew door (and the passenger door next to it on the N700)
@@ -6882,7 +6888,7 @@ const gates = (() => {
     float tf = (1.32 - o.z) / d.z; vec3 h = o + d * tf; if (tf < tb) { a = max(cSoft(max(abs(h.y - .41) - .05, abs(fract(h.x / .56) - .5) * .56 - .24), w), cSoft(max(abs(fract(h.x / 1.12) - .5) * 1.12 - .03, h.y - .4), w)); c = mix(c, vec3(.05, .10, .19), a); if (a > .5) tb = tf; }
     float hx = o.x + d.x * (1.55 - o.z) / d.z, m = floor(hx / .56); for (float k = -1.; k < 2.; k++) { float h1 = cHash(vec2(m + k, id)); if (h1 > .52) cBody(c, tb, o, d, vec3((m + k + .5) * .56, 1.20 + .05 * h1, 1.56), fract(h1 * 57.), w, .9, vec2(0., -1.), .74); }
     c = mix(c, vec3(.24, .25, .25), smoothstep(.05, .14, px)); c = c * .82 + sky * (.05 + .30 * pow(1. - max(dot(N, V), 0.), 4.));
-    float fr = max(max(cSoft(Q.x - .05, px), cSoft(3.45 - Q.x, px)), max(cSoft(Q.y - .13, px), cSoft(2.31 - Q.y, px))); c = mix(c, vec3(.52, .53, .53), fr); diffuseColor.rgb = c * mix(1.05, 1.4, uNight); } }`); };
+    float fr = max(max(cSoft(Q.x - .05, px), cSoft(3.45 - Q.x, px)), max(cSoft(Q.y - .13, px), cSoft(2.31 - Q.y, px))); c = mix(c, vec3(.52, .53, .53), fr); diffuseColor.rgb = c * mix(1.05, 1.4, uNight); } else diffuseColor.rgb *= 1. - .34 * uNight; }`); };          // (lit signs are turned down after dark: white on white is no sign)
   const PL = UV.plain, C = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
   const STEEL = C(0x8f979b), WHITE = C(0xe9e9e4), CREAM = C(0xe4dcc2), DARK = C(0x2e3236), GREY = C(0xb3b7b6);
   class PKit extends Kit {                                      // the same writer, on this sheet
@@ -7894,6 +7900,7 @@ function updateDayNight(dt) {
   renderer.toneMappingExposure = 1.0 - b * 0.02;
   roofLightMat.emissiveIntensity = 0.55 * (1 - L) + L * 1.1;
   for (const m of station.userData.glowMats) m.emissiveIntensity = L * 1.1;
+  for (const m of boardMats) m.color.setScalar(1 - 0.34 * L);
   for (const m of trainGlowMats) m.emissiveIntensity = Math.max(b, 0.42 * d) * TRAIN_GLOW;
   for (const m of haloMats) m.opacity = 0.08 + L * 0.5;
   if (trainProbe) trainProbe.maybeCapture();
