@@ -1,0 +1,7 @@
+// every Shinkansen nose alone, through a long lens nearly head-on, to lay beside the photographs
+const img={},log={};S.setTod(0);S.run(5,10);S.rig.manual=true;const Tr=globalThis.TY||['tohoku','yamabiko','kagayaki','tsubasa','tokaido','komachi'];
+const sc=new S.THREE.Scene();sc.background=new S.THREE.Color(0x9fb6cc);sc.environment=S.envMaps.day;sc.add(new S.THREE.HemisphereLight(0xdfeaff,0x77706a,1.0));const dl=new S.THREE.DirectionalLight(0xffffff,2.6);dl.position.set(-6,10,9);sc.add(dl);
+const gr=new S.THREE.Mesh(new S.THREE.PlaneGeometry(200,400).rotateX(-Math.PI/2),new S.THREE.MeshStandardMaterial({color:0x6b625a,roughness:1}));gr.position.y=.3;sc.add(gr);for(const x of [-.72,.72]){const q=new S.THREE.Mesh(new S.THREE.BoxGeometry(.07,.2,400),new S.THREE.MeshStandardMaterial({color:0x5a3b2c,roughness:.6}));q.position.set(x,.43,0);sc.add(q);}
+const cm=new S.THREE.PerspectiveCamera(globalThis.FV||2.9,S.renderer.domElement.width/S.renderer.domElement.height,1,600);
+for(const k of Tr){const t=S.buildTrain(k,true);S.layoutStraight(t);sc.add(t.group);const z=t.tipZ,SGN={yamabiko:-1,kagayaki:-1}[k]||1,A=(({tohoku:8,yamabiko:5,kagayaki:11,tsubasa:8,tokaido:12,komachi:7})[k])*Math.PI/180,D=115;cm.position.set(-Math.sin(A)*D*SGN*-1,4.2,z+Math.cos(A)*D);cm.lookAt(1.3*SGN,2.25,z-6);cm.updateMatrixWorld();await new Promise(r=>setTimeout(r,60));S.renderer.setRenderTarget(null);S.renderer.render(sc,cm);img[k]=S.renderer.domElement.toDataURL('image/jpeg',.93);sc.remove(t.group);}
+return{img,log};
