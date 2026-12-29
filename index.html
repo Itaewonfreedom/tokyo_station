@@ -271,10 +271,10 @@ let tod = 0, nightBlend = 0, duskBlend = 0;
 const lightK = () => Math.max(nightBlend, 0.32 * duskBlend);
 let trainProbe = null;          // station reflection probe for the trains (built at boot)
 const TRAIN_GLOW = 0.5;        // lit car windows: warm, never blown out
-const HEMI_DAY = 0.42, HEMI_NIGHT = 0.62;
+const HEMI_DAY = 0.42, HEMI_NIGHT = 1.35;
 const SUN_DAY = new THREE.Color(0xfff7ec), SUN_MOON = new THREE.Color(0x9ab4f0);
 // the hemisphere fill goes cool-sky over warm-city-ground at night
-const HEMI_SKY_D = new THREE.Color(0xdde2e8), HEMI_SKY_N = new THREE.Color(0x7d93cc);
+const HEMI_SKY_D = new THREE.Color(0xdde2e8), HEMI_SKY_N = new THREE.Color(0x8b8c9a);
 const HEMI_GND_D = new THREE.Color(0x6a665f), HEMI_GND_N = new THREE.Color(0x5a4638);
 let composer = null, bloomPass = null;   // night bloom (created on demand)
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 2000);
@@ -723,7 +723,7 @@ const envMaps = (() => {
         gl_FragColor = vec4(c, 1.); }`,
   })));
   const D = { top: new THREE.Color(0x98abc0), bottom: new THREE.Color(0xe2e8ee), ground: new THREE.Color(0x6a665f), sun: 40 };
-  const N = { top: new THREE.Color(0x13214a), bottom: new THREE.Color(0x5a5670), ground: new THREE.Color(0x2a2522), sun: 0 };
+  const N = { top: new THREE.Color(0x232838), bottom: new THREE.Color(0x665d60), ground: new THREE.Color(0x2a2522), sun: 0 };
   const K = { top: new THREE.Color(0x7c7f9c), bottom: new THREE.Color(0xe2d6c6), ground: new THREE.Color(0x5e5852), sun: 34 };
   const cubeRT = new THREE.WebGLCubeRenderTarget(64, { type: THREE.HalfFloatType });
   const cubeCam = new THREE.CubeCamera(0.1, 200, cubeRT);
@@ -823,17 +823,21 @@ vec3 lampLine(int i, vec3 p, vec3 n) {
   if (i == 1 && p.y > LAMP_Y + 3.) i = 0;                      // the Chuo island stands right above 3・4
   vec4 B = uPlatB[i], P = uPlat[i];
   float zin = 1. - smoothstep(B.y - 8., B.y + 3., abs(p.z - B.x));
-  if (zin <= 0. || p.y > B.z + 0.35 || p.y < B.z - 8.) return vec3(0.);
+  if (zin <= 0. || p.y > B.z + 4.2 || p.y < B.z - 8.) return vec3(0.);
   float u = (p.z - B.x) / 100.;
   vec2 L = vec2(P.x + u * (P.y + u * (P.z + u * P.w)) - p.x, B.z - p.y);
+  // the lit floor throws a good part of it back up: that is what lights the
+  // roof steel and the soffit, which the lamps themselves never see
+  float up = smoothstep(-.9, .9, -L.y), b = up * zin * (.5 - .5 * n.y) * (.5 - .5 * n.y + .7 * (1. - n.y * n.y)) * .095 / (1. + max(abs(L.x) - 3.2, 0.) * max(abs(L.x) - 3.2, 0.) / 14.);
+  if (p.y > B.z + 0.35) return vec3(b);
   float d2 = dot(L, L);
   if (d2 > 130.) return vec3(0.);
   vec2 l = L * inversesqrt(d2 + 1e-3);
   // lamps run the length of the platform, so faces pointing along it (cab
   // fronts) are lit by the lamps ahead of them too; separate tubes give pools
   float ndl = clamp((dot(n.xy, l) + 0.25) / 1.25, 0., 1.) + 0.5 * abs(n.z);
-  float pool = 0.64 + 0.36 * cos(6.2831853 * p.z / 7.);
-  return vec3(zin * ndl * pool * (1. - d2 / 130.) / (1. + d2 / 6.));
+  float pool = (0.64 + 0.36 * cos(6.2831853 * p.z / 7.)) * smoothstep(-.35, .8, L.y);
+  return vec3(b + zin * ndl * pool * (1. - d2 / 130.) / (1. + d2 / 6.));
 }
 // x = open sky left (1 outside), rgb light of the lamps in yzw
 vec4 stationLight(vec3 pv, vec3 nv) {
@@ -853,7 +857,7 @@ vec4 stationLight(vec3 pv, vec3 nv) {
       ivec4 I = ivec4(texelFetch(uShade, ivec2(uv * vec2(${SHADE.nx}., ${SHADE.nz}.)), 0) * 255. + 0.5);
       vec3 a = lampLine(I.g, p, n) + (I.b != I.g ? lampLine(I.b, p, n) : vec3(0.));
       // the many lamps of the whole shed add up to a soft fill at track level
-      a += (1. - smoothstep(130., 180., abs(p.z))) * step(p.y, LAMP_Y + 0.35) * 0.07 * (0.55 + 0.45 * max(n.y, 0.));
+      a += (1. - smoothstep(130., 180., abs(p.z))) * (1. - .55 * smoothstep(LAMP_Y - .4, LAMP_Y + .8, p.y)) * step(p.y, LAMP_Y + 4.) * 0.07 * (0.55 + 0.45 * max(n.y, 0.));
       c = vec3(1.0, 0.91, 0.78) * a * 5.4 * k;
     }
   } else if (uNight > 0.01 && p.x > -78. && p.x < -54.) {
@@ -861,7 +865,7 @@ vec4 stationLight(vec3 pv, vec3 nv) {
     vec3 n = normalize(R * nv);
     c = vec3(1.0, 0.74, 0.46) * (1. - smoothstep(126., 136., abs(p.z))) * max(-n.x, 0.) * (0.5 + 0.5 * clamp(1. - p.y / 26., 0., 1.)) * 1.6 * uNight;
   }
-  if (uNight > 0.01 && p.y < 9. && (p.x < -76. || p.x > 150.)) {
+  if (uNight > 0.01 && p.y < 9. && (p.x < -76. || p.x > 150. || p.y < 7.2)) {
     // street level: the lit facade spills over the plaza, lamps and shop fronts fill the streets
     float up = 0.35 + 0.65 * max((R * nv).y, 0.), spill = p.x < -76. ? exp((p.x + 76.) / 26.) * (1. - smoothstep(118., 160., abs(p.z))) : 0.;
     c += (vec3(1.0, 0.78, 0.50) * spill * 0.75 + vec3(1.0, 0.86, 0.68) * 0.19 * (1. - smoothstep(4., 9., p.y))) * up * uNight;
@@ -1439,6 +1443,9 @@ float bnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f
   float rail = (1. - smoothstep(0.06, 0.3, abs(a - 0.62))) * onTrack;
   bc = mix(bc, bc * vec3(0.66, 0.6, 0.55), rail * 0.6);
   bc *= mix(1., 0.9, (1. - smoothstep(0.4, 0.62, a)) * onTrack);
+  // years of brake dust: every running line lies in its own brown band
+  float dust = (1. - smoothstep(.95 + .5 * mv, 2.5, a)) * onTrack;
+  bc = mix(bc, dot(bc, vec3(.3, .5, .2)) * vec3(.92, .70, .60), dust * (.62 + .3 * mv));
   diffuseColor *= vec4(bc, 1.);`)
     .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps
       .replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale * (1. - smoothstep(5., 26., length(vViewPosition)));'));
@@ -1568,22 +1575,15 @@ function crossRails(lineA, lineB, z0, z1, side) {
 }
 
 // buffer stop at the dead end of a terminal track
-const bufferGeo = new THREE.BoxGeometry(2.0, 1.0, 0.6);
-const bufferMat = new THREE.MeshStandardMaterial({ color: 0x5a1c14, roughness: 0.9 });
-function addBuffer(x, z, y = DECK) {
-  const b = new THREE.Mesh(bufferGeo, bufferMat);
-  b.position.set(x, y + 0.85, z);
-  b.castShadow = true;
-  scene.add(b);
-  railBits.push(b);
-}
+const buffers = [];             // built with the lineside equipment
+function addBuffer(x, z, y, d) { buffers.push([x, z, y, d]); }
 
 // lay every line over its own span; terminal tracks end at a buffer
 for (const l of Object.keys(LINES)) {
   const L = LINES[l], [z0, z1] = lineSpan(l);
   railPath(z => lineXAt(l, z), z0, z1, { slab: SLAB_LINES.has(l), narrow: !/^T[HK]S/.test(l), under: !!L.into, yFn: L.up ? z => lineY(l, z) - DECK : null });
-  if (L.type === 'N') addBuffer(lineXAt(l, L.buf + 0.5), L.buf + 0.5, lineY(l, L.buf));
-  if (L.type === 'S') addBuffer(lineXAt(l, L.buf - 0.5), L.buf - 0.5, lineY(l, L.buf));
+  if (L.type === 'N') addBuffer(lineXAt(l, L.buf + 0.5), L.buf + 0.5, lineY(l, L.buf), -1);
+  if (L.type === 'S') addBuffer(lineXAt(l, L.buf - 0.5), L.buf - 0.5, lineY(l, L.buf), 1);
 }
 // decorative scissors crossovers just beyond the through platforms' ends
 crossRails('KA', 'YA', 100, 118, -1);
@@ -1812,7 +1812,7 @@ const STAIRS = PLATFORMS.map(p => {
 #ifdef PALE
  mix(vec3(.36, .345, .31), vec3(.60, .585, .54), rb)
 #else
- mix(vec3(.120, .092, .060), vec3(.30, .240, .165), rb)
+ mix(vec3(.190, .140, .084), vec3(.44, .335, .205), rb)
 #endif
  ) * (.92 + .08 * step(.03, fract(rz / 20.))); }`); };
   const skins = { steel: roofSkin('steel'), solar: roofSkin('solar'), shink: roofSkin('shink') };
@@ -2713,55 +2713,6 @@ detailGroup.add(props);
 }
 
 /* ================================================================
-   Signals
-================================================================ */
-const signals = [];
-const SIG_OFF = new THREE.Color(0x1c0f0f), SIG_RED = new THREE.Color(0xff2a1e), SIG_GREEN = new THREE.Color(0x2dff7a);
-{
-  const poleGeo = new THREE.CylinderGeometry(0.07, 0.09, 4.2, 6);
-  const headGeo = new THREE.BoxGeometry(0.5, 1.1, 0.25);
-  const lampGeo = new THREE.SphereGeometry(0.16, 10, 10);
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x33383d, roughness: 0.7 });
-  const specs = [];
-  for (const [l, type] of Object.entries(LINE_DEFS)) {
-    if (type === 'T') specs.push([l, 'N'], [l, 'S']);
-    else if (type === 'N') specs.push([l, 'N']);
-    else specs.push([l, 'S']);
-  }
-  // poles+heads are one batched mesh; the lamps are two instanced meshes
-  // whose per-instance colour is the aspect (lit / dark) — 3 draw calls
-  // for every signal in the yard
-  const bits = [];
-  const lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const reds = new THREE.InstancedMesh(lampGeo, lampMat, specs.length);
-  const greens = new THREE.InstancedMesh(lampGeo, lampMat, specs.length);
-  const _o = new THREE.Object3D();
-  specs.forEach(([line, side], i) => {
-    const z = side === 'N' ? -198 : 198;
-    const lx = lineXAt(line, z);
-    const g = new THREE.Group();
-    const pole = new THREE.Mesh(poleGeo, poleMat);
-    pole.position.y = 2.1; g.add(pole);
-    const head = new THREE.Mesh(headGeo, poleMat);
-    head.position.y = 4.3; g.add(head);
-    g.position.set(lx + 1.9, lineY(line, z), z);
-    if (side === 'N') g.rotation.y = Math.PI;
-    scene.add(g);
-    g.updateMatrixWorld(true);
-    bits.push(pole, head);
-    for (const [im, y] of [[reds, 4.62], [greens, 3.98]]) {
-      _o.position.set(0, y, 0.14); _o.updateMatrix();
-      im.setMatrixAt(i, _o.matrix.premultiply(g.matrixWorld));
-      im.setColorAt(i, SIG_OFF);
-    }
-    signals.push({ side, line, i, state: null });
-  });
-  mergeStatic(bits, scene);
-  for (const im of [reds, greens]) { im.frustumCulled = false; scene.add(im); }
-  signals.reds = reds; signals.greens = greens;
-}
-
-/* ================================================================
    Marunouchi red-brick station building (1914 / 2012 restoration),
    after photographs of the restored building:
    - 3 storeys of red brick with white stone lines both ways (辰野式):
@@ -3234,7 +3185,7 @@ const CITY_MAP = `
       if (mu > .5) for (float k = 1.; k < mu + 1.5; k += 1.) { float m = mix(q.x, q.y, k / (mu + 1.)), hw = .03 / fw; glass *= 1. - ctBox(P.x, fu, m - hw, m + hw) * .9; }
       if (fam == 7 || fam == 6) glass *= 1. - ctBox(P.y, fv, .6, .612 + .01) * .9;
       // plant floors and the crown
-      float tall = vB.z - vB.w, crown = smoothstep(vB.z - 4.6 - .1, vB.z - 4.5, ctW.y), nfl = floor(tall / FH), mid = tall > 105. ? step(abs(floor(V) - floor(nfl * (.42 + .2 * r2))), .1) : 0.;
+      float tall = vB.z - vB.w, crown = smoothstep(vB.z - 4.6 - .1, vB.z - 4.5, ctW.y), nfl = floor(tall / FH + .02), mid = tall > 105. ? step(abs(floor(V) - floor(nfl * (.42 + .2 * r2))), .1) : 0.;
       if (fam == 4 || fam > 5) crown = smoothstep(vB.z - 1.6, vB.z - 1.5, ctW.y); float lv = max(crown, mid);
       // walls: joints, a little dirt, a shade under every ledge
       float dirt = ctN(vec2(ctU * .35, ctW.y * .06)) * .16 + ctN(vec2(ctU * 1.7, ctW.y * .5)) * .08; vec3 wc = wall * (.90 + dirt);
@@ -5012,6 +4963,88 @@ function addAircon(K, roofY, z, { w = 1.9, l = 3.9, h = 0.32, top = 'acFans', co
   const zm = z + l * 0.02, x = W - i, za = z + Lh - i, zb = z - Lh + i, T = PART_UV[top], P = PART_UV.acPanel;
   K.quad([-x, y1, za], [x, y1, za], [x, y1, zm], [-x, y1, zm], [0, 1, 0], T, [1.25, 1.27, 1.3]);
   K.quad([-x, y1, zm], [x, y1, zm], [x, y1, zb], [-x, y1, zb], [0, 1, 0], P, [1.2, 1.22, 1.25]);
+}
+
+/* ---------- lineside equipment ----------
+   Colour-light signals on the lines that really have them (Chuo, Tokaido /
+   Ueno-Tokyo: the Yamanote, Keihin-Tohoku and both Shinkansen are signalled
+   in the cab), buffer stops, point machines with their rods, ATS balises and
+   impedance bonds between the rails. One merged mesh per end of the yard. */
+const signals = [];
+const SIG_COL = { R: new THREE.Color(1.9, 0.015, 0.012), Y: new THREE.Color(2.0, 0.72, 0.01), G: new THREE.Color(0.02, 1.6, 0.62), off: [new THREE.Color(0x07180f), new THREE.Color(0x1c1505), new THREE.Color(0x1c0706)] };
+{
+  const kits = new Map(), kitAt = z => { const k = Math.floor((z + 1400) / 200); if (!kits.has(k)) kits.set(k, new Kit()); return kits.get(k); };
+  const K0 = { black: lin(0x141618), mast: lin(0x8f9492), pale: lin(0xd9d8cf), conc: lin(0x9a968c), grey: lin(0x6d7274), dark: lin(0x2a2b2c), red: lin(0xb0221c), yel: lin(0xc9a227), white: lin(0xe6e6e0) }, uv0 = [0.03, 0.95];
+  const lampAt = [];
+  // f = the way the lamps look (+1 toward +z)
+  const signal = (x, y, z, f) => {
+    const K = kitAt(z), top = 5.5, yy = i => y + top - 0.38 - i * 0.36, P = (dx, dy, dz) => [x + dx * f, dy, z + dz * f];
+    K.box(x, y + 0.42, z, 0.55, 0.5, 0.55, K0.conc); K.rev(1, x, y + 0.6, z, [[0, 0.075], [top - 0.9, 0.06]], 8, K0.mast);
+    // backing board with round ends, a white rim line, the three hoods
+    K.box(x, yy(1), z + 0.10 * f, 0.62, 0.72, 0.07, K0.black);
+    for (const i of [0, 2]) K.rev(2, x, yy(i), z + 0.10 * f, [[-0.035, 0], [-0.035, 0.31], [0.035, 0.31], [0.035, 0]], 14, K0.black);
+    K.box(x, yy(1), z - 0.03 * f, 0.34, 1.0, 0.2, K0.dark);
+    for (let i = 0; i < 3; i++) {
+      const cy = yy(i), R = 0.125, L = 0.27, N = 8;
+      for (let k = 0; k < N; k++) {
+        const a0 = -0.25 + k / N * (Math.PI + 0.5), a1 = -0.25 + (k + 1) / N * (Math.PI + 0.5), c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1), l0 = L * (0.55 + 0.45 * Math.max(0, s0)), l1 = L * (0.55 + 0.45 * Math.max(0, s1));
+        const A = P(c0 * R, cy + s0 * R, 0.13), B = P(c1 * R, cy + s1 * R, 0.13), C = P(c1 * R, cy + s1 * R, 0.13 + l1), D = P(c0 * R, cy + s0 * R, 0.13 + l0), n0 = [c0 * f, s0, 0], n1 = [c1 * f, s1, 0], m0 = [-c0 * f, -s0, 0], m1 = [-c1 * f, -s1, 0];
+        K.tri(A, C, B, n0, n1, n1, uv0, uv0, uv0, K0.black); K.tri(A, D, C, n0, n0, n1, uv0, uv0, uv0, K0.black);
+        K.tri(A, B, C, m0, m1, m1, uv0, uv0, uv0, K0.dark); K.tri(A, C, D, m0, m1, m0, uv0, uv0, uv0, K0.dark);
+      }
+      lampAt.push([x, cy, z + 0.142 * f, f]);
+    }
+    // the lineman's ladder and his footboard behind, a number plate below
+    for (const q of [-0.17, 0.17]) K.box(x + q, y + 2.6, z - 0.34 * f, 0.035, 4.4, 0.035, K0.mast);
+    for (let h = 0.7; h < 4.7; h += 0.36) K.box(x, y + h, z - 0.34 * f, 0.34, 0.025, 0.025, K0.mast);
+    K.box(x, y + top - 1.55, z - 0.42 * f, 0.7, 0.04, 0.55, K0.mast); K.box(x, y + top - 1.75, z + 0.1 * f, 0.36, 0.24, 0.02, K0.white);
+    K.box(x, y + 1.35, z - 0.12 * f, 0.34, 0.5, 0.2, K0.grey);
+  };
+  // which line, which end, where, facing which way, what it guards
+  const D = { CH1: 1, CH2: 1, UTN: 1, UTS: -1, TLN: -1, TLS: -1 };
+  for (const l in D) {
+    const d = D[l], L = LINES[l], P = platformOf(l), term = L.type !== 'T', add = (z, f, start) => {      // beside the track, on the driver's left
+      signal(lineXAt(l, z) - f * 2.12, lineY(l, z), z, f); signals.push({ start, line: l, plat: 'P:' + l, entry: (d > 0 ? 'N:' : 'S:') + trunkOf(l), exit: ((d > 0) === !term ? 'S:' : 'N:') + trunkOf(l), i: signals.length * 3, state: '', t: 0, z, f });
+    };
+    if (!L.into) add(-d * 212, -d, false);
+    const e = term ? -d : d; add(e > 0 ? P.z1 + 9 : P.z0 - 9, -e, true);
+  }
+  const lampGeo = new THREE.CircleGeometry(0.105, 14), lamps = new THREE.InstancedMesh(lampGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), lampAt.length), o = new THREE.Object3D();
+  lampAt.forEach(([x, y, z, f], i) => { o.position.set(x, y, z); o.rotation.y = f > 0 ? 0 : Math.PI; o.updateMatrix(); lamps.setMatrixAt(i, o.matrix); lamps.setColorAt(i, SIG_COL.off[i % 3]); });
+  lamps.frustumCulled = false; scene.add(lamps); signals.lamps = lamps;
+
+  // buffer stops: a braced steel frame, a red-and-white beam, two rubber faces, a red lamp
+  for (const [x, z, y, d] of buffers) {
+    const K = kitAt(z), b = y + 0.36;
+    for (const s of [-1, 1]) {
+      K.box(x + s * 0.72, y + 0.73, z - d * 0.1, 0.16, 1.46, 0.16, K0.dark); K.box(x + s * 0.72, y + 0.12, z - d * 0.9, 0.34, 0.24, 2.0, K0.conc);
+      const A = [x + s * 0.72 - 0.06, b + 1.0, z - d * 0.12], B = [x + s * 0.72 + 0.06, b + 1.0, z - d * 0.12], C = [x + s * 0.72 + 0.06, b + 0.05, z - d * 1.7], E = [x + s * 0.72 - 0.06, b + 0.05, z - d * 1.7], up = [0, 0.86, -d * 0.5], dn = C.map((v, i) => v + (i === 1 ? -0.14 : 0));
+      d > 0 ? K.quad(B, A, E, C, up, null, K0.dark) : K.quad(A, B, C, E, up, null, K0.dark);
+      for (const q of [-1, 1]) { const px = q < 0 ? A[0] : B[0], a = [px, A[1], A[2]], c = [px, C[1], C[2]], a2 = [px, A[1] - 0.16, A[2]], c2 = [px, C[1] - 0.10, C[2]]; q * d > 0 ? K.quad(c2, a2, a, c, [q, 0, 0], null, K0.dark) : K.quad(a2, c2, c, a, [q, 0, 0], null, K0.dark); }
+      K.rev(2, x + s * 0.72, b + 0.86, z, d > 0 ? [[0.10, 0.17], [0.34, 0.17], [0.36, 0]] : [[-0.36, 0], [-0.34, 0.17], [-0.10, 0.17]], 14, K0.black);
+    }
+    for (let k = 0; k < 8; k++) K.box(x - 1.05 + k * 0.3, b + 0.86, z, 0.3, 0.34, 0.18, k % 2 ? K0.white : K0.red);
+    K.box(x, b + 0.35, z, 1.6, 0.14, 0.14, K0.dark); K.box(x, b + 1.16, z, 0.26, 0.26, 0.16, K0.red);
+  }
+
+  // point machines: a grey box beside the blades, its rods under the rails
+  const machine = (l, z, side) => { const K = kitAt(z), x = lineXAt(l, z), y = lineY(l, z) + 0.36;
+    K.box(x + side * 1.32, y + 0.04, z, 0.42, 0.26, 0.92, K0.grey, { y: PART_UV.hatch }); K.box(x + side * 1.32, y - 0.10, z, 1.0, 0.06, 1.1, K0.dark);
+    for (const q of [-0.16, 0.16]) K.box(x + side * 0.28, y - 0.02, z + q, 1.75, 0.035, 0.05, K0.mast);
+    K.box(x + side * 1.75, y - 0.04, z + 0.7, 0.28, 0.42, 0.24, K0.grey); };
+  for (const [a, b, z0, z1] of [['KA', 'YA', 100, 118], ['YB', 'KB', 100, 118], ['UTN', 'UTS', 140, 158], ['CH1', 'CH2', 118, 138]]) { const k = lineXAt(a, -z0) < lineXAt(b, -z0) ? 1 : -1; for (const z of [z0, z1]) { machine(a, -z, -k); machine(b, -z, k); } }
+  for (const l in LINES) if (LINES[l].into) { const m = mergeZ(l); if (m != null) { const s = Math.sign(m), k = Math.sign(lineXAt(l, m - s * 24) - lineXAt(LINES[l].into, m - s * 24)) || 1; machine(LINES[l].into, m - s * 2, -k); machine(LINES[l].into, m - s * 7, -k); } }
+
+  // between the rails: balises before every signal and along the platforms, impedance bonds where the track circuits meet
+  for (const l in LINES) {
+    const shink = /^T[HK]S/.test(l), [a, b] = lineSpan(l), put = (z, kind) => { if (z < a + 3 || z > b - 3) return; const K = kitAt(z), x = lineXAt(l, z), y = lineY(l, z) + 0.36;
+      if (kind) { K.box(x, y + 0.03, z, 0.78, 0.16, 0.86, K0.dark, { y: PART_UV.hatch }); for (const q of [-1, 1]) K.box(x + q * 0.52, y + 0.0, z + 0.2, 0.34, 0.04, 0.05, K0.black); }
+      else K.box(x, y + 0.05, z, shink ? 0.36 : 0.42, 0.05, 0.62, K0.pale); };
+    for (const s of signals) if (s.line === l) for (const q of [6, 30, 62]) put(s.z + s.f * q, 0);
+    const P = platformOf(l); for (const z of [P.z0 + 16, P.off - 6, P.z1 - 16]) put(z, 0);
+    if (!LINES[l].into) for (let z = -1020; z < 1100; z += 340) put(z + 17 * (l.length + l.charCodeAt(1) % 5), 1);
+  }
+  for (const [, K] of kits) { const m = new THREE.Mesh(K.geo(), partsMat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; scene.add(m); }
 }
 
 /* ---------- car sides, drawn in the shader ----------
@@ -6828,13 +6861,17 @@ function seedTrain(t, mode, before = 0) {
 function updateSignals() {
   let dirty = false;
   for (const sig of signals) {
-    const occupied = !blockFree(sig.side + ':' + sig.line) || !blockFree('P:' + sig.line);
-    if (occupied === sig.state) continue;
-    sig.state = occupied; dirty = true;
-    signals.reds.setColorAt(sig.i, occupied ? SIG_RED : SIG_OFF);
-    signals.greens.setColorAt(sig.i, occupied ? SIG_OFF : SIG_GREEN);
+    // a home signal clears when the way in and the platform are empty; a starting
+    // signal once a train at the platform has the road out, until its cab passes.
+    // The block after a train shows yellow for a while before it goes green
+    let st = 'R';
+    if (sig.start) { const t = blocks[sig.plat]; if (t && blocks[sig.exit] === t && (t.state === 'melody' || t.state === 'closing' || Math.sign(sig.z - t.cars[0].position.z) !== sig.f && Math.sign(sig.z - t.cars[t.cars.length - 1].position.z) !== sig.f)) st = t.terminal ? 'Y' : 'G'; }
+    else if (blockFree(sig.entry) && blockFree(sig.plat)) st = simNow - sig.t < 14 ? 'Y' : 'G'; else sig.t = simNow;
+    if (st === sig.state) continue;
+    sig.state = st; dirty = true;
+    for (let k = 0; k < 3; k++) signals.lamps.setColorAt(sig.i + k, 'GYR'[k] === st ? SIG_COL[st] : SIG_COL.off[k]);
   }
-  if (dirty) { signals.reds.instanceColor.needsUpdate = true; signals.greens.instanceColor.needsUpdate = true; }
+  if (dirty) signals.lamps.instanceColor.needsUpdate = true;
 }
 
 /* ================================================================
@@ -7394,8 +7431,8 @@ const sound = (() => {
    Day / Night
 ================================================================ */
 const dayTop = new THREE.Color(0x4f86cc), dayBot = new THREE.Color(0xcfe4f7);
-const nightTop = new THREE.Color(0x0a1128), nightBot = new THREE.Color(0x46405a);
-const dayFog = new THREE.Color(0xcfe4f7), nightFog = new THREE.Color(0x1d2440);
+const nightTop = new THREE.Color(0x0b1020), nightBot = new THREE.Color(0x4b444e);
+const dayFog = new THREE.Color(0xcfe4f7), nightFog = new THREE.Color(0x25273a);
 
 // late afternoon: warm only where the sun actually falls; the sky fill,
 // the haze and the shade stay neutral-to-cool (no orange cast)
@@ -7418,8 +7455,9 @@ function updateDayNight(dt) {
   skyUniforms.uCloudT.value += dt * 0.0012; skyUniforms.uCloud.value.set(1.02, 1.02, 1.03).lerp(_cloudK, d).lerp(_cloudN, b); skyUniforms.uCloudK.value = 0.9 - 0.35 * b;
   scene.fog.color.copy(dayFog).lerp(duskFog, d).lerp(nightFog, b);
   // late afternoon: a stronger, warm, low sun; cool sky fill in the shade.
-  // by night the "sun" becomes soft bluish moonlight so the yard still reads
-  sun.intensity = (3.1 - 0.9 * d) * (1 - b) + 0.6 * b;
+  // by night there is no sun and the moon is no match for the city: the glow of the
+  // sky does the rest, and the shadow map is not drawn at all
+  sun.intensity = (3.1 - 0.9 * d) * (1 - b);
   sun.color.copy(SUN_DAY).lerp(SUN_DUSKC, d).lerp(SUN_MOON, b);
   hemiLight.intensity = (HEMI_DAY + 0.10 * d) * (1 - b) + HEMI_NIGHT * b;
   hemiLight.color.copy(HEMI_SKY_D).lerp(HEMI_SKY_K, d).lerp(HEMI_SKY_N, b);
@@ -9097,7 +9135,8 @@ function animate(now = performance.now()) {
   // the shadow map is drawn anew every other frame: always on the medium preset, on the high one while no train is moving fast nearby
   // (a shadow half a metre behind its train would show; one of somebody strolling does not)
   const brisk = currentQuality !== 'med' && trains.some(t => t.group.visible && t.speed > 4 && t.cars.some(c => Math.abs(c.matrixWorld.elements[14] - camera.position.z) + Math.abs(c.matrixWorld.elements[12] - camera.position.x) < 140));
-  if (!brisk) { renderer.shadowMap.autoUpdate = false; if ((shadowTick ^= 1)) renderer.shadowMap.needsUpdate = true; } else renderer.shadowMap.autoUpdate = true;
+  if (nightBlend === 1) renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;      // nothing casts one
+  else if (!brisk) { renderer.shadowMap.autoUpdate = false; if ((shadowTick ^= 1)) renderer.shadowMap.needsUpdate = true; } else renderer.shadowMap.autoUpdate = true;
   if (bloomWanted()) {
     ensureComposer(); bloomIdle = 0;
     bloomPass.strength = 0.85 * Math.min(1, (nightBlend - 0.04) / 0.5);
@@ -9116,7 +9155,7 @@ function animate(now = performance.now()) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => { if (renderer.getContext().isContextLost()) again(); }, 2000); });
 }
 animate();
-if (/[?&]debug\b/.test(location.search)) window.__sim = { station, sortNear,
+if (/[?&]debug\b/.test(location.search)) window.__sim = { station, sortNear, animate, signals, buffers, lineXAt, lineY,
   renderer, scene, camera, controls, trains, THREE, corridorEdges, placeCars, setTravel, cutU, lineBlocked, LINES, lineSpan, lineXAt, trunkOf, crowd, get traffic() { return traffic; }, PLATFORMS, platX, platTaper, platformOf,
   get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; },
   simulate(sec) {        // run the dispatcher headless (tests)
