@@ -175,6 +175,11 @@
   #dock, #shots, .corner, #actions, #b-back { transition: opacity .7s ease; }
   body.idle #dock, body.idle #shots, body.idle .corner { opacity: .16; }
   body.idle #actions { opacity: .45; }
+  /* left alone, the film crew's pictures get a wide-screen frame */
+  .bar { position: fixed; left: 0; right: 0; height: clamp(0px, calc((100vh - 100vw / 2.25) / 2), 13vh); background: #000; z-index: 9; pointer-events: none; transition: transform 1.6s cubic-bezier(.3,0,.2,1); }
+  #bar-t { top: 0; transform: translateY(-101%); } #bar-b { bottom: 0; transform: translateY(101%); }
+  body.idle.film .bar { transform: none; } body.idle.film #dock, body.idle.film #shots, body.idle.film .corner { opacity: 0; } body.idle.film #actions { opacity: .3; }
+  @media (orientation: portrait) { .bar { display: none; } }
   @media (prefers-reduced-motion: reduce) {
     #play, .depart[data-st=ready], #b-back.show, .card .st { animation: none !important; }
   }
@@ -197,6 +202,7 @@
 <div id="actions"></div>
 <div id="dock"></div>
 
+<div class="bar" id="bar-t"></div><div class="bar" id="bar-b"></div>
 <div id="overlay" class="loading">
   <button id="play" aria-label="start"><svg class="ico" viewBox="0 0 24 24"><path d="M7 4.5l13 7.5-13 7.5z" fill="currentColor"/></svg></button>
 </div>
@@ -207,6 +213,7 @@
     <div class="app" id="s-app"></div>
     <div class="row"><span id="s-vol-l"></span><input type="range" id="s-vol" min="0" max="100" /></div>
     <div class="row"><span id="s-voice-l"></span><input type="checkbox" id="s-voice" /></div>
+    <div class="row"><span id="s-cine-l"></span><input type="checkbox" id="s-cine" /></div>
     <div class="row"><span id="s-q-l"></span><div class="seg"><button data-q="low"></button><button data-q="med"></button><button data-q="high"></button></div></div>
     <div class="row"><span id="s-lang-l"></span><div class="seg"><button data-lang="ko">한국어</button><button data-lang="ja">日本語</button></div></div>
     <div class="btnrow">
@@ -994,10 +1001,10 @@ function markOccluder(root) {
 const occluderMeshes = [];
 // is there an occluder on the straight line camera → p (short of p)?
 const _occRay = new THREE.Raycaster(), _occBox = new THREE.Box3(), _occDir = new THREE.Vector3(), _occHits = [];
-function lineBlocked(p) {
-  _occDir.copy(p).sub(camera.position); const L = _occDir.length(); if (L < 2) return false;
+function lineBlocked(p, from = camera.position) {
+  _occDir.copy(p).sub(from); const L = _occDir.length(); if (L < 2) return false;
   _occDir.divideScalar(L);
-  _occRay.set(camera.position, _occDir); _occRay.near = 0.5; _occRay.far = L - 2.5;
+  _occRay.set(from, _occDir); _occRay.near = 0.5; _occRay.far = L - 2.5;
   for (const m of occluderMeshes) {
     if (!m.visible) continue;
     if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
@@ -1016,7 +1023,7 @@ let cutTarget = 0, cutCheck = 0, cutSeen = 0;
 function updateCut(dt) {
   const t = followTrain;
   cutTarget = 0;
-  if (t && t.group.visible && rig.cur !== 'cab') {
+  if (t && t.group.visible && rig.cur !== 'cab' && (rig.cur !== 'cine' || rig.manual)) {
     // A: what the shot is looking at; B: the leading cab
     _cA.copy(rig.manual ? controls.target : rig.tgt);
     frameAt(t, leadS(t), _fa);
@@ -1914,7 +1921,7 @@ const leafTex = canvasTex(256, 256, (g, w, h) => {
 leafTex.wrapS = leafTex.wrapT = THREE.ClampToEdgeWrapping;
 const leafMat = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true });
 leafMat.onBeforeCompile = sh => { patchStation(sh);          // both faces of a card share the crown's own normal
-  sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); };
+  sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= 1. - .40 * uDark;'); };
 leafMat.customProgramCacheKey = () => 'leaf';
 function treeGeo({ rx, ry, cy, n, size, flat = 0, seed = 7, trunk = 0.16 }) {
   let s = seed; const r = () => (s = s * 16807 % 2147483647) / 2147483647, P = [], N = [], U = [], C = [], I = [], v = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler();
@@ -2031,6 +2038,7 @@ const vehMat = (() => {
    satellite photo: a granite forecourt, the white axis toward the
    palace (Gyoko-dori), two lawns either side of it, the north and south
    bus/taxi roundabouts and tree lines round the edge ---------- */
+const PLAZA_LAMPS = [-1, 1].flatMap(s => [[-134, s * 23.5], [-118, s * 23.5], [-104, s * 23.5], [-88, s * 23.5], [-104, s * 8.5], [-88, s * 8.5], [-139, s * 8.5], [-84, s * 38], [-84, s * 54], [-84, s * 72], [-96, s * 92]]);
 const PLAZA = { x0: -141, x1: -76, z0: -118, z1: 90 };
 /* The north and south traffic plazas (駅前交通広場), as in the satellite
    photo: a one-way loop round an island, joined to the street by a short
@@ -2082,7 +2090,15 @@ const plazaRects = TPLAZAS.map(P => [P.x0, P.x1, P.z0, P.z1]);
   const { x0, x1, z0, z1 } = PLAZA;
   flat(x1 - x0, z1 - z0, paveMat, (x0 + x1) / 2, 0.02, (z0 + z1) / 2);
   flat(x1 - x0 + 120, 14, axisMat, (x0 + x1) / 2 - 60, 0.05, 0);           // the axis runs on west
-  for (const s of [-1, 1]) flat(29, 12, lawnMat, -122, 0.06, s * 15);
+  const lawn2 = worldMat(grassTex, 2.4, { color: 0xa9b78e, roughness: 1 });                 // mown in alternating stripes
+  for (const s of [-1, 1]) for (let k = 0; k < 8; k++) flat(29, 1.5, k % 2 ? lawnMat : lawn2, -122, 0.06, s * 15 - 5.25 + k * 1.5);
+  // a low chain on posts round each lawn
+  { const iron = new THREE.MeshStandardMaterial({ color: 0x2a2d30, roughness: 0.6, metalness: 0.4 }), bits = [];
+    for (const s of [-1, 1]) { const c = [[-136.9, s * 15 - 6.4], [-107.1, s * 15 - 6.4], [-107.1, s * 15 + 6.4], [-136.9, s * 15 + 6.4]];
+      for (let i = 0; i < 4; i++) { const [ax, az] = c[i], [bx, bz] = c[(i + 1) % 4], L = Math.hypot(bx - ax, bz - az), n = Math.round(L / 2.5), yaw = Math.atan2(bx - ax, bz - az);
+        for (let k = 0; k < n; k++) { const px = ax + (bx - ax) * k / n, pz = az + (bz - az) * k / n; bits.push(new THREE.CylinderGeometry(0.03, 0.04, 0.75, 6).translate(px, 0.42, pz).toNonIndexed(), new THREE.SphereGeometry(0.055, 6, 5).translate(px, 0.82, pz).toNonIndexed());
+          const h = L / n; for (const q of [-1, 1]) bits.push(new THREE.BoxGeometry(0.025, 0.025, h / 2 + 0.02).rotateX(q * 0.22).translate(0, 0.62, q * h / 4 + h / 2).rotateY(yaw).translate(px, 0, pz).toNonIndexed()); } } }
+    const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(bits), iron); m.castShadow = true; park.add(m); }
   const paint = new THREE.MeshStandardMaterial({ color: 0xeeeee8, roughness: 0.8 });
   const kerbMat = worldMat(paverTex, 2.4, { color: 0xffffff, roughness: 0.9 });
   const rrShape = (x0, x1, z0, z1, r) => {            // rounded rect in shape space (x, -z)
@@ -2167,6 +2183,7 @@ const plazaRects = TPLAZAS.map(P => [P.x0, P.x1, P.z0, P.z1]);
   const spots = [];
   for (let z = z0 + 4; z < z1 - 2; z += 7) spots.push([x0 + 3 + rng(), z]);
   for (let x = x0 + 8; x < x1 - 14; x += 7) { spots.push([x, z0 + 3 + rng()]); spots.push([x, z1 - 3 - rng()]); }
+  for (const s of [-1, 1]) for (const x of [-101, -93, -85]) spots.push([x, s * 27.5]);          // zelkovas in front of the wings
   // Gyoko-dori: a granite promenade with four rows of ginkgo between the Maru and Shin-Maru buildings
   flat(x0 + 288, 38, paveMat, (x0 - 288) / 2, 0.03, 0);
   for (let x = x0 - 144; x < x0 - 2; x += 8) for (const s of [-1, 1]) for (const zz of [10, 17]) {
@@ -2185,7 +2202,7 @@ const plazaRects = TPLAZAS.map(P => [P.x0, P.x1, P.z0, P.z1]);
 /* ---------- catenary: lattice portal gantries + messenger/contact/
    dropper wires, all following the funnel and the line curves ---------- */
 const detailGroup = new THREE.Group();
-const GANTRY_STEP = 48;
+const GANTRY_STEP = 48, GANTRY_LEGS = [];
 const WIRE_TOP = DECK + 7.0;     // messenger anchor height at the masts
 const WIRE_CONTACT = DECK + 6.0; // contact wire (what the pantograph touches)
 {
@@ -2254,6 +2271,7 @@ const WIRE_CONTACT = DECK + 6.0; // contact wire (what the pantograph touches)
     if (lineY('CH1', z) > DECK + 1 && z < LINES.CH1.buf + 12)
       xL = Math.max(xL, (lineXAt('CH1', z) + lineXAt('CH2', z)) / 2 + 7.6);
     const list = [];
+    GANTRY_LEGS.push([xL, z], [xR, z]);
     latticeLeg(list, xL, z, DECK, WIRE_TOP + 1.4, 0.45);
     latticeLeg(list, xR, z, DECK, WIRE_TOP + 1.4, 0.45);
     trussBeam(list, xL, xR, WIRE_TOP + 1.4, z, 0.9);
@@ -2271,8 +2289,14 @@ const WIRE_CONTACT = DECK + 6.0; // contact wire (what the pantograph touches)
 
   // ---- wires: a sagging messenger up top, a taut contact wire below,
   // joined by vertical droppers — the real twin-wire catenary look
-  const wireMat = new THREE.MeshBasicMaterial({ color: 0x1b1d1f });
-  const dropMat = new THREE.MeshBasicMaterial({ color: 0x33373a });
+  // real wires are 1–2 cm thick: close to they are drawn at that size, further off
+  // they stay about a pixel wide and fade instead of breaking up into dashes
+  const wire = (color, r) => { const m = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false });
+    m.onBeforeCompile = sh => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vThin;').replace('#include <begin_vertex>', `vec3 transformed = position; float wd = distance(cameraPosition, (modelMatrix * vec4(position, 1.)).xyz), wr = max(${r.toFixed(4)}, wd * .00055); transformed += normal * (wr - ${r.toFixed(4)}); vThin = ${r.toFixed(4)} / wr;`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vThin;').replace('#include <opaque_fragment>', 'diffuseColor.a *= clamp(vThin * 1.5 + .12, 0., 1.);\n#include <opaque_fragment>'); };
+    m.customProgramCacheKey = () => 'wire' + r; return m; };
+  const wireMat = wire(0x2b2e30, 0.016), dropMat = wire(0x3a3e41, 0.008);
   function catenary(line, zFrom, zTo) {
     const span = GANTRY_STEP;
     const mPts = [], cPts = [];
@@ -2287,15 +2311,15 @@ const WIRE_CONTACT = DECK + 6.0; // contact wire (what the pantograph touches)
     }
     const mk = (pts, r) => new THREE.Mesh(
       new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length, r, 3, false), wireMat);
-    detailGroup.add(mk(mPts, 0.035));
-    detailGroup.add(mk(cPts, 0.045));
+    detailGroup.add(mk(mPts, 0.016));
+    detailGroup.add(mk(cPts, 0.016));
     // droppers every ~9m, merged into one mesh per line (cheap draw call)
     const drops = [];
     for (let z = zFrom + 4; z < zTo; z += 9) {
       const x = lineXAt(line, z);
       const ph = ((z - zFrom) % span) / span;
       const top = WIRE_TOP - 0.5 * 4 * ph * (1 - ph);
-      const g = new THREE.CylinderGeometry(0.018, 0.018, top - WIRE_CONTACT, 3, 1, true);
+      const g = new THREE.CylinderGeometry(0.008, 0.008, top - WIRE_CONTACT, 3, 1, true);
       g.translate(x, (top + WIRE_CONTACT) / 2 + lineY(line, z) - DECK, z);
       drops.push(g);
     }
@@ -2396,6 +2420,7 @@ function makePeople(N, parent) {
     // ground position, heading, stride phase, 0 standing … 1 walking
     put(x, y, z, yaw, ph, amp, L) {
       const dx = x - cp.x, dy = y - cp.y, dz = z - cp.z, d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < 2.6 && !rig.manual && !rig.free) return;                                                  // nobody walks through the lens
       if (d2 > 72900 || (d2 > 400 && dx * fw.x + dy * fw.y + dz * fw.z < 0)) return;                 // behind us, or too far to make out
       const T = d2 < (L.nr ? 1600 : 1150) && near.n < near.max ? near : far; L.nr = T === near; if (T.n >= T.max) return;
       const n = T.n++, M = T.M, A = T.at, s = L.size, co = Math.cos(yaw) * s, si = Math.sin(yaw) * s, o = n * 16;
@@ -2503,6 +2528,8 @@ const FACADE_GLSL = `
 varying vec3 vOP;
 varying vec3 vON;
 float fcH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// the 2012 lighting scheme: warm lamps on every ledge washing up the wall, fading before the next one
+vec3 fcUp(vec3 op, vec3 n, float bay) { float y = op.y, l = mod(y - .9, 5.1), side = n.x < -.3 ? 1. : abs(n.z) > .5 ? .55 : .10; return vec3(1., .58, .27) * side * (.62 * exp(-l / 2.1) + .30 * exp(-y / 7.) + .16) * (.72 + .28 * cos(6.2832 * op.z / bay)) * (n.y > .6 ? .35 : 1.); }
 float fcA(float e, float x) { float w = max(fwidth(x) * 0.75, 1e-4); return smoothstep(e - w, e + w, x); }
 `;
 function facadeMaterial(windows, bay = STATION_BAY, banded = false) {
@@ -2589,7 +2616,7 @@ function facadeMaterial(windows, bay = STATION_BAY, banded = false) {
 #endif
   diffuseColor.rgb = col;`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix(0.86, 0.1, fcGlass);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= fcLit;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= fcLit; totalEmissiveRadiance += col * fcUp(vOP, on, P) * uNight * uNight * 1.15;');
   };
   return m;
 }
@@ -2602,8 +2629,14 @@ const station = new THREE.Group();
   const facW = facadeMaterial(true), facB = facadeMaterial(true, STATION_BAY, true), facP = facadeMaterial(false);
   glowMats.push(facW, facB);
   const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe6dfd0, roughness: 0.8 });
-  const slateMat = new THREE.MeshStandardMaterial({ color: 0x53555b, roughness: 0.74, metalness: 0.05 });
+  // stone and copper join in the evening light
+  const upBy = (m, k) => { m.onBeforeCompile = sh => { patchStation(sh);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP;\nvarying vec3 vON;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvOP = position; vON = normal;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FACADE_GLSL).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * fcUp(vOP, normalize(vON), 3.4) * uNight * uNight * ${k.toFixed(2)};`); }; m.customProgramCacheKey = () => 'uplit' + k; return m; };
+  upBy(stoneMat, 0.95);
+  const slateMat = new THREE.MeshStandardMaterial({ color: 0x46484e, roughness: 0.82, metalness: 0.0 });
   const copperMat = new THREE.MeshStandardMaterial({ color: 0x5a3b30, roughness: 0.55, metalness: 0.25 });      // still brown: the copper dates from the 2012 restoration
+  upBy(copperMat, 1.6);
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x2a2d32, roughness: 0.6, metalness: 0.3 });
   const winGlass = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.12, emissive: 0xffc680, emissiveIntensity: 0 });
   glowMats.push(winGlass);
@@ -2854,7 +2887,7 @@ float ctN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); 
 float ctI(float x, float a, float b) { return floor(x) * (b - a) + clamp(fract(x) - a, 0., b - a); }
 float ctBox(float x, float f, float a, float b) { return (ctI(x + .5 * f, a, b) - ctI(x - .5 * f, a, b)) / f; }        // how much of this pixel the repeating interval a…b covers
 vec3 cityLamp(vec2 cell, float s, float face) {
-  float kind = hsh(vec3(s, 1.7, 3.1)), pF = kind < .24 ? .3 : kind < .5 ? .45 : kind < .82 ? .88 : .35, pZ = kind < .24 ? .35 : kind < .5 ? .85 : kind < .82 ? .62 : .5;
+  float kind = hsh(vec3(s, 1.7, 3.1)), pF = kind < .24 ? .3 : kind < .5 ? .45 : kind < .82 ? .72 : .35, pZ = kind < .24 ? .35 : kind < .5 ? .8 : kind < .82 ? .55 : .5;
   float band = floor(cell.y / (1. + floor(hsh(vec3(s, face, 5.3)) * 3.)));
   float zw = 3. + floor(hsh(vec3(s, face, cell.y + .5)) * 4.), zone = floor((cell.x + floor(hsh(vec3(s, cell.y, 9.1)) * zw)) / zw);
   float on = step(hsh(vec3(s, face + 11., band)), pF) * step(hsh(vec3(s + face * 7., cell.y, zone)), pZ) * step(.08, hsh(vec3(cell, s + face)));
@@ -3554,6 +3587,11 @@ const cityFar = new THREE.Group();
         const m = new THREE.InstancedMesh(vehicleGeo(k, lo), vehMat, n); m.setColorAt(0, c); m.castShadow = !lo; m.receiveShadow = true; m.frustumCulled = false; m.userData.noFade = m.userData.noOcclude = true; cityNear.add(m); fleet[k + lo] = m;
       }
     }
+    // light thrown on the road by the headlamps: one soft patch per vehicle, only after dark
+    const beamMat = new THREE.MeshBasicMaterial({ color: 0xffe6bd, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, map: once(canvasTex(64, 128, (g, w, h) => {
+      g.fillStyle = '#000'; g.fillRect(0, 0, w, h); for (const x of [0.33, 0.67]) { const q = g.createRadialGradient(w * x, h * 0.80, 2, w * x, h * 0.62, h * 0.55); q.addColorStop(0, 'rgba(255,255,255,.62)'); q.addColorStop(0.35, 'rgba(190,190,190,.3)'); q.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = q; g.fillRect(0, 0, w, h); }
+      const f = g.createLinearGradient(0, h * 0.86, 0, h); f.addColorStop(0, 'rgba(0,0,0,0)'); f.addColorStop(1, '#000'); g.fillStyle = f; g.fillRect(0, 0, w, h); for (const s of [0, 1]) { const e = g.createLinearGradient(s ? w : 0, 0, s ? w * 0.72 : w * 0.28, 0); e.addColorStop(0, '#000'); e.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = e; g.fillRect(0, 0, w, h); } })) });
+    const beams = new THREE.InstancedMesh(new THREE.PlaneGeometry(5.2, 12).rotateX(-Math.PI / 2).rotateY(Math.PI).translate(0, 0.06, 7.2), beamMat, cars.length); beams.frustumCulled = false; beams.renderOrder = 2; beams.userData.noFade = beams.userData.noOcclude = true; cityNear.add(beams);
     for (const v of cars) v.rgb = c.setHex(v.col).toArray();
     const _fw = new THREE.Vector3();
     const green = (n, axis, t) => (Math.floor((t + n.ph) / 20) % 2 === 0) === (axis === 'ns');
@@ -3664,14 +3702,16 @@ const cityFar = new THREE.Group();
       vehU.uLampK.value = lit * ls * 0.6;
       const lk = Math.min(1, lightK() * 1.4); lampHeadMat.color.setRGB(0.6 + 0.4 * lk, 0.6 + 0.32 * lk, 0.56 + 0.12 * lk);
       const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z; camera.getWorldDirection(_fw);
-      for (const k in fleet) fleet[k].count = 0;
+      for (const k in fleet) fleet[k].count = 0; beamMat.opacity = 0.85 * nightBlend; const bm = beams.instanceMatrix.array; let nb = 0;
       for (const v of cars) {
         const dx = v.px - cx, dz = v.pz - cz, d2 = dx * dx + dz * dz + cy * cy;
         if (d2 > 490000 || (d2 > 900 && dx * _fw.x - cy * _fw.y + dz * _fw.z < 0)) continue;
         const m = fleet[v.kind + (d2 > 3600)], o = m.count * 16, M = m.instanceMatrix.array, co = Math.cos(v.yaw), si = Math.sin(v.yaw);
         M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 3] = 0; M[o + 4] = 0; M[o + 5] = 1; M[o + 6] = 0; M[o + 7] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 11] = 0; M[o + 12] = v.px; M[o + 13] = v.py - 0.29; M[o + 14] = v.pz; M[o + 15] = 1;
         m.instanceColor.setXYZ(m.count++, ...v.rgb);
+        if (nightBlend > 0.02 && d2 < 90000 && v.mode !== 'pool') { for (let i = 0; i < 16; i++) bm[nb * 16 + i] = M[o + i]; nb++; }
       }
+      beams.count = nb; beams.visible = nb > 0; if (nb) beams.instanceMatrix.needsUpdate = true;
       for (const k in fleet) { const m = fleet[k]; m.visible = m.count > 0; if (m.visible) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; } }
       if (sigUpdate) sigUpdate();
     }
@@ -3691,6 +3731,15 @@ const cityFar = new THREE.Group();
           const off = e.w / 2 + 0.6;
           lampP.push([e.a.x + e.dx * d + e.dz * off * sd, e.a.z + e.dz * d - e.dx * off * sd, yaw]);
         }
+      }
+      for (const [x, z] of PLAZA_LAMPS) lampP.push([x, z, 0]);
+      // edge lines, lane lines on the wider streets
+      for (const e of live) {
+        const yaw = Math.atan2(e.dx, e.dz), cut = n => n.e.length > 2 ? Math.max(...n.e.map(q => q.w)) / 2 + 5.2 : 1, a = cut(e.a), b = e.len - cut(e.b), y = e.paved ? 0.22 : 0.03; if (b - a < 4) continue;
+        const line = (off, w, d0, d1) => dash.push(new THREE.PlaneGeometry(w, d1 - d0).rotateX(-Math.PI / 2).rotateY(yaw).translate(e.a.x + e.dx * (d0 + d1) / 2 + e.dz * off, y, e.a.z + e.dz * (d0 + d1) / 2 - e.dx * off));
+        for (const sd of [-1, 1]) { line(sd * (e.w / 2 - 0.55), 0.13, a, b); if (e.w >= 14) for (let d = a + 3; d < b - 5; d += 10) line(sd * e.w / 4, 0.13, d, d + 5); }
+        // stop lines across the approaching half (traffic keeps left)
+        if (e.a.e.length > 2) line(-e.w / 4 + 0.1, 0.4, a, a + 0.001); if (e.b.e.length > 2) line(e.w / 4 - 0.1, 0.4, b, b + 0.001);
       }
       for (const n of nodes) {
         if (n.e.length < 3) continue;
@@ -5362,10 +5411,14 @@ function buildTrain(typeKey, solo = false) {
 }
 // put every body / bogie / gangway instance where its car is
 const _gb = new THREE.Matrix4();
+const NOWHERE = new THREE.Matrix4().makeScale(0, 0, 0);
 function placeInstances(t) {
   t.cars.forEach((car, i) => {
     const b = t.bodyOf[i], g = t.gapAfter[i];
-    if (b) { b.body.setMatrixAt(b.k, _gb.multiplyMatrices(car.matrix, car.userData.bn.matrix)); b.gear.setMatrixAt(b.k, car.matrix); }
+    if (b) {
+      if (i === t.cabCar) { b.body.setMatrixAt(b.k, NOWHERE); b.gear.setMatrixAt(b.k, NOWHERE); }      // we are sitting in it
+      else { b.body.setMatrixAt(b.k, _gb.multiplyMatrices(car.matrix, car.userData.bn.matrix)); b.gear.setMatrixAt(b.k, car.matrix); }
+    }
     if (g && g.mesh) g.mesh.setMatrixAt(g.k, _gb.multiplyMatrices(car.matrix, g.m));
   });
   for (const m of t.instanced) {
@@ -5850,6 +5903,26 @@ const gates = (() => {
     well.add(k, platX(P, q.z), Y, q.z, a);
     const e = new PKit(); face(e, 0, -D, z1 - 0.02, 1.7, 2.15, '-z', null, [0.95, 0.88, 0.74]); face(e, 0, -D + 2.2, z1 - 0.03, 1.7, 0.3, '-z', null, C(0x24507e)); L.add(e, platX(P, q.z), Y, q.z, a);
   }));
+  /* the viaduct deck and the Chuo slab run underneath: cut the wells out of them too */
+  {
+    const rects = PLATFORMS.flatMap((P, i) => STAIRS[i].map(q => { const a = Math.atan2(platX(P, q.z + 1) - platX(P, q.z - 1), 2), y = platY(P) + PLAT_Y; return { x: platX(P, q.z), z: q.z, c: Math.cos(a), s: Math.sin(a), y0: y - q.depth + 0.3, y1: y - 0.3 }; }));
+    const planes = [[1, 0, STAIR_HW + 0.02], [-1, 0, STAIR_HW + 0.02], [0, 1, STAIR_LEN / 2], [0, -1, STAIR_LEN / 2]];
+    const clip = (poly, f) => { const o = []; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length], da = f(a), db = f(b); if (da >= 0) o.push(a); if ((da >= 0) !== (db >= 0)) { const k = da / (da - db); o.push(a.map((v, j) => v + (b[j] - v) * k)); } } return o; };
+    for (const m of scene.children) {
+      if (!m.isMesh || m.isInstancedMesh || !m.geometry.attributes.uv) continue; m.geometry.computeBoundingBox(); const B = m.geometry.boundingBox;
+      const near = rects.filter(r => r.y1 > B.min.y && r.y0 < B.max.y && r.x > B.min.x && r.x < B.max.x && r.z > B.min.z && r.z < B.max.z); if (!near.length || m.position.lengthSq()) continue;
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, p = g.attributes.position.array, n = g.attributes.normal.array, u = g.attributes.uv.array, out = []; let hit = false;
+      for (let t = 0; t < p.length / 9; t++) {
+        let polys = [[0, 1, 2].map(k => { const v = t * 3 + k; return [p[v * 3], p[v * 3 + 1], p[v * 3 + 2], n[v * 3], n[v * 3 + 1], n[v * 3 + 2], u[v * 2], u[v * 2 + 1]]; })]; const y = p[t * 9 + 1];
+        if (Math.abs(n[t * 9 + 1]) > 0.7) for (const r of near) if (y > r.y0 && y < r.y1) polys = polys.flatMap(poly => {
+          const D = ([kx, kz, h]) => v => { const dx = v[0] - r.x, dz = v[2] - r.z; return h - (kx * (dx * r.c - dz * r.s) + kz * (dx * r.s + dz * r.c)); };
+          let rest = poly; const keep = []; for (const pl of planes) { const f = D(pl); const o = clip(rest, v => -f(v)); if (o.length > 2) keep.push(o); rest = clip(rest, f); if (rest.length < 3) return [poly]; } hit = true; return keep; });
+        for (const q of polys) for (let k = 1; k < q.length - 1; k++) out.push(q[0], q[k], q[k + 1]);
+      }
+      if (!hit) continue; const G = new THREE.BufferGeometry();
+      G.setAttribute('position', new THREE.Float32BufferAttribute(out.flatMap(v => v.slice(0, 3)), 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(out.flatMap(v => v.slice(3, 6)), 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(out.flatMap(v => v.slice(6)), 2)); m.geometry.dispose(); m.geometry = G;
+    }
+  }
   { const m = well.mesh(mat); m.receiveShadow = true; m.matrixAutoUpdate = false; scene.add(m); }
   frames.forEach((list, k) => { const im = new THREE.InstancedMesh(frameGeo(k ? C(0xd9dcdc) : CREAM), mat, list.length); list.forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; scene.add(im); });
 
@@ -5878,7 +5951,7 @@ const gates = (() => {
   for (const n in rows) setRow(rows[n], 0);
   const solid = S.mesh(mat), lit = L.mesh(glow); solid.castShadow = solid.receiveShadow = true;
   for (const o of [solid, lit]) { o.matrixAutoUpdate = false; props.add(o); }
-  markOccluder(solid);
+  markOccluder(solid); occluderMeshes.push(lit);                    // (the glazed fronts block a view too)
   const want = {};
   return { rows, solid, lit, update() { for (const n in rows) want[n] = 0; for (const t of trains) if (rows[t.line] && t.doorK > want[t.line]) want[t.line] = t.doorK; for (const n in rows) { const k = smooth(want[n]); if (k !== rows[n].k) setRow(rows[n], k); } } };
 })();
@@ -6811,7 +6884,7 @@ const SHORT = {
 };
 const STR = {
   ko: {
-    settings: '부모 설정', title: '도쿄역 철도 시뮬레이터', volume: '음량', voice: '안내 음성',
+    settings: '부모 설정', title: '도쿄역 철도 시뮬레이터', volume: '음량', voice: '안내 음성', cine: '영화 같은 카메라',
     quality: '화질', qlow: '저사양', qmed: '보통', qhigh: '고화질', language: '언어',
     full: '전체 화면', channel: '만든 가족의 유튜브 채널', close: '닫기', on: '켜기', off: '끄기',
     holdHint: '설정은 길게 누르세요',
@@ -6819,7 +6892,7 @@ const STR = {
     card: { auto: '자동' },
   },
   ja: {
-    settings: '保護者の設定', title: '東京駅 鉄道シミュレーター', volume: '音量', voice: '音声アナウンス',
+    settings: '保護者の設定', title: '東京駅 鉄道シミュレーター', volume: '音量', voice: '音声アナウンス', cine: '映画風カメラ',
     quality: '画質', qlow: '低負荷', qmed: '標準', qhigh: '高画質', language: '言語',
     full: '全画面', channel: '作った家族のYouTubeチャンネル', close: '閉じる', on: 'オン', off: 'オフ',
     holdHint: '設定は長押しで開きます',
@@ -6889,6 +6962,7 @@ const rig = {
   pos: new THREE.Vector3(), tgt: new THREE.Vector3(),
   oP: new THREE.Vector3(), oT: new THREE.Vector3(), A: new THREE.Vector3(),
   carry: new THREE.Vector3(), hasCarry: false,
+  eye: new THREE.Vector3(),
   free: false,          // free camera: not tied to any train, never returns on its own
 };
 let followTrain = null;        // the occlusion fader looks at this
@@ -6936,6 +7010,7 @@ function resolveShot(t) {
    cars behind don't shrink away; a normal lens at eye level; wide only in
    the cab. Portrait screens widen it (applyFov). */
 const SHOT_FOV = { overview: 52, plat: 46, nose: 30, side: 32, doors: 40, cab: 62 };
+function setNear(n) { if (camera.near !== n) { camera.near = n; camera.updateProjectionMatrix(); } }
 function applyFov(f) {
   const a = camera.aspect;
   const want = f * (a < 1 ? Math.min(1.32, 1 + (1 - a) * 0.6) : 1);
@@ -6988,7 +7063,7 @@ function shotPose(t, shot, P, T, A) {
     // at the rail level 70m ahead, so the view tips with the gradient
     const eye = shink ? SHINK[t.carProf[sg > 0 ? 0 : t.cars.length - 1]].cabEye : [-0.45, 3.25];
     frameAt(t, ls - sg * eye[0], _fb);
-    P.set(_fb.x, _fb.y + eye[1], _fb.z);
+    P.set(_fb.x, _fb.y + eye[1], _fb.z); rig.eye.copy(P);
     frameAt(t, ls + sg * 70, _fb);
     T.set(_fb.x, _fb.y + 2.2, _fb.z);
     return;
@@ -7211,6 +7286,255 @@ const freeCam = (() => {
   return { enter, leave, update, tap, stopGlide: () => { glide = null; }, keys, MOVE };
 })();
 
+/* ---------- the driver's cab ----------
+   In the driver's view the leading car itself is left out (one would look
+   at the inside of its shell) and this stands in: window posts, a sun
+   visor, the desk with its two handles, and a display with the speed. */
+const cab = (() => {
+  const g = new THREE.Group(); g.visible = false; scene.add(g); let on = null, idx = -1, shown = -1;
+  const dark = new THREE.MeshStandardMaterial({ color: 0x23272b, roughness: 0.85 }), mid = new THREE.MeshStandardMaterial({ color: 0x4a5056, roughness: 0.6 }), metal = new THREE.MeshStandardMaterial({ color: 0xb9bdc0, roughness: 0.35, metalness: 0.6 });
+  const b = (list, w, h, d, x, y, z, rx = 0, rz = 0) => list.push(new THREE.BoxGeometry(w, h, d).rotateX(rx).rotateZ(rz).translate(x, y, z)), D = [], M = [], K = [];
+  b(D, 3.0, 0.7, 0.6, 0, -0.82, 1.15); b(D, 2.9, 0.10, 0.34, 0, -0.45, 1.36, 0.12); b(D, 3.0, 0.26, 0.7, 0, 0.66, 1.05, -0.25); for (const s of [-1, 1]) { b(D, 0.13, 1.5, 0.16, s * 1.18, 0.08, 1.28, -0.2, s * 0.10); b(D, 0.5, 1.8, 0.2, s * 1.62, -0.1, 0.95); }
+  b(M, 2.5, 0.05, 0.46, 0, -0.45, 0.92, 0.36); b(M, 1.34, 0.03, 0.05, 0.03, -0.212, 1.12); for (let i = 0; i < 7; i++) b(M, 0.05, 0.03, 0.04, -0.98 + i * 0.075, -0.43, 0.95, 0.36);
+  K.push(new THREE.CylinderGeometry(0.018, 0.022, 0.16, 8).translate(-0.72, -0.36, 0.86), new THREE.CylinderGeometry(0.022, 0.022, 0.2, 8).rotateZ(Math.PI / 2).translate(-0.72, -0.28, 0.86), new THREE.CylinderGeometry(0.018, 0.022, 0.13, 8).translate(0.82, -0.38, 0.86), new THREE.SphereGeometry(0.035, 10, 8).translate(0.82, -0.30, 0.86));
+  b(K, 0.012, 0.62, 0.012, 0.28, -0.12, 1.36, 0, 0.9);                                                    // the wiper, parked
+  for (const [l, m] of [[D, dark], [M, mid], [K, metal]]) g.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(l.map(q => q.toNonIndexed())), m));
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128; const x = c.getContext('2d'), tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  for (const [u, px] of [[0, -0.30], [0.5, 0.36]]) { const p = new THREE.PlaneGeometry(0.58, 0.24), uv = p.attributes.uv; for (let i = 0; i < 4; i++) uv.setX(i, u + uv.getX(i) * 0.5); g.add(new THREE.Mesh(p.rotateY(Math.PI).rotateX(0.42).translate(px, -0.335, 1.055), new THREE.MeshBasicMaterial({ map: tex }))); }
+  g.traverse(o => { if (o.isMesh) o.receiveShadow = false; o.frustumCulled = false; });
+  function draw(v, t) {
+    x.fillStyle = '#05080a'; x.fillRect(0, 0, 512, 128); x.textBaseline = 'middle'; const lim = t.type.shink ? 120 : 95;
+    x.fillStyle = '#1f6f3a'; x.fillRect(12, 96, 232, 14); x.fillStyle = '#58e07a'; x.fillRect(12, 96, 232 * Math.min(1, v / lim), 14); x.fillStyle = '#e9f6ee'; x.font = 'bold 62px Arial'; x.textAlign = 'right'; x.fillText(String(v), 150, 50); x.font = '22px Arial'; x.textAlign = 'left'; x.fillStyle = '#9fb8a8'; x.fillText('km/h', 160, 62); x.fillStyle = '#ffb02e'; x.font = 'bold 20px Arial'; x.fillText('ATC', 186, 28);
+    x.fillStyle = '#0d1a26'; x.fillRect(262, 6, 244, 116); x.fillStyle = '#cfe6ff'; x.font = 'bold 24px "Noto Sans CJK JP","Yu Gothic",sans-serif'; x.fillText(t.cards.map(q => SHORT.ja[q]).join('・'), 274, 30, 226); x.fillStyle = '#7fd0ff'; for (let i = 0; i < t.cars.length; i++) { x.fillStyle = t.doorK > 0.05 ? '#ff7a4a' : '#5fbf7a'; x.fillRect(274 + i * (220 / t.cars.length), 58, 220 / t.cars.length - 3, 20); } x.fillStyle = '#9fb8c8'; x.font = '18px "Noto Sans CJK JP","Yu Gothic",sans-serif'; x.fillText(t.doorK > 0.05 ? 'ドア 開' : 'ドア 閉', 274, 100); tex.needsUpdate = true;
+  }
+  return {
+    // t: the train we are driving, or null; P: the driver's eye
+    set(t, P) {
+      const i = t ? (runSign(t) > 0 ? 0 : t.cars.length - 1) : -1;
+      if (t !== on || i !== idx) { if (on) { on.cabCar = -1; on.cars[idx].visible = true; placeInstances(on); } on = t; idx = i; shown = -1; if (t) { t.cabCar = i; t.cars[i].visible = false; placeInstances(t); } g.visible = !!t; }
+      if (!t) return; frameAt(t, leadS(t), _cf); g.position.copy(P); g.position.y -= 0.09; g.rotation.set(-Math.atan(_cf.slope), Math.atan2(_cf.fx, _cf.fz), 0, 'YXZ');
+      const v = Math.round(t.speed * 3.6), k = v * 2 + (t.doorK > 0.05 ? 1 : 0); if (k !== shown) { shown = k; draw(v, t); }
+    },
+  };
+})();
+const _cf = { x: 0, y: 0, z: 0, fx: 0, fz: 1, slope: 0 };
+
+/* ---------- the film crew ----------
+   What "auto" shows. Not one set of framings but takes, the way an
+   open-world game films a journey: a camera left standing by the track on
+   a long lens, one bolted to the car side, one skimming the rail beside a
+   bogie, a crane, a helicopter, someone on the platform, the street
+   outside. Each take is dealt at random for what the train is doing, never
+   the same kind twice running, and is only used after checking (one ray a
+   frame, while the take before is still on) that the train will really be
+   in view. An operator holds the camera: he aims through a spring, a
+   little late and a little past; leaves room in front of a moving train;
+   zooms late; breathes; and is shaken as it thunders by. Between takes it
+   simply cuts — sooner when something hides the train or it changes what
+   it is doing. */
+const cine = (() => {
+  const R = (a, b) => a + Math.random() * (b - a), sgn = () => (Math.random() < 0.5 ? -1 : 1), RAD = Math.PI / 180, clamp = THREE.MathUtils.clamp;
+  const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 1;
+  const hash = i => { const s = Math.sin(i * 127.1) * 43758.5453; return s - Math.floor(s); };
+  const n1 = (t, k) => { t += k * 57.31; const i = Math.floor(t), f = t - i, u = f * f * (3 - 2 * f); return (hash(i) * (1 - u) + hash(i + 1) * u) * 2 - 1; };
+  const F = { x: 0, y: 0, z: 0, fx: 0, fz: 1, slope: 0 }, G = { ...F }, H = { ...F };
+  const halfW = t => t.carDoor[0].x;
+  // where the leading cab will be `d` seconds from now
+  function ahead(t, d) {
+    let s = t.sHead, v = t.speed; const vm = t.type.maxSpeed;
+    if (t.state === 'enter') for (let k = 0; k < d; k += 0.2) { const left = t.sStop - s; if (left < 0.1) break; v = left < t.brakeDist ? Math.max(1.2, vm * Math.sqrt(left / t.brakeDist)) : vm; s += Math.min(left, v * 0.2); }
+    else if (t.state === 'depart' || t.state === 'departRev') for (let k = 0; k < d; k += 0.2) { v = Math.min(vm, v + 0.44); s += (t.state === 'depart' ? 1 : -1) * v * 0.2; }
+    return runSign(t) > 0 ? s : s - t.len;
+  }
+  const off = (f, side) => [f.fz * side, -f.fx * side];            // unit vector to one side of the track
+  // the floor under a point: platform, viaduct deck or street
+  function floorAt(x, z, y) {
+    for (const p of PLATFORMS) if (z > p.z0 && z < p.z1 && Math.abs(x - platX(p, z)) < 2.6 * platTaper(p, z) && Math.abs(y - platY(p) - PLAT_Y) < 5) return platY(p) + PLAT_Y;
+    const e = corridorEdges(z); if (x > e.left && x < e.right) return (y > DECK + 5.5 && Math.abs(x - (lineXAt('CH1', z) + lineXAt('CH2', z)) / 2) < 6 && z < LINES.CH1.buf + 8 ? lineY('CH1', z) : DECK) + 0.35;
+    return 0.1;
+  }
+  // may a camera stand here? not on a track, in a platform, a roof, a deck or a house
+  function free(p) {
+    const e = corridorEdges(p.z); if (p.y < 34 && (p.x < e.left - 0.5 || p.x > e.right + 0.5)) return false;
+    if (Math.abs(p.z) > 460 || p.y < DECK + 0.5) return false;
+    for (const l in LINES) { const [a, b] = lineSpan(l); if (p.z < a || p.z > b) continue; const y = lineY(l, p.z); if (p.y > y - 1.3 && p.y < y + 5.4 && Math.abs(p.x - lineXAt(l, p.z)) < 1.78) return false; }
+    for (const q of PLATFORMS) { if (p.z < q.z0 - 1 || p.z > q.z1 + 1) continue; const d = Math.abs(p.x - platX(q, p.z)), y = p.y - platY(q) - PLAT_Y; if (d < 2.75 * platTaper(q, p.z) && y > -2 && y < 0.35) return false; if (d < 7.6 && y > 4.6 && y < 7.1) return false; if (d < 2.5 && y > 2.4 && y < 4.3) return false; }
+    if (p.z < LINES.CH1.buf + 11 && Math.abs(p.x - (lineXAt('CH1', p.z) + lineXAt('CH2', p.z)) / 2) < 7.2) { const y = p.y - lineY('CH1', p.z); if (lineY('CH1', p.z) > DECK + 1.5 && y > -1.6 && y < 0.3) return false; }
+    return true;
+  }
+  // does a catenary mast stand in the picture's middle?
+  const masted = (P, T) => { const dx = T.x - P.x, dz = T.z - P.z, L = Math.hypot(dx, dz) || 1; for (const [x, z] of GANTRY_LEGS) { const a = ((x - P.x) * dx + (z - P.z) * dz) / L; if (a > 0 && a < L && a < 40 && Math.abs((x - P.x) * dz - (z - P.z) * dx) / L < 0.6 + a * 0.05) return true; } return false; };
+  function sit(t) {
+    if (!t || !t.group.visible) return 'none';
+    if (t.state === 'enter') return t.sStop - t.sHead > 230 ? 'come' : 'arrive';
+    if (t.state === 'depart' || t.state === 'departRev') return t.speed < 9 ? 'start' : 'go';
+    return 'stand';
+  }
+  // what suits the moment, and how often
+  const DECK_OF = {
+    come:   { roadside: 5, lead: 3, heli: 2.5, vantage: 2.5, wheel: 1.5, mount: 2, cab: 1 },
+    arrive: { platform: 4, roadside: 3, crane: 2, wheel: 2, mount: 1.5, lead: 1.5, vantage: 1 },
+    stand:  { doors: 3, portrait: 3.5, platform: 2.5, crane: 2.2, vantage: 1.2, city: 2 },
+    start:  { wheel: 3.5, platform: 2.5, portrait: 2, crane: 2, roadside: 1.5, mount: 1.5 },
+    go:     { roadside: 4, mount: 3, lead: 2, heli: 2.5, wheel: 2, vantage: 2.5, cab: 1 },
+    none:   { city: 5, vantage: 1 },
+  };
+  /* Each maker returns { dur, pos(τ, s, P), aim(τ, s, T, P), fov, … } or null.
+     s = where the leading cab is; every point is worked out from the
+     track, so a camera that travels with the train takes its curves too. */
+  const make = {
+    // planted by the track: a long lens on the headlights, then the whip past
+    roadside(t) {
+      const sg = runSign(t), hit = R(2.4, 4.6); let sc = ahead(t, hit); if (t.state === 'enter' && sc > t.sStop - 14) sc = t.sStop + R(5, 18); if (t.state === 'depart' && t.speed < 9) sc += R(10, 40);
+      frameAt(t, sc, F); const side = sgn(), d = R(3.0, 9), [px, pz] = off(F, side), x = F.x + px * d, z = F.z + pz * d, y = floorAt(x, z, F.y) + (Math.random() < 0.55 ? R(0.55, 1.1) : R(1.5, 3.2)), size = R(3.4, 6.4), fx = F.fx, fz = F.fz;
+      return { dur: hit + R(2.4, 4.2), stiff: R(4, 6.5), hand: 1, buzz: 1, tight: 0.8, track: true, pos: (k, s, P) => P.set(x, y, z),
+        aim: (k, s, T, P) => { frameAt(t, s, G); const q = (G.x - P.x) * fx + (G.z - P.z) * fz; frameAt(t, s - sg * clamp((q + 9) * 0.75, 1, Math.min(60, t.len * 0.4)), G); T.set(G.x, G.y + 1.9, G.z); },
+        fov: (k, dist) => clamp(2 * Math.atan(size / dist) / RAD, 10, 56) };
+    },
+    // running ahead of the face and slowly losing ground
+    lead(t, still) {
+      const sg = runSign(t), side = sgn(), a = still ? R(6, 15) : R(10, 22), lat = R(2.6, 7) * side, h = Math.random() < 0.4 ? R(0.7, 1.4) : R(1.8, 4.4), dr = still ? R(-0.25, 0.25) : R(0.4, 1.7), sw = R(-0.45, 0.45), up = R(-0.05, 0.22), f = still ? R(24, 40) : R(26, 44), back = R(1, 7);
+      const y0 = (() => { frameAt(t, leadS(t) + sg * a, F); const [px, pz] = off(F, 1); return Math.max(0, floorAt(F.x + px * lat, F.z + pz * lat, F.y) - F.y); })();
+      return { dur: R(5, 9), stiff: R(3, 5), hand: still ? 0.55 : 0.8, buzz: still ? 0 : 0.35, pos: (k, s, P) => { frameAt(t, s + sg * Math.max(4.5, a - dr * k), G); const [px, pz] = off(G, 1), l = lat + sw * k; P.set(G.x + px * l, G.y + y0 + h + up * k, G.z + pz * l); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 2.0, G.z); }, fov: () => f };
+    },
+    portrait: t => make.lead(t, true),
+    // a hand's breadth above the ballast, beside a bogie
+    wheel(t) {
+      const sg = runSign(t), side = sgn(), i = 0.5 + ((Math.random() * Math.min(3, t.cars.length)) | 0), w = halfW(t) + R(0.55, 1.0), h = R(0.45, 0.95), fwd = Math.random() < 0.7 ? 1 : -1, f = R(46, 60), slip = R(-0.9, 0.9), look = R(9, 22);
+      return { dur: R(4, 7), stiff: 9, hand: 0.5, buzz: 1.2, ride: true, tight: 0.35, pos: (k, s, P) => { frameAt(t, s - sg * (i * t.carLen + 2 - slip * k), G); const [px, pz] = off(G, side); P.set(G.x + px * w, G.y + RAIL_Y + h, G.z + pz * w); }, aim: (k, s, T) => { frameAt(t, s - sg * (i * t.carLen + 2 - slip * k) + sg * fwd * look, G); const [px, pz] = off(G, side), l = halfW(t) * 0.8; T.set(G.x + px * l, G.y + 1.5, G.z + pz * l); }, fov: () => f };
+    },
+    // bolted to the body side, the train curving away in front (or behind)
+    mount(t) {
+      const sg = runSign(t), side = sgn(), i = R(0.9, 2.6), w = halfW(t) + R(0.42, 0.7), h = R(2.2, 3.3), fwd = Math.random() < 0.65 ? 1 : -1, f = R(44, 62);
+      return { dur: R(4.5, 7.5), stiff: 10, hand: 0.35, buzz: 0.8, ride: true, tight: 0.3, pos: (k, s, P) => { frameAt(t, s - sg * i * t.carLen, G); const [px, pz] = off(G, side); P.set(G.x + px * w, G.y + h, G.z + pz * w); }, aim: (k, s, T) => { frameAt(t, s - sg * i * t.carLen + sg * fwd * 34, G); const [px, pz] = off(G, side); T.set(G.x + px * 1.2, G.y + 2.0, G.z + pz * 1.2); }, fov: () => f };
+    },
+    // rising off the ground
+    crane(t) {
+      const sg = runSign(t), side = sgn(), a = R(4, 16), lat = R(3, 6), h0 = R(0.7, 1.6), h1 = R(5.5, 12), out = R(1, 7), dur = R(6, 9), f = R(34, 48), back = R(0, 14), down = Math.random() < 0.3; frameAt(t, ahead(t, 1), F); const f0 = { ...F };
+      const base = floorAt(f0.x + off(f0, side)[0] * lat, f0.z + off(f0, side)[1] * lat, f0.y);
+      return { dur, stiff: 3, hand: 0.4, buzz: 0.3, pos: (k, s, P) => { let u = clamp(k / dur, 0, 1); u = u * u * (3 - 2 * u); if (down) u = 1 - u; const [px, pz] = off(f0, side), l = lat + out * u; P.set(f0.x + f0.fx * a + px * l, base + h0 + (h1 - h0) * u, f0.z + f0.fz * a + pz * l); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 2, G.z); }, fov: () => f };
+    },
+    // a helicopter on a long lens
+    heli(t) {
+      const sg = runSign(t), r = R(75, 150), alt = R(34, 80), az = R(0, 6.28), da = R(0.6, 2.4) * RAD * sgn(), f = R(13, 25), back = R(0, t.len * 0.35), lag = R(-2, 3); let ax = 0, az0 = 0, ay = 0, init = false;
+      return { dur: R(6, 10), stiff: 2.2, hand: 0.35, sway: 1, pos: (k, s, P) => { frameAt(t, s - sg * back, G); if (!init) { ax = G.x; az0 = G.z; ay = G.y; init = true; } P.set(G.x + Math.cos(az + da * k) * r + G.fx * lag * k, G.y + alt, G.z + Math.sin(az + da * k) * r + G.fz * lag * k); void ax; void ay; void az0; }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
+    },
+    // someone waiting on the platform
+    platform(t) {
+      const p = platformOf(t.line), sg = runSign(t), u = t.state === 'enter' ? R(-6, t.len * 0.55) : R(0, t.len * 0.5), z0 = (frameAt(t, (sg > 0 || t.state === 'enter' ? t.sStop - u : t.sStop - t.len + u), F), F.z), s0 = Math.sign(platX(p, z0) - F.x) || 1, l = Math.random() < 0.6 ? s0 * R(1.45, 1.8) : -s0 * R(1.45, 1.75), h = R(1.15, 1.75), v = R(-0.45, 0.45), f = R(30, 48), y = platY(p) + PLAT_Y; if (platTaper(p, z0) < 0.9) return null;
+      return { dur: R(5, 9), stiff: R(2.6, 4.4), hand: 1.15, buzz: 0.8, tight: 1, onDeck: true, pos: (k, s, P) => { const z = z0 + v * k; P.set(platX(p, z) + l, y + h, z); }, aim: (k, s, T, P) => { // the face while it comes; its side once it is beside us
+        frameAt(t, s, G); const q = (G.x - P.x) * G.fx + (G.z - P.z) * G.fz; frameAt(t, s - sg * clamp(q + 16, 0, t.len * 0.5), G); T.set(G.x, G.y + 2.2, G.z); }, fov: () => f };
+    },
+    // people and open doors
+    doors(t) {
+      if (t.doorK < 0.5) return null; const p = platformOf(t.line), i = (Math.random() * t.doorLocal.length) | 0, D = doorWorld(t, i, new THREE.Vector3(), 0).clone(); if (D.z < p.z0 + 14 || D.z > p.z1 - 14) return null;
+      const dz = R(4.5, 11) * sgn(), l = (Math.sign(platX(p, D.z) - D.x) || 1) * R(-0.4, 1.7), y = platY(p) + PLAT_Y, h = R(1.05, 1.7), v = -Math.sign(dz) * R(0.1, 0.45), f = R(22, 38);
+      return { dur: R(4.5, 8), stiff: 2.6, hand: 0.9, tight: 1, onDeck: true, pos: (k, s, P) => { const z = D.z + dz + v * k; P.set(platX(p, z) + (Math.abs(l) < 1.35 ? Math.sign(l || 1) * 1.5 : l), y + h, z); }, aim: (k, s, T) => T.set(D.x, y + 1.15, D.z), fov: () => f };
+    },
+    // places with a view over the yard
+    vantage(t) {
+      const spots = [[-84, 33.4, 140], [-79, 32.8, 128], [platX(PLATFORMS[4], PLATFORMS[4].z0) + 1, 14, PLATFORMS[4].z0 - 12], [platX(PLATFORMS[3], PLATFORMS[3].z1), 13.4, PLATFORMS[3].z1 + 16], [26, 30, 190], [-34, 27, -190], [40, 24, -150], [6, 38, 260], [-6, 46, -290], [58, 44, 40]];
+      const v = spots[(Math.random() * spots.length) | 0], mv = [R(-0.5, 0.5), R(-0.05, 0.12), R(-0.5, 0.5)], sg = runSign(t), back = R(0, t.len * 0.4), z = R(5, 13);
+      return { dur: R(6, 10), stiff: 2.4, hand: 0.6, any: true, pos: (k, s, P) => P.set(v[0] + mv[0] * k, v[1] + mv[1] * k, v[2] + mv[2] * k), aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: (k, dist) => clamp(2 * Math.atan(z / dist) / RAD, 7, 40) };
+    },
+    cab(t) {
+      const e = new THREE.Vector3(), g = new THREE.Vector3(), a = new THREE.Vector3();
+      return { dur: R(4.5, 7), stiff: 7, hand: 0.35, buzz: 0.5, cab: true, any: true, sure: true, pos: (k, s, P) => { const f = rig.shotFov; shotPose(t, 'cab', e, g, a); rig.shotFov = f; P.copy(e); }, aim: (k, s, T) => T.copy(g), fov: () => 60 };
+    },
+    // the station and the streets round it
+    city() {
+      const L = [
+        { p: [-138, 1.6, 4], q: [-130, 2.0, 2], a: [-75, 13, 1], b: [-75, 15, 0], f: [34, 30] }, { p: [-108, 1.3, 20], q: [-105, 1.3, 14], a: [-74, 17, -4], b: [-74, 21, 0], f: [30, 24] },
+        { p: [-126, 1.6, -30], q: [-120, 1.7, -38], a: [-72, 14, -82], b: [-72, 22, -85], f: [38, 30] }, { p: [-121, 9, -99], q: [-118, 10, -95], a: [-76, 18.6, -85], b: [-76, 18.8, -85], f: [15, 12] },
+        { p: [-137, 0.9, -16], q: [-133, 0.9, -16], a: [-90, 2.2, 6], b: [-84, 2.4, -2], f: [26, 26] }, { p: [-204.4, 1.6, 150], q: [-204.4, 1.6, 143], a: [-214, 9, 0], b: [-213, 6, 0], f: [40, 36] },
+        { p: [-84, 34, 134], q: [-81, 34.5, 130], a: [-66, 16, 20], b: [-62, 14, -30], f: [34, 30] }, { p: [-30, 78, 210], q: [-14, 80, 205], a: [0, 12, 0], b: [6, 12, -20], f: [34, 32] }, { p: [-150, 62, 60], q: [-150, 60, 40], a: [-60, 12, -10], b: [-58, 12, -30], f: [30, 28] },
+        { p: [163, 2.2, 120], q: [161, 2.2, 112], a: [112, 26, 30], b: [112, 24, 20], f: [44, 40] },
+      ], c = L[(Math.random() * L.length) | 0], dur = R(6, 9);
+      return { dur, stiff: 2.2, hand: 0.7, any: true, away: true, pos: (k, s, P) => { const u = k / dur; P.set(lerp(c.p[0], c.q[0], u), lerp(c.p[1], c.q[1], u), lerp(c.p[2], c.q[2], u)); }, aim: (k, s, T) => { const u = k / dur, e = u * u * (3 - 2 * u); T.set(lerp(c.a[0], c.b[0], e), lerp(c.a[1], c.b[1], e), lerp(c.a[2], c.b[2], e)); }, fov: k => lerp(c.f[0], c.f[1], k / dur) };
+    },
+  };
+  const dealt = [], _p = new THREE.Vector3(), _t = new THREE.Vector3();
+  function deal(where, t, bans) {
+    const w = { ...DECK_OF[where] }; if (rig.selType && where !== 'none') delete w.city; if (t && t.unitCars.length > 1 && w.mount) w.mount *= 0.7;
+    for (const k of bans) delete w[k]; dealt.slice(-3).forEach((k, i, a) => { if (w[k]) w[k] *= i === a.length - 1 ? 0 : i === a.length - 2 ? 0.25 : 0.6; });
+    let sum = 0; for (const k in w) sum += w[k]; let r = Math.random() * sum; for (const k in w) if ((r -= w[k]) <= 0) return k; return Object.keys(w)[0];
+  }
+  // one step per frame: try takes until one works (or, after many, the least bad)
+  function* planner(t, where) {
+    const bans = new Set(); let spare = null;
+    for (let n = 0; n < 26; n++) {
+      const kind = deal(where, t, bans); if (!kind) break;
+      const c = make[kind](t); if (!c) { if (n % 3 === 2) bans.add(kind); continue; } c.kind = kind; c.where = where; c.train = t;
+      if (c.sure) return c; let ok = 0, bad = false;
+      for (const u of [0.04, 0.45, 0.85]) {
+        const k = u * c.dur, s = t && t.group.visible ? ahead(t, k + 0.6) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p);
+        if (!c.any && !free(_p)) { bad = true; break; }
+        if (c.away) { ok++; continue; }
+        if (!c.ride && noseBlocked(t, [_p.x, _p.y, _p.z], _t.x, _t.y, _t.z)) { if (u < 0.1) { bad = true; break; } continue; }
+        if (!lineBlocked(_t, _p) && !(u < 0.5 && !c.ride && masted(_p, _t))) ok++; else if (u < 0.1) { bad = true; }
+        yield; if (bad) break;
+      }
+      if (!bad && ok >= 2) return c; if (!bad && !spare) spare = c; yield;
+    }
+    return spare;
+  }
+  const S = { take: null, k: 0, next: null, plan: null, planFor: '', yaw: 0, pitch: 0, vy: 0, vp: 0, py: 0, pp: 0, fov: 45, roll: 0, seed: 1, hid: 0, look: 0, cutIn: 0 };
+  const _P = new THREE.Vector3(), _T = new THREE.Vector3(), _d = new THREE.Vector3(), wrap = a => a - Math.round(a / 6.2831853) * 6.2831853;
+  const keyOf = t => (t ? trains.indexOf(t) : -1) + sit(t);
+  function think(t) {
+    const key = keyOf(t); if (S.planFor !== key) { S.plan = planner(t, sit(t)); S.planFor = key; S.next = null; }
+    if (S.plan && !S.next) { const r = S.plan.next(); if (r.done) { S.plan = null; S.next = r.value || null; if (!r.value) S.planFor = ''; } }
+  }
+  function cut(t) {
+    const c = S.next; S.take = c; S.next = null; S.planFor = ''; S.k = 0; S.hid = 0; S.cutIn = 0; S.seed = Math.random() * 50; dealt.push(c.kind); if (dealt.length > 6) dealt.shift();
+    const s = t && t.group.visible ? leadS(t) : 0; c.pos(0, s, _P); c.aim(0, s, _T, _P); _d.copy(_T).sub(_P); const dist = _d.length();
+    S.py = S.yaw = Math.atan2(_d.x, _d.z); S.pp = S.pitch = Math.asin(clamp(_d.y / dist, -1, 1)); S.vy = S.vp = 0; S.fov = c.fov(0, dist);
+    // he hasn't quite found it yet
+    S.yaw += R(-0.05, 0.05) * S.fov * RAD; S.pitch += R(-0.04, 0.03) * S.fov * RAD; S.lean = R(-1.1, 1.1) * (c.hand > 0.7 ? 1 : 0.4); S.cx = R(-0.07, 0.07); S.cyo = R(-0.02, 0.06); S.lx = 0; S.fresh = true;
+  }
+  return {
+    get on() { return prefs.cine !== false; }, S, dealt, sit,
+    get take() { return S.take; },
+    // a held camera for the plain shots too
+    breathe(now, k) { const a = 0.32 * RAD * k * calm * clamp(camera.fov / 40, 0.4, 1.2); camera.rotateY(a * (n1(now * 0.4, 3) + n1(now * 1.4, 5) * 0.35)); camera.rotateX(a * (n1(now * 0.36, 7) + n1(now * 1.6, 9) * 0.35)); camera.rotateZ(a * n1(now * 0.28, 11)); },
+    reset() { S.take = S.next = S.plan = null; S.planFor = ''; },
+    // → true when it has placed the camera
+    update(t, dt, now) {
+      think(t); const c = S.take;
+      if (c) {
+        const live = c.away || (c.train === t && t && t.group.visible); if (c.train !== t && !c.away) S.cutIn = S.cutIn || 0.01;
+        if (!c.away && live && sit(t) !== c.where && !S.cutIn && !(c.kind === 'platform' || (c.kind === 'cab' && c.where !== 'come'))) S.cutIn = S.k + R(0.5, 1.8);              // cut on the action
+        if (S.hid > 1.0 || S.k > c.dur) S.cutIn = S.cutIn || S.k; if (!live && !c.away) S.cutIn = 0.01;
+      }
+      if (S.next && (!c || (S.cutIn && S.k >= S.cutIn))) cut(t);
+      const q = S.take; if (!q || (!q.away && !(q.train && q.train.group.visible))) return false; if (S.k > q.dur + 6) { S.take = null; return false; }
+      S.k += dt; const k = S.k, tr = q.away ? null : q.train, s = tr ? leadS(tr) : 0; q.pos(k, s, _P); q.aim(k, s, _T, _P);
+      _d.copy(_T).sub(_P); const dist = Math.max(1, _d.length()); let yw = Math.atan2(_d.x, _d.z), pt = Math.asin(clamp(_d.y / dist, -1, 1));
+      // zoom late; never let the picture fill completely
+      const want = q.fov(k, dist); S.fov += (want - S.fov) * (1 - Math.exp(-dt * (want > S.fov ? 2.6 : 1.1)));
+      const hf = S.fov * camera.aspect;
+      // room in front of a moving train
+      let lead = 0; if (tr && tr.speed > 2 && !q.ride && !q.cab) { frameAt(tr, s, H); lead = (Math.cos(yw) * H.fx - Math.sin(yw) * H.fz) * clamp(tr.speed / 14, 0, 1) * 0.11; }
+      S.lx += (lead + S.cx - S.lx) * (1 - Math.exp(-dt * 1.4)); yw += S.lx * Math.min(hf, 70) * RAD; pt -= S.cyo * S.fov * RAD;
+      // the operator: a spring with some feed-forward, so he lags and overshoots a little
+      const ry = wrap(yw - S.py) / Math.max(dt, 1e-3), rp = (pt - S.pp) / Math.max(dt, 1e-3); S.py = yw; S.pp = pt; const w = q.stiff, z = 0.72, ff = S.fresh ? 0 : 0.72; S.fresh = false;
+      for (let i = 0, n = Math.ceil(dt / 0.012), h = dt / n; i < n; i++) { S.vy += (w * w * wrap(yw - S.yaw) + 2 * z * w * (ff * ry - S.vy)) * h; S.yaw += S.vy * h; S.vp += (w * w * (pt - S.pitch) + 2 * z * w * (ff * rp - S.vp)) * h; S.pitch += S.vp * h; }
+      // breath, hands, and the ground shaking as it goes past
+      const hand = q.hand * calm, sd = S.seed, zoom = clamp(S.fov / 40, 0.35, 1.2), amp = hand * 0.55 * zoom * RAD;
+      let near = 1e9; if (tr && tr.speed > 1) for (const cr of tr.cars) near = Math.min(near, cr.position.distanceTo(_P)); const rumble = (q.buzz || 0) * calm * clamp((tr ? tr.speed : 0) / 22, 0, 1) * Math.exp(-Math.max(0, near - 4) / 11);
+      const sy = amp * (n1(now * 0.42, sd) * 1.5 + n1(now * 1.35, sd + 3) * 0.55 + n1(now * 4.1, sd + 5) * 0.10) + rumble * 0.0042 * zoom * n1(now * 13, sd + 7), sp = amp * (n1(now * 0.37, sd + 11) * 1.1 + n1(now * 1.6, sd + 13) * 0.5 + n1(now * 4.7, sd + 17) * 0.12) + rumble * 0.0055 * zoom * n1(now * 15, sd + 19);
+      const roll = (S.lean * 0.7 + n1(now * 0.3, sd + 23) * 0.9 * hand + (q.sway || 0) * n1(now * 0.21, sd + 29) * 1.6 + rumble * 0.5 * n1(now * 11, sd + 31)) * RAD * calm - clamp(S.vy, -1, 1) * 0.018 * hand;
+      const b = 0.022 * hand; _P.x += b * n1(now * 0.6, sd + 37) + rumble * 0.012 * n1(now * 14, sd + 41); _P.y += b * 0.8 * n1(now * 0.75, sd + 43) + rumble * 0.016 * n1(now * 16, sd + 47) + (q.sway || 0) * 0.6 * n1(now * 0.25, sd + 51); _P.z += b * n1(now * 0.55, sd + 53);
+      const Y = S.yaw + sy, X = clamp(S.pitch + sp, -1.5, 1.5); _d.set(Math.sin(Y) * Math.cos(X), Math.sin(X), Math.cos(Y) * Math.cos(X));
+      camera.position.copy(_P); rig.pos.copy(_P); rig.tgt.copy(_P).addScaledVector(_d, clamp(dist, 6, 260)); camera.lookAt(rig.tgt); camera.rotateZ(roll); controls.target.copy(rig.tgt); rig.fov = S.fov; applyFov(S.fov); setNear(q.ride ? 0.22 : 0.5);
+      if (Math.abs(_P.z) > 440 && !q.away) S.hid = 9;                       // running out of town
+      // lost behind something for more than a moment? cut
+      if (!q.away && !q.cab && !q.ride && (S.look -= dt) <= 0) { S.look = 0.3; S.hid = lineBlocked(_T, _P) || noseBlocked(tr, [_P.x, _P.y, _P.z], _T.x, _T.y, _T.z) ? S.hid + 0.3 : Math.max(0, S.hid - 0.6); }
+      rig.cur = q.cab ? 'cab' : 'cine'; return true;
+    },
+  };
+})();
+
 const _P = new THREE.Vector3(), _T = new THREE.Vector3(), _A = new THREE.Vector3();
 const easeIO = k => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 function startTransition(fromPos, fromTgt) {
@@ -7249,7 +7573,15 @@ function updateRig(dt, now) {
     return;
   }
 
-  // 3. directed shot
+  // 3. auto: the film crew has it (until its first take is ready, or if it
+  // is switched off, the plain directed shots below)
+  const crew = cine.on && (!rig.selType || rig.shot === 'auto');
+  document.body.classList.toggle('film', crew && started);
+  if (crew && cine.update(rig.train, dt, now)) { rig.trans = null; rig.key = 'cine'; return; }
+  if (!crew) cine.reset();
+  setNear(0.5);
+
+  // 4. directed shot
   const shot = resolveShot(rig.train);
   const key = (rig.train ? trains.indexOf(rig.train) : -1) + ':' + shot + ':' + (rig.train && rig.train.group.visible ? runSign(rig.train) : 0);
   shotPose(rig.train, shot, _P, _T, _A);
@@ -7289,13 +7621,15 @@ function updateRig(dt, now) {
   camera.lookAt(rig.tgt);
   controls.target.copy(rig.tgt);
   applyFov(rig.fov);
+  if (cine.on) cine.breathe(now, shot === 'cab' ? 0.35 : 0.5);
 }
 function enterManual() {
   rig.lastTouch = simNow;
   if (rig.free) { freeCam.stopGlide(); return; }
   if (rig.manual) return;
-  rig.manual = true; rig.trans = null; rig.hasCarry = false;
-  controls.target.copy(rig.tgt);
+  rig.manual = true; rig.trans = null; rig.hasCarry = false; setNear(0.5);
+  if (rig.cur === 'cine') controls.target.copy(camera.position).addScaledVector(camera.getWorldDirection(_T), Math.min(60, Math.max(8, rig.tgt.distanceTo(camera.position))));
+  else controls.target.copy(rig.tgt);
   ui.refresh();
 }
 function exitManual(fly = true) {
@@ -7485,6 +7819,7 @@ const ui = (() => {
   $('s-close').addEventListener('click', () => { sheet.hidden = true; });
   sheet.addEventListener('click', e => { if (e.target === sheet) sheet.hidden = true; });
   $('s-vol').addEventListener('input', e => { sound.setVolume(+e.target.value / 100); savePref('vol', +e.target.value / 100); });
+  $('s-cine').addEventListener('change', e => { savePref('cine', e.target.checked); rig.key = ''; });
   $('s-voice').addEventListener('change', e => { savePref('voice', e.target.checked); if (!e.target.checked) voice.stop(); });
   sheet.querySelectorAll('[data-q]').forEach(b => b.addEventListener('click', () => {
     currentQuality = b.dataset.q; savePref('quality', currentQuality); applyQuality(currentQuality); relabel();
@@ -7509,7 +7844,7 @@ const ui = (() => {
     L = STR[lang];
     document.documentElement.lang = lang;
     const set = (id, v) => { const e = $(id); if (e) e.textContent = v; };
-    set('s-title', L.settings); set('s-app', L.title); set('s-vol-l', L.volume); set('s-voice-l', L.voice);
+    set('s-title', L.settings); set('s-app', L.title); set('s-vol-l', L.volume); set('s-voice-l', L.voice); set('s-cine-l', L.cine);
     set('s-q-l', L.quality); set('s-lang-l', L.language); set('s-full', L.full); set('s-yt', L.channel);
     set('s-close', L.close); set('s-keys', L.keys); set('gear-hint', L.holdHint);
     sheet.querySelector('[data-q=low]').textContent = L.qlow;
@@ -7518,7 +7853,7 @@ const ui = (() => {
     sheet.querySelectorAll('[data-q]').forEach(b => b.classList.toggle('on', b.dataset.q === currentQuality));
     sheet.querySelectorAll('[data-lang]').forEach(b => b.classList.toggle('on', b.dataset.lang === lang));
     $('s-vol').value = Math.round(sound.volume * 100);
-    $('s-voice').checked = prefs.voice !== false;
+    $('s-voice').checked = prefs.voice !== false; $('s-cine').checked = prefs.cine !== false;
     cards.auto.querySelector('.cap').textContent = L.card.auto;
     for (const t of TYPE_ORDER) cards[t].querySelector('.cap').textContent = SHORT[lang][t];
   }
@@ -7677,7 +8012,7 @@ let lastInput = performance.now(), idle = false, swallowUntil = 0;
 function wake(swallow) {
   lastInput = performance.now();
   if (idle) {
-    idle = false; document.body.classList.remove('idle');
+    idle = false; document.body.classList.remove('idle'); layoutCamera();
     if (swallow) swallowUntil = performance.now() + 700;
   }
 }
@@ -7689,7 +8024,7 @@ document.addEventListener('click', e => {
 }, true);
 setInterval(() => {
   if (!idle && started && !rig.manual && !rig.free && document.getElementById('sheet').hidden && performance.now() - lastInput > IDLE_S * 1000) {
-    idle = true; document.body.classList.add('idle');
+    idle = true; document.body.classList.add('idle'); layoutCamera();
   }
 }, 500);
 function onTap(x, y) {
@@ -7757,6 +8092,11 @@ document.addEventListener('visibilitychange', () => {
    Shift the projection centre up by half the dock so what the camera
    frames sits in the open part of the screen; widen the field of view
    on tall portrait screens so a long train still fits. */
+const dockShift = { now: null, to: 0 };
+function easeDock(dt) {                    // the picture settles into the middle once the controls have faded
+  if (dockShift.now === null || Math.abs(dockShift.to - dockShift.now) < 0.3) return;
+  dockShift.now += (dockShift.to - dockShift.now) * (1 - Math.exp(-dt * 1.6)); camera.setViewOffset(window.innerWidth, window.innerHeight, 0, dockShift.now, window.innerWidth, window.innerHeight);
+}
 function layoutCamera() {
   const W = window.innerWidth, H = window.innerHeight;
   camera.aspect = W / H;
@@ -7764,8 +8104,8 @@ function layoutCamera() {
   const dock = document.getElementById('dock');
   const dh = dock ? dock.offsetHeight : 0;
   document.documentElement.style.setProperty('--dock-h', dh + 'px');
-  const dy = Math.min(H * 0.16, dh * 0.55);
-  camera.setViewOffset(W, H, 0, dy, W, H);
+  dockShift.to = document.body.classList.contains('idle') && document.body.classList.contains('film') ? 0 : Math.min(H * 0.16, dh * 0.55); if (dockShift.now === null) dockShift.now = dockShift.to;
+  camera.setViewOffset(W, H, 0, dockShift.now, W, H);
   camera.updateProjectionMatrix();
 }
 
@@ -8025,7 +8365,8 @@ function step(dt) {
     // (where they'd be sub-pixel anyway)
     props.visible = camera.position.y < (props.visible ? 94 : 86);
   }
-  updateRig(dt, simNow);
+  updateRig(dt, simNow); easeDock(dt);
+  { const inCab = rig.cur === 'cab' && followTrain && !rig.trans && !rig.manual && !rig.free; cab.set(inCab ? followTrain : null, rig.eye); if (inCab) setNear(0.2); }
   camera.updateMatrixWorld();
   updateCut(dt);                  // after the camera and world matrices are final
   updateCameo(dt);
@@ -8093,13 +8434,13 @@ if (/[?&]debug\b/.test(location.search)) window.__sim = {
   simulate(sec) {        // run the dispatcher headless (tests)
     for (let k = 0; k < sec / 0.05; k++) { for (const t of trains) updateTrain(t, 0.05); sound.update(0.05); }
   },
-  sound, get follow() { return followTrain; }, set follow(t) { followTrain = t; },
+  STAIRS, sound, get follow() { return followTrain; }, set follow(t) { followTrain = t; },
   run(sec, fps = 30) {   // fast-forward everything (trains, camera, UI) at a fixed step
     for (let k = 0; k < sec * fps; k++) step(1 / fps);
     ui.refresh();
   },
   get now() { return simNow; },
-  rig, selectType, departPress, pickTrain, onTap, boarded, blocks,
+  rig, cine, selectType, departPress, pickTrain, onTap, boarded, blocks,
   buildTrain, layoutStraight, envMaps, CAR_GAP, DECK, updateSunShadow, updateCut, sun,
   setNight(v) { tod = v ? 2 : 0; nightBlend = v ? 1 : 0; duskBlend = 0; },
   setTod(v) { tod = v; nightBlend = v === 2 ? 1 : 0; duskBlend = v === 1 ? 1 : 0; },
