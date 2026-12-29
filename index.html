@@ -1095,11 +1095,11 @@ scene.add(ground);
 
 let parapets = [];
 // funnel-shaped strips at a given height (ballast top + viaduct soffit)
-function funnelStrip(y, mat) {
+function funnelStrip(y, mat, edges = corridorEdges) {
   const pos = [], uv = [], idx = [];
   let i = 0;
   for (let z = -Z_END; z <= Z_END; z += 8, i++) {
-    const { left, right } = corridorEdges(z);
+    const { left, right } = edges(z);
     pos.push(left, y, z, right, y, z);
     uv.push(left / 4, z / 4, right / 4, z / 4);
     if (i > 0) {
@@ -1119,7 +1119,18 @@ function funnelStrip(y, mat) {
 }
 // the viaduct's concrete deck (double-sided so it never looks hollow);
 // the ballast beds and slab track are laid on top of it per track
-const deckStrip = () => funnelStrip(DECK + 0.05, deckConcreteMat);
+// between the tracks: crushed stone like the beds themselves, except round the slab tracks of the Tohoku Shinkansen
+function deckStrip() {
+  const at = (re, z, far) => { let v = null; for (const l in LINES) { if (!re.test(l)) continue; const [a, b] = lineSpan(l); if (z < a - 6 || z > b + 6) continue; const x = lineXAt(l, z); v = v === null ? x : far * Math.max(far * v, far * x); } return v; };
+  const m1 = z => { const e = corridorEdges(z), a = at(/^(K|Y|U|TL)/, z, 1), b = at(/^THS/, z, -1); return b === null ? e.right : a === null ? e.left : (a + b) / 2; };
+  const m2 = z => { const e = corridorEdges(z), a = at(/^THS/, z, 1), b = at(/^TKS/, z, -1); return a === null || b === null ? e.right : (a + b) / 2; };
+  funnelStrip(DECK + 0.05, deckConcreteMat, z => ({ left: m1(z), right: Math.max(m1(z), m2(z)) }));
+  for (const f of [z => ({ left: corridorEdges(z).left, right: m1(z) }), z => ({ left: Math.max(m1(z), m2(z)), right: corridorEdges(z).right })]) {
+    const m = funnelStrip(DECK + 0.05, ballastMat, f), g = m.geometry, p = g.attributes.position, trk = new Float32Array(p.count * 3), uv = g.attributes.uv, ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const q = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = q; } g.computeVertexNormals();
+    for (let i = 0; i < p.count; i++) { trk[i * 3] = 2.6; trk[i * 3 + 1] = p.getZ(i); uv.setXY(i, p.getX(i) / BALLAST_TILE, p.getZ(i) / BALLAST_TILE); }
+    g.setAttribute('aTrack', new THREE.BufferAttribute(trk, 3));
+  }
+}
 // out on the open line the viaduct has a concrete parapet: posts and panels, a coping, streaks under every joint; cable troughs run inside it
 {
   const tex = canvasTex(256, 128, (g, w, h) => {
@@ -1127,10 +1138,19 @@ const deckStrip = () => funnelStrip(DECK + 0.05, deckConcreteMat);
     for (let i = 0; i < 4; i++) { const x = i * w / 4; g.fillStyle = '#98958c'; g.fillRect(x, 17, 9, h); g.fillStyle = 'rgba(30,28,26,.6)'; g.fillRect(x + 9, 17, 2, h); const q = g.createLinearGradient(0, 14, 0, h); q.addColorStop(0, 'rgba(52,46,38,.42)'); q.addColorStop(1, 'rgba(52,46,38,.05)'); g.fillStyle = q; g.fillRect(x + 5, 14, 5 + Math.random() * 14, h); }
     for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(${Math.random() > .5 ? '60,54,46' : '205,202,192'},${Math.random() * .14})`; g.fillRect(Math.random() * w, 14 + Math.random() * h, 2 + Math.random() * 22, 1 + Math.random() * 6); }
   }), mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }), bits = [];
-  const strip = (za, zb, xOf, prof) => { const pos = [], uv = [], idx = [], n = Math.ceil((zb - za) / 8), m = prof.length; for (let i = 0; i <= n; i++) { const z = za + (zb - za) * i / n, x = xOf(z); prof.forEach(([dx, y, v]) => { pos.push(x + dx, y, z); uv.push(z / 8, v); }); if (i) for (let k = 0; k < m - 1; k++) { const a = (i - 1) * m + k, b = a + m; idx.push(a, a + 1, b, b, a + 1, b + 1); } }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); const f = g.toNonIndexed(); f.computeVertexNormals(); const M = new THREE.Mesh(f, mat); M.castShadow = M.receiveShadow = true; scene.add(M); bits.push(M); };
   const wall = [[0.12, DECK - 0.1, 0], [0.12, DECK + 1.35, 0.9], [-0.12, DECK + 1.35, 1], [-0.12, DECK - 0.1, 0]], trough = [[0.24, DECK + 0.04, 0.3], [0.24, DECK + 0.24, 0.45], [-0.24, DECK + 0.24, 0.62], [-0.24, DECK + 0.04, 0.75]];
+  const strip = (za, zb, xOf, prof) => { const pos = [], uv = [], idx = [], n = Math.ceil((zb - za) / 8), m = prof.length; for (let i = 0; i <= n; i++) { const z = za + (zb - za) * i / n, x = xOf(z); prof.forEach(([dx, y, v]) => { pos.push(x + dx, y, z); uv.push(z / (prof === trough ? 2 : 8), prof === trough ? v * 0.8 + 0.1 : v); }); if (i) for (let k = 0; k < m - 1; k++) { const a = (i - 1) * m + k, b = a + m; idx.push(a, a + 1, b, b, a + 1, b + 1); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); const f = g.toNonIndexed(); f.computeVertexNormals(); const M = new THREE.Mesh(f, mat); M.castShadow = M.receiveShadow = true; scene.add(M); bits.push(M); };
   for (const [za, zb] of [[-Z_END, -196], [196, Z_END]]) for (let z = za; z < zb - 1; z += (zb - za) / 4) { const e = z + (zb - za) / 4; for (const s of ['left', 'right']) { const k = s === 'left' ? 1 : -1; strip(z, e, q => corridorEdges(q)[s] + k * 0.14, wall); strip(z, e, q => corridorEdges(q)[s] + k * 0.85, trough); } }
+  // cable troughs between the tracks, and grey relay cabinets wherever there is room to stand one
+  const boxes = [], isle = (x, z) => PLATFORMS.some(p => z > p.z0 - 3 && z < p.z1 + 3 && Math.abs(x - platX(p, z)) < 3.4);
+  for (const [A, B] of [['YA', 'YB'], ['KB', 'UTN'], ['UTS', 'THS1'], ['UTS', 'TKS1'], ['KA', 'YA'], ['UTN', 'UTS']]) {
+    const [a0, a1] = lineSpan(A), [b0, b1] = lineSpan(B), za = Math.max(a0, b0), zb = Math.min(a1, b1), mid = z => (lineXAt(A, z) + lineXAt(B, z)) / 2, gap = z => Math.abs(lineXAt(B, z) - lineXAt(A, z)), ok = z => gap(z) > 4.1 && !isle(mid(z), z) && !(mid(z) - 3.4 < platX(PLATFORMS[1], z) && z > PLATFORMS[1].z0 - 3 && z < PLATFORMS[1].z1 + 3);
+    let from = null; for (let z = za; z <= zb + 8; z += 8) { const k = z <= zb && ok(z); if (k && from === null) from = z; if (!k && from !== null) { if (z - 8 - from > 16) for (let q = from; q < z - 8; q += 240) strip(q, Math.min(z - 8, q + 240), mid, trough); from = null; } if (k && gap(z) > 6.2 && Math.abs(z * 7.3) % 40 < 8) boxes.push([mid(z) + 0.75, z]); }
+  }
+  const cab = new THREE.MeshStandardMaterial({ color: 0xa8aca9, roughness: 0.55, metalness: 0.35 });
+  const cg = boxes.flatMap(([x, z], i) => { const h = 1.05 + (i % 3) * 0.2; return [new THREE.BoxGeometry(0.5, h, 0.9 + (i % 2) * 0.5).translate(x, DECK + 0.3 + h / 2, z), new THREE.BoxGeometry(0.62, 0.3, 1.1 + (i % 2) * 0.5).translate(x, DECK + 0.17, z)]; });
+  if (cg.length) { const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(cg), cab); m.castShadow = m.receiveShadow = true; scene.add(m); }
   parapets = bits;
 }
 // concrete soffit closing the underside of the viaduct
@@ -1386,7 +1406,7 @@ float bnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f
       .replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale * (1. - smoothstep(5., 26., length(vViewPosition)));'));
 };
 const slabMat = new THREE.MeshStandardMaterial({ map: slabTex, roughness: 0.92, metalness: 0 });
-const deckConcreteMat = new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
+const deckConcreteMat = new THREE.MeshStandardMaterial({ map: concreteTex, color: 0xb9b6ae, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
 const railHeadMat = new THREE.MeshStandardMaterial({ color: 0xc2c6ca, roughness: 0.28, metalness: 0.9 });
 const railWebMat = new THREE.MeshStandardMaterial({ color: 0x5e5048, roughness: 0.85, metalness: 0.25 });
 const tieMat = new THREE.MeshStandardMaterial({ color: 0x7d7b76, roughness: 0.92, metalness: 0 });   // weathered PC sleeper
@@ -7625,7 +7645,8 @@ const cine = (() => {
   function free(p) {
     const e = corridorEdges(p.z); if (p.y < 34 && (p.x < e.left - 0.5 || p.x > e.right + 0.5)) return false;
     if (Math.abs(p.z) > Z_END - 330 || p.y < DECK + 0.5) return false;
-    if (p.y < DECK + 2.2 && Math.abs(p.z) > 190 && (p.x < e.left + 1.5 || p.x > e.right - 1.5)) return false;        // parapet and cable trough
+    if (p.y < DECK + 2.2 && Math.abs(p.z) > 190 && (p.x < e.left + 1.5 || p.x > e.right - 1.5)) return false;// parapet and cable trough
+    if (p.y < DECK + 9.6) for (const [x, z] of GANTRY_LEGS) if (Math.abs(p.z - z) < 1.7 && (Math.abs(p.x - x) < 1.9 || (p.y > DECK + 7.2 && Math.abs(p.x - x) < 60))) return false;        // a mast, or the beam it carries
     for (const l in LINES) { const [a, b] = lineSpan(l); if (p.z < a || p.z > b) continue; const y = lineY(l, p.z); if (p.y > y - 1.3 && p.y < y + 5.4 && Math.abs(p.x - lineXAt(l, p.z)) < 1.78) return false; }
     for (const q of PLATFORMS) { if (p.z < q.z0 - 1 || p.z > q.z1 + 1) continue; const d = Math.abs(p.x - platX(q, p.z)), y = p.y - platY(q) - PLAT_Y; if (d < 2.75 * platTaper(q, p.z) && y > -2 && y < 0.35) return false; if (d < 7.6 && y > 4.6 && y < 7.1) return false; if (d < 2.5 && y > 2.4 && y < 4.3) return false; }
     if (p.z < LINES.CH1.buf + 11 && Math.abs(p.x - (lineXAt('CH1', p.z) + lineXAt('CH2', p.z)) / 2) < 7.2) { const y = p.y - lineY('CH1', p.z); if (lineY('CH1', p.z) > DECK + 1.5 && y > -1.6 && y < 0.3) return false; }
@@ -7762,7 +7783,7 @@ const cine = (() => {
         if (!c.any && !free(_p)) { bad = true; break; }
         if (c.away) { ok++; continue; }
         if (!c.ride && noseBlocked(t, [_p.x, _p.y, _p.z], _t.x, _t.y, _t.z)) { if (u < 0.1) { bad = true; break; } continue; }
-        if (!lineBlocked(_t, _p) && !(u < 0.5 && !c.ride && masted(_p, _t))) ok++; else if (u < 0.1) { bad = true; }
+        if (!lineBlocked(_t, _p) && !(!c.ride && c.kind !== 'roadside' && masted(_p, _t))) ok++; else if (u < 0.1) { bad = true; }
         yield; if (bad) break;
       }
       if (!bad && ok >= 2) return c; if (!bad && !spare) spare = c; yield;
