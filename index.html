@@ -826,7 +826,7 @@ vec3 lampLine(int i, vec3 p, vec3 n) {
   // lamps run the length of the platform, so faces pointing along it (cab
   // fronts) are lit by the lamps ahead of them too; separate tubes give pools
   float ndl = clamp((dot(n.xy, l) + 0.25) / 1.25, 0., 1.) + 0.5 * abs(n.z);
-  float pool = 0.74 + 0.26 * cos(6.2831853 * p.z / 7.);
+  float pool = 0.64 + 0.36 * cos(6.2831853 * p.z / 7.);
   return vec3(zin * ndl * pool * (1. - d2 / 130.) / (1. + d2 / 6.));
 }
 // x = open sky left (1 outside), rgb light of the lamps in yzw
@@ -848,7 +848,7 @@ vec4 stationLight(vec3 pv, vec3 nv) {
       vec3 a = lampLine(I.g, p, n) + (I.b != I.g ? lampLine(I.b, p, n) : vec3(0.));
       // the many lamps of the whole shed add up to a soft fill at track level
       a += (1. - smoothstep(130., 180., abs(p.z))) * step(p.y, LAMP_Y + 0.35) * 0.07 * (0.55 + 0.45 * max(n.y, 0.));
-      c = vec3(1.0, 0.86, 0.68) * a * 6.6 * k;
+      c = vec3(1.0, 0.91, 0.78) * a * 5.4 * k;
     }
   } else if (uNight > 0.01 && p.x > -78. && p.x < -54.) {
     // floodlit Marunouchi facade (west faces of the brick station)
@@ -1044,6 +1044,15 @@ function lineBlocked(p, from = camera.position) {
 // view (inside the train), and reflection captures.
 const _cA = new THREE.Vector3(), _cB = new THREE.Vector3();
 let cutTarget = 0, cutCheck = 0, cutSeen = 0;
+/* What stands beyond the fog costs vertices and draw calls and shows nothing:
+   scenery chunks out there are switched off (by layer, so nobody else's
+   `visible` is touched), looked at a few times a second. */
+let farList = null, farTick = 0;
+function cullFar() {
+  if (!farList) { farList = []; const skip = new Set(trains.map(t => t.group)); const walk = o => { if (skip.has(o) || o === skyGroup) return; if (o.isMesh && o.frustumCulled && o.geometry.attributes.position && o.geometry.attributes.position.count > 60) { if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); } else if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const s = (o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere).clone().applyMatrix4(o.matrixWorld); if (s.radius > 0 && s.radius < 700) farList.push([o, s]); } o.children.forEach(walk); }; walk(scene); }
+  if (farTick-- > 0) return; farTick = 14; const far = scene.fog.far + 15;
+  for (const [o, s] of farList) o.layers.mask = camera.position.distanceTo(s.center) - s.radius < far ? 1 : 0;
+}
 function updateCut(dt) {
   const t = followTrain;
   cutTarget = 0;
@@ -1061,7 +1070,8 @@ function updateCut(dt) {
     // few times a second; a short memory keeps it from flickering)
     cutCheck -= dt;
     if (cutCheck <= 0) { cutCheck = 0.15; cutSeen = lineBlocked(_cA) || lineBlocked(_cB) ? 0.6 : Math.max(0, cutSeen - 0.15); }
-    if (dA > 6 && dA < 260 && near < 30 && cutSeen > 0) {
+    const inside = camera.position.y < DECK + 6.5 + (camera.position.x < platX(PLATFORMS[0], camera.position.z) + 8 ? UP_H : 0) && Math.abs(camera.position.z) < 170 && camera.position.x > corridorEdges(camera.position.z).left - 1;      // on a platform or in the yard: a hole in the roof overhead helps nobody
+    if (dA > 6 && dA < 260 && near < 30 && cutSeen > 0 && !inside) {
       // radius grows a little with distance so a far view still shows a car
       const rA = Math.max(6.5, dA * 0.07), dB = camera.position.distanceTo(_cB);
       cutU.uCutA.value.set(_cA.x, _cA.y, _cA.z, rA);
@@ -1227,7 +1237,7 @@ const WATERGATES = [{ zw: -568, ze: -543, w: 30 }];         // the Nihonbashi ri
      out the rails use a lighter profile and sleepers are only painted.
 ================================================================ */
 const seeded = seed => () => (seed = seed * 16807 % 2147483647) / 2147483647;
-const BALLAST_TILE = 1.6;                 // metres per texture repeat
+const BALLAST_TILE = 1.15;                // metres per texture repeat
 const ballastMaps = (() => {
   const S = 512, rnd = seeded(20260929);
   const cA = document.createElement('canvas'), cH = document.createElement('canvas');
@@ -1602,13 +1612,13 @@ const [deckTex, deckBump] = (() => {
   const W = 512, H = 1024, k = W / DECK_W; let sd = 5; const rnd = () => (sd = sd * 16807 % 2147483647) / 2147483647;
   const paint = bump => (g, w, h) => {
     const q = w / DECK_W; g.scale(1, 1); sd = 5;
-    g.fillStyle = bump ? '#808080' : '#a5a4a0'; g.fillRect(0, 0, w, h);
+    g.fillStyle = bump ? '#808080' : '#8e897f'; g.fillRect(0, 0, w, h);
     const T = 0.4;
-    for (let y = 0; y < DECK_V - 0.01; y += T) for (let x = 1.35; x < DECK_W; x += T) { const v = rnd(); if (!bump) { g.fillStyle = `rgba(${v > 0.5 ? '255,252,244' : '58,58,62'},${0.03 + rnd() * 0.06})`; g.fillRect(x * q, y * q, T * q, T * q); } }
+    for (let y = 0; y < DECK_V - 0.01; y += T) for (let x = 1.35; x < DECK_W; x += T) { const v = rnd(); if (!bump) { g.fillStyle = `rgba(${v > 0.5 ? '255,250,238' : '48,45,42'},${0.03 + rnd() * 0.10})`; g.fillRect(x * q, y * q, T * q, T * q); } }
     g.fillStyle = bump ? '#5c5c5c' : 'rgba(66,64,60,.55)';
     for (let y = 0; y < DECK_V; y += T) g.fillRect(1.35 * q, y * q, w, Math.max(1, 0.006 * q)); for (let x = 1.35; x < DECK_W; x += T) g.fillRect(x * q, 0, Math.max(1, 0.006 * q), h);
     // the strip between tactile row and edge: broom-finished concrete slabs, 1.3 m long
-    if (!bump) { g.fillStyle = '#b0aea6'; g.fillRect(0, 0, 0.95 * q, h); for (let i = 0; i < 700; i++) { g.fillStyle = `rgba(${rnd() > 0.5 ? '70,66,60' : '235,232,222'},${rnd() * 0.10})`; g.fillRect(rnd() * 0.95 * q, rnd() * h, 14 + rnd() * 60, 1); } }
+    if (!bump) { g.fillStyle = '#9d988e'; g.fillRect(0, 0, 0.95 * q, h); for (let i = 0; i < 700; i++) { g.fillStyle = `rgba(${rnd() > 0.5 ? '70,66,60' : '235,232,222'},${rnd() * 0.10})`; g.fillRect(rnd() * 0.95 * q, rnd() * h, 14 + rnd() * 60, 1); } }
     g.fillStyle = bump ? '#484848' : 'rgba(52,50,46,.8)'; for (let y = 0; y < DECK_V; y += 1.3) g.fillRect(0, y * q, 0.95 * q, Math.max(1, 0.012 * q)); g.fillRect(0.30 * q, 0, Math.max(1, 0.01 * q), h);
     if (!bump) { g.fillStyle = '#e9e8e2'; g.fillRect(0.05 * q, 0, 0.1 * q, h); }
     // tactile blocks
@@ -1757,7 +1767,13 @@ const STAIRS = PLATFORMS.map(p => {
   const roofHook = sh => { patchStation(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
     if (gl_FrontFacing) {
       #include <map_fragment>
-    } else { float rz = vMapUv.y * 8. / 0.3, rw = fwidth(rz), rb = mix(smoothstep(.12, .3, abs(fract(rz) - .5)), .62, smoothstep(.25, .7, rw)); diffuseColor.rgb = mix(vec3(.36, .335, .28), vec3(.62, .59, .51), rb) * (.92 + .08 * step(.03, fract(rz / 20.))); }`); };
+    } else { float rz = vMapUv.y * 8. / 0.3, rw = fwidth(rz), rb = mix(smoothstep(.12, .3, abs(fract(rz) - .5)), .62, smoothstep(.25, .7, rw)); diffuseColor.rgb = (
+#ifdef PALE
+ mix(vec3(.36, .345, .31), vec3(.60, .585, .54), rb)
+#else
+ mix(vec3(.175, .145, .105), vec3(.40, .345, .26), rb)
+#endif
+ ) * (.92 + .08 * step(.03, fract(rz / 20.))); }`); };
   const skins = { steel: roofSkin('steel'), solar: roofSkin('solar'), shink: roofSkin('shink') };
   const roofKind = p => p.solar ? 'solar' : p.c >= 6 ? 'shink' : 'steel';
   const pillarFeet = [];
@@ -1793,7 +1809,7 @@ const STAIRS = PLATFORMS.map(p => {
       color: roofColors[i], map: skins[kind],
       roughness: kind === 'solar' ? 0.35 : 0.65, metalness: kind === 'solar' ? 0.3 : 0, side: THREE.DoubleSide,
       emissive: 0xc8c2b2, emissiveIntensity: 0.10 });
-    archMat.onBeforeCompile = roofHook; archMat.customProgramCacheKey = () => 'roof';
+    if (kind === 'shink') archMat.defines.PALE = ''; archMat.onBeforeCompile = roofHook; archMat.customProgramCacheKey = () => 'roof';
     const roof = sweepProfile(cx, zP0 - 2, zP1 + 2, archProfile, archMat, 0.25, roofTaper, Y);
     markOccluder(roof);
     platBits.push(
@@ -1806,26 +1822,20 @@ const STAIRS = PLATFORMS.map(p => {
   });
   // stairwells: a dark stepped opening with glass-and-steel balustrades
   {
-    const railMat = new THREE.MeshStandardMaterial({ color: 0xa9c4cf, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.32, depthWrite: false });   // glass panels
-    const capMat = new THREE.MeshStandardMaterial({ color: 0x5b646b, roughness: 0.5, metalness: 0.6 });
-  const rails = [], caps = [];
+    // granite panels with a dark coping, as round every stairwell of the older platforms
+    const granite = canvasTex(512, 512, (g, w, h) => { let s = 77; const q = () => (s = s * 16807 % 2147483647) / 2147483647; g.fillStyle = '#c4c2bc'; g.fillRect(0, 0, w, h); for (let j = 0; j < 3; j++) for (let i = 0; i < 2; i++) { g.fillStyle = `rgba(${q() > .5 ? '255,252,244' : '60,58,56'},${q() * .10})`; g.fillRect(i * w / 2, j * h / 3, w / 2, h / 3); } for (let i = 0; i < 16000; i++) { const v = q(); g.fillStyle = v < .4 ? 'rgba(66,66,68,.34)' : v < .85 ? 'rgba(240,238,232,.45)' : 'rgba(168,154,140,.35)'; g.fillRect(q() * w, q() * h, 1, 1); } g.fillStyle = 'rgba(46,45,43,.75)'; for (let i = 0; i < 2; i++) g.fillRect(i * w / 2, 0, 1.6, h); for (let j = 0; j < 3; j++) g.fillRect(0, j * h / 3, w, 1.6); });
+    const railMat = new THREE.MeshStandardMaterial({ map: granite, roughness: 0.38 }), capMat = new THREE.MeshStandardMaterial({ color: 0x4a4540, roughness: 0.4, metalness: 0.25 });
+    const slab = (w, h, d) => { const g = new THREE.BoxGeometry(w, h, d), u = g.attributes.uv, n = g.attributes.normal, q = g.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, (Math.abs(n.getX(i)) > .5 ? q.getZ(i) : q.getX(i)) / 1.8, Math.abs(n.getY(i)) > .5 ? q.getZ(i) / 1.1 : (q.getY(i) + h / 2) / 1.1); return g; };
+    const rails = [], caps = [];
     PLATFORMS.forEach((P, i) => {
       const Y = platY(P) + PLAT_Y;
       for (const st of STAIRS[i]) {
-        const x = platX(P, st.z), yaw = Math.atan2(platX(P, st.z + 1) - platX(P, st.z - 1), 2);
-        const place = g => g.rotateY(yaw).translate(x, Y, st.z);
-        for (const sx of [-1, 1]) {
-          rails.push(place(new THREE.BoxGeometry(0.05, 0.95, STAIR_LEN).translate(sx * (STAIR_HW + 0.03), 0.5, 0)));
-          caps.push(place(new THREE.BoxGeometry(0.09, 0.06, STAIR_LEN).translate(sx * (STAIR_HW + 0.03), 1.0, 0)));
-        }
-        rails.push(place(new THREE.BoxGeometry(STAIR_HW * 2 + 0.1, 0.95, 0.05).translate(0, 0.5, st.dz * STAIR_LEN / 2)));
-        for (const sx of [-1, 1]) caps.push(place(new THREE.BoxGeometry(0.07, 0.12, STAIR_LEN).translate(sx * (STAIR_HW + 0.03), 0.06, 0)));   // kick plates
-        for (let k = -2; k <= 2; k++) for (const sx of [-1, 1])                                                          // posts
-          caps.push(place(new THREE.BoxGeometry(0.06, 1.0, 0.06).translate(sx * (STAIR_HW + 0.03), 0.5, k * STAIR_LEN / 4.2)));
-        caps.push(place(new THREE.BoxGeometry(STAIR_HW * 2 + 0.15, 0.06, 0.09).translate(0, 1.0, st.dz * STAIR_LEN / 2)));
+        const x = platX(P, st.z), yaw = Math.atan2(platX(P, st.z + 1) - platX(P, st.z - 1), 2), place = g => g.rotateY(yaw).translate(x, Y, st.z);
+        for (const sx of [-1, 1]) { rails.push(place(slab(0.14, 1.1, STAIR_LEN).translate(sx * (STAIR_HW + 0.09), 0.55, 0))); caps.push(place(new THREE.BoxGeometry(0.2, 0.05, STAIR_LEN + 0.04).translate(sx * (STAIR_HW + 0.09), 1.125, 0))); }
+        rails.push(place(slab(STAIR_HW * 2 + 0.32, 1.1, 0.14).translate(0, 0.55, st.dz * (STAIR_LEN / 2 + 0.07)))); caps.push(place(new THREE.BoxGeometry(STAIR_HW * 2 + 0.38, 0.05, 0.2).translate(0, 1.125, st.dz * (STAIR_LEN / 2 + 0.07))));
       }
     });
-    for (const [list, mat, cast] of [[rails, railMat, false], [caps, capMat, true]]) {
+    for (const [list, mat, cast] of [[rails, railMat, true], [caps, capMat, true]]) {
       const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(list), mat);
       m.castShadow = cast; m.receiveShadow = true; scene.add(m); platBits.push(m);
     }
@@ -1834,7 +1844,7 @@ const STAIRS = PLATFORMS.map(p => {
   {
     const p = PLATFORMS[0], g = new THREE.BoxGeometry(2 * HW - 0.6, 1.7, 22);
     g.translate(platX(p, -4), platY(p) + RIDGE + 0.8, -4);
-    const box = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xf1f1ee, roughness: 0.6 }));
+    const box = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xb9bfbc, roughness: 0.6 }));
     box.castShadow = true; scene.add(box); platBits.push(box);
   }
   /* the Chuo Line's upper deck: a concrete slab carrying the 1・2 island
@@ -1863,7 +1873,7 @@ const STAIRS = PLATFORMS.map(p => {
       const g2 = new THREE.ExtrudeGeometry(sh, { depth: 0.84, bevelEnabled: false }).translate(x, DECK + h, z - 0.42);
       piers.push(g1.toNonIndexed(), g2);
     }
-    const pm = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(piers), slabMat);
+    const pm = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(piers), new THREE.MeshStandardMaterial({ color: 0xddd8ca, roughness: 0.75 }));      // painted, like every column down there
     pm.castShadow = pm.receiveShadow = true; scene.add(pm); platBits.push(pm);
     markOccluder(pm);
   }
@@ -2581,7 +2591,7 @@ function makePeople(N, parent) {
     // ground position, heading, stride phase, 0 standing … 1 walking
     put(x, y, z, yaw, ph, amp, L) {
       const dx = x - cp.x, dy = y - cp.y, dz = z - cp.z, d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 < 2.6 && !rig.manual && !rig.free) return;                                                  // nobody walks through the lens
+      if (dx * dx + dz * dz < 4.4 && dy > -2.6 && dy < 1 && !rig.manual && !rig.free) return;                                                  // nobody walks through the lens
       if (d2 > 72900 || (d2 > 400 && dx * fw.x + dy * fw.y + dz * fw.z < 0)) return;                 // behind us, or too far to make out
       const T = d2 < (L.nr ? 1600 : 1150) && near.n < near.max ? near : far; L.nr = T === near; if (T.n >= T.max) return;
       const n = T.n++, M = T.M, A = T.at, s = L.size, co = Math.cos(yaw) * s, si = Math.sin(yaw) * s, o = n * 16;
@@ -2719,15 +2729,13 @@ function facadeMaterial(windows, bay = STATION_BAY, banded = false) {
   float vert = 1. - step(0.5, abs(on.y));
   // bricks (mortar and per-brick tint fade out with distance: no shimmer)
   float row = floor(fy / 0.075), bu = fu / 0.225 + 0.5 * mod(row, 2.);
-  vec2 fw = fwidth(vec2(bu, fy / 0.075));
-  float far = smoothstep(0.3, 0.7, max(fw.x, fw.y));
-  vec2 bf = vec2(fract(bu), fract(fy / 0.075));
-  float mort = max(1. - smoothstep(0.02, 0.02 + 1.5 * fw.x, min(bf.x, 1. - bf.x)),
-                   1. - smoothstep(0.04, 0.04 + 1.5 * fw.y, min(bf.y, 1. - bf.y)));
+  vec2 fw = max(fwidth(vec2(fu / 0.225, fy / 0.075)), vec2(1e-4));
+  float far = smoothstep(0.12, 0.42, max(fw.x, fw.y));
+  float mort = 1. - (1. - fcP(bu, 1., 0., .045, fw.x)) * (1. - fcP(fy / 0.075, 1., 0., .13, fw.y));
   vec3 col = BRICK * (0.78 + 0.44 * mix(fcH(vec2(floor(bu), row)), 0.5, far));
   // weathering: broad tone changes, soot washed down under the bands
   col *= 0.90 + 0.20 * fcH(floor(vec2(fu / 1.35, fy / 0.6))) * (1. - far) + 0.10 * sin(fu * 0.37 + sin(fy * 0.9) * 1.3) * 0.5;
-  col = mix(col, MORTAR * 0.8, mort * 0.45 * (1. - far));
+  col = mix(col, MORTAR * 0.8, mort * 0.45);
   // storeys: 5.1 m from the plinth
   float lf = fy - 0.9, fl = floor(lf / 5.1), ly = lf - fl * 5.1;
   float du = fu - P * floor(fu / P + 0.5);              // from the bay centre
@@ -2803,6 +2811,13 @@ const station = new THREE.Group();
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FACADE_GLSL).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * fcUp(vOP, normalize(vON), 3.4) * uNight * uNight * ${k.toFixed(2)};`); }; m.customProgramCacheKey = () => 'uplit' + k; return m; };
   upBy(stoneMat, 0.95);
   const slateMat = new THREE.MeshStandardMaterial({ color: 0x46484e, roughness: 0.82, metalness: 0.0 });
+  // natural slates in courses, each a slightly different grey, a dark edge under every course
+  slateMat.customProgramCacheKey = () => 'slate'; slateMat.onBeforeCompile = sh => { patchStation(sh);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP;\nvarying vec3 vON;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvOP = position; vON = normal;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FACADE_GLSL).replace('#include <map_fragment>', `
+  { vec3 sn = normalize(vON); float sl = max(.35, length(sn.xz)), v = vOP.y / sl / .26, u = (abs(sn.x) > abs(sn.z) ? vOP.z : vOP.x) / .24, row = floor(v), wv = max(fwidth(v), 1e-4), wu = max(fwidth(u), 1e-4), nr = 1. - smoothstep(.25, .8, max(wu, wv)); u += .5 * mod(row, 2.);
+    float edge = 1. - (1. - fcP(v, 1., 0., .10, wv)) * (1. - .7 * fcP(u, 1., 0., .05, wu)), tone = fcH(vec2(floor(u), row)) - .5, wx = sin(vOP.z * .31 + sin(vOP.y * .7)) * sin(vOP.x * .43 + 1.7);
+    diffuseColor.rgb *= (1. + .42 * tone * nr) * (1. - .42 * edge * smoothstep(1.4, .5, max(wu, wv)) - .05 * smoothstep(.5, 1.4, max(wu, wv))) * (1. + .10 * wx); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.05, 1.0, .92), fcH(vec2(floor(u) + 7., row)) * nr * .6); }`); };
   const copperMat = new THREE.MeshStandardMaterial({ color: 0x5a3b30, roughness: 0.55, metalness: 0.25 });      // still brown: the copper dates from the 2012 restoration
   upBy(copperMat, 1.6);
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x2a2d32, roughness: 0.6, metalness: 0.3 });
@@ -3462,6 +3477,8 @@ const cityFar = new THREE.Group();
       if (rng() < 0.7) cityBox(x + (rng() - 0.5) * 5, zc + (rng() - 0.5) * 6, (x1 - x0) * 0.35, 9, h, 2.2 + rng() * 2, FAM.plant, { far: true, seed });
     }
   }
+  // the rest of the city: a ring of plain blocks standing in the haze, so that no view ends in a bare horizon
+  for (let i = 0; i < 150; i++) { const w = 26 + rng() * 40, h = 30 + rng() * rng() * 170, side = i % 3, x = side === 0 ? -880 - rng() * 90 : side === 1 ? 560 + rng() * 380 : -300 + rng() * 800, z = side === 2 ? (rng() < 0.5 ? -1 : 1) * (1270 + rng() * 150) : -1200 + rng() * 2400; cityBox(x, z, w, w * (0.7 + rng() * 0.6), 0, h, [0, 1, 2, 3, 4, 5][(rng() * 6) | 0], { far: true }); }
   // the Forum itself
   {
     const n = 30, zs = Array.from({ length: n + 1 }, (_, i) => FORUM.z0 + (FORUM.z1 - FORUM.z0) * i / n), side = s => zs.map(z => [FORUM.xc(z) + s * FORUM.hw(z), z]);
@@ -4403,7 +4420,7 @@ const SHINK = {
       [13.6, {}],
     ],
     glass: { s: 7.2, a: 1.2, b: 0.93, flare: -0.10, n: 3.6, rim: 1.12, pillars: [0.66] },
-    lamps: [], housing: { axis: 'y', clear: true, pts: [[5.65, 1.98], [6.7, 2.28], [7.05, 2.78], [6.4, 2.72], [5.8, 2.34]], lens: [[6.6, 2.57, 0.17, 0.10, 1], [6.2, 2.28, 0.17, 0.095, 1], [5.9, 2.12, 0.09, 0.045, 0.5]] },
+    lamps: [], housing: { axis: 'y', clear: true, pts: [[5.72, 1.98], [6.28, 2.16], [6.98, 2.80], [6.36, 2.74], [5.84, 2.34]], lens: [[6.52, 2.60, 0.16, 0.09, 1], [6.18, 2.33, 0.15, 0.085, 1], [5.92, 2.13, 0.08, 0.04, 0.5]] },
     crew: { s: 11.0, w0: 2.7, w1: 3.2 },
   },
   e8: {
@@ -4436,7 +4453,7 @@ const SHINK = {
       [9.6,  {}],
     ],
     glass: { s: 5.0, a: 1.62, b: 1.10, flare: -0.12, n: 2.7, rim: 1.07, pillars: [] },
-    lamps: [], housing: { axis: 'y', pts: [[2.05, 1.68], [2.7, 1.73], [3.75, 2.19], [3.1, 2.21], [2.25, 1.90]], lens: [[3.2, 2.07, 0.17, 0.07, 1], [2.76, 1.90, 0.17, 0.07, 1], [2.36, 1.77, 0.09, 0.04, 0.5]] },
+    lamps: [], housing: { axis: 'y', pts: [[1.98, 1.70], [2.6, 1.74], [3.5, 2.05], [3.86, 2.24], [3.0, 2.12], [2.2, 1.86]], lens: [[3.22, 2.06, 0.17, 0.062, 1], [2.78, 1.91, 0.17, 0.062, 1], [2.36, 1.78, 0.09, 0.034, 0.5]] },
     crew: { s: 8.9, w0: 2.7, w1: 3.25, tall: true },
   },
   e2: {
@@ -4864,9 +4881,9 @@ function cabSheet(key) {
     for (const s of [-1, 1]) {
       const [hx, hy, hw, hh] = L.head, [tx, ty, tw, th] = L.tail;
       rr(s * hx - hw - 0.02, hy - hh - 0.02, s * hx + hw + 0.02, hy + hh + 0.02, 0.03, '#15181a', D(0, 0.15, 0.6));
-      if (pk === 'e235') for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) {                                // LED cells
-        const cx = s * hx + (i - 1) * 0.078, cy = hy + (j - 0.5) * 0.07;
-        rr(cx - 0.032, cy - 0.029, cx + 0.032, cy + 0.029, 0.012, '#f2f5f4', D(1, 0.1, 0));
+      if (pk === 'e235') for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {                                // one small square lamp of four cells
+        const cx = s * hx + (i - 0.5) * 0.075, cy = hy + (j - 0.5) * 0.07;
+        rr(cx - 0.033, cy - 0.030, cx + 0.033, cy + 0.030, 0.012, '#f2f5f4', D(1, 0.1, 0));
       } else for (const [g, c] of [[a, '#eef1ef'], [d, D(1, 0.1, 0)]]) { g.fillStyle = c; g.beginPath(); g.roundRect(X(s * hx) - 0.085 * S, Y(hy) - 0.055 * S, 0.17 * S, 0.11 * S, 0.02 * S); g.fill(); }
       rr(s * tx - tw, ty - th, s * tx + tw, ty + th, 0.015, '#5e1210', D(1, 0.15, 0));
     }
@@ -4874,22 +4891,22 @@ function cabSheet(key) {
   a.textBaseline = 'middle';
   if (pk === 'e235') {
     const G = '#86c32a'; a.fillStyle = G; a.fillRect(0, 0, 768, H); d.fillStyle = PAINTED; d.fillRect(0, 0, W, H);
-    rr(-1.3, 1.98, 1.3, 4.02, 0.25, '#0a0c0d', BLK);                                        // the one-piece front panel
+    rr(-1.32, 1.86, 1.32, 4.02, 0.25, '#0a0c0d', BLK);                                        // the one-piece front panel
     cabin(-1.19, 2.72, 1.19, 3.6); rr(-1.19, 2.72, 1.19, 3.6, 0.06, null, GL);
     a.strokeStyle = 'rgba(150,160,164,.35)'; a.lineWidth = 2; a.beginPath(); a.roundRect(X(-1.19), Y(3.6), 2.38 * S, 0.88 * S, 14); a.stroke();
     // black → green halftone, growing dots on a staggered grid
     const p = 0.036;
     a.fillStyle = G; d.fillStyle = PAINTED;
-    for (let j = 0, y = 2.64; y > 1.9; y -= p * 0.866, j++) {
-      const t = (2.64 - y) / 0.62, rad = Math.min(0.75, 0.1 + 0.72 * t) * p;
-      for (let x = -1.28 + (j % 2) * p / 2; x < 1.29; x += p) { if (Math.hypot(Math.max(0, Math.abs(x) - 1.05), Math.max(0, 2.23 - y)) > 0.24) continue; a.beginPath(); a.arc(X(x), Y(y), rad * S, 0, 7); a.fill(); }
+    for (let j = 0, y = 2.54; y > 1.9; y -= p * 0.866, j++) {
+      const k = (2.54 - y) / 0.56, rad = Math.min(0.75, 0.1 + 0.72 * k) * p;
+      for (let x = -1.30 + (j % 2) * p / 2; x < 1.31; x += p) { if (Math.hypot(Math.max(0, Math.abs(x) - 1.07), Math.max(0, 2.11 - y)) > 0.24) continue; a.beginPath(); a.arc(X(x), Y(y), rad * S, 0, 7); a.fill(); }
     }
-    rr(-1.28, 1.8, 1.28, 2.06, 0.12, G, PAINTED);
+    rr(-1.28, 1.7, 1.28, 1.96, 0.12, G, PAINTED);
     a.strokeStyle = 'rgba(40,70,10,.55)'; a.lineWidth = 2.5; a.beginPath(); a.moveTo(X(-1.33), Y(1.83)); a.lineTo(X(1.33), Y(1.83)); a.stroke();
     // destination: full-colour LED behind the glass
     rr(-0.6, 3.68, 0.6, 3.94, 0.02, '#07130c', D(0.55, 0.1, 0));
-    a.fillStyle = '#a5e04a'; a.fillRect(X(-0.58), Y(3.92), 0.34 * S, 0.22 * S); a.fillStyle = '#0a140c'; a.textAlign = 'center'; a.font = `bold 40px ${jp}`; a.fillText('山手', X(-0.41), Y(3.805));
-    a.fillStyle = '#ffffff'; a.font = `bold 42px ${jp}`; a.fillText('渋谷・品川', X(0.17), Y(3.83), 190); a.font = 'bold 13px Arial'; a.fillText('for Shibuya & Shinagawa', X(0.17), Y(3.715));
+    a.textAlign = 'left'; a.fillStyle = '#e9edff'; a.font = `500 40px ${jp}`; a.fillText('山手線', X(-0.52), Y(3.825), 0.48 * S); a.font = '500 25px Arial'; a.fillText('Yamanote Line', X(-0.02), Y(3.815), 0.54 * S);
+    { const g = a.createLinearGradient(X(-0.52), 0, X(0.52), 0); g.addColorStop(0, '#b6f06a'); g.addColorStop(1, '#3f8a2a'); a.fillStyle = g; a.fillRect(X(-0.52), Y(3.725), 1.04 * S, 3.5); }
     a.fillStyle = '#dfe5e2'; a.font = 'bold 26px Arial'; a.textAlign = 'left'; a.fillText('1211G', X(-1.1), Y(3.5));
     wiper(0.1, 2.66, 1.0, 2.86); wiper(0.02, 2.66, -0.85, 2.82);
     a.fillStyle = '#17191b'; a.fillRect(0, Y(1.5), 768, H); d.fillStyle = D(0, 0.8, 0.1); d.fillRect(0, Y(1.5), 768, H);
@@ -4988,7 +5005,7 @@ function cabMaterial(key) {
 const cabGearCache = {};
 function cabGearFor(pk) {
   if (cabGearCache[pk]) return cabGearCache[pk];
-  const K = new Kit(), R = RAIL_Y, e233 = pk === 'e233', f = e233 ? 0.38 : 0.2, col = e233 ? lin(0xe2dfd6) : lin(0x55585d);
+  const K = new Kit(), R = RAIL_Y, e233 = pk === 'e233', f = e233 ? 0.38 : 0.2, col = e233 ? lin(0xe8e8e6) : lin(0x4a5058);
   const plate = (pts, z, th, c) => {                         // outline in (x, y), facing +z with a little thickness
     const v = pts.map(([x, y]) => new THREE.Vector2(x, y)); if (THREE.ShapeUtils.isClockWise(v)) v.reverse();
     const uv = [0.03, 0.95];
@@ -5000,8 +5017,8 @@ function cabGearFor(pk) {
     for (const s of [-1, 1]) { plate([[s * 0.74, R + 0.76], [s * 1.36, R + 0.80], [s * 1.38, R + 0.62], [s * 1.20, R + 0.26], [s * 0.44, R + 0.24], [s * 0.44, R + 0.46]], f, 0.05, col); K.box(s * 1.35, R + 0.60, f - 0.46, 0.05, 0.42, 0.88, col); for (const y of [0.66, 0.60]) K.box(s * 1.06, R + y, f + 0.004, 0.17, 0.022, 0.012, PAINT.black); }
     plate([[-0.45, R + 0.44], [0.45, R + 0.44], [0.45, R + 0.24], [-0.45, R + 0.24]], f - 0.02, 0.05, lin(0x4b4f55));
   } else {
-    plate([[-1.36, R + 0.78], [-1.3, R + 0.3], [-1.12, R + 0.17], [1.12, R + 0.17], [1.3, R + 0.3], [1.36, R + 0.78], [0.62, R + 0.78], [0.46, R + 0.5], [-0.46, R + 0.5], [-0.62, R + 0.78]], f - 0.03, 0.05, col);
-    for (const s of [-1, 1]) K.box(s * 1.32, R + 0.5, f - 0.5, 0.05, 0.56, 0.85, col);
+    plate([[-1.24, R + 0.70], [-1.24, R + 0.40], [-1.02, R + 0.17], [1.02, R + 0.17], [1.24, R + 0.40], [1.24, R + 0.70], [0.70, R + 0.70], [0.58, R + 0.60], [-0.58, R + 0.60], [-0.70, R + 0.70]], f - 0.03, 0.05, col);
+    for (const s of [-1, 1]) K.box(s * 1.21, R + 0.52, f - 0.5, 0.05, 0.38, 0.85, col);
   }
   // tight-lock coupler with its square face, cone and guide, hoses, cable sockets
   K.box(0, R + 0.66, f - 0.55, 0.2, 0.2, 1.2, PAINT.dark); K.box(0, R + 0.66, f + 0.06, 0.36, 0.34, 0.16, PAINT.axle);
@@ -5047,8 +5064,8 @@ const smst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))
 const SHINK_WIN = { first: 2.9, pitch: 1.0, ww: 0.46, y0: 2.62, y1: 3.10, r: 0.1, door: 0.85, skirtY: 1.38 };
 const SHINK_LIV = {
   e5: {
-    low: '#eef0f1', top: '#17a0a3', split: 2.40, lines: [[2.27, 2.40, '#ef4f9e']], skirt: '#c3c7c8', roof: '#168f93', roofEdge: null, led: 'はやぶさ　新青森', mark: 'falcon', gasket: '#0d5f63',
-    nose(p, set, cov) { const yb = mixn(1.60, 2.40, smst(4.2, 9.6, p.s)), th = 0.13 * smst(6.6, 10.5, p.s); set('#17a0a3', cov(yb, 9)); if (th > 0.004) set('#ef4f9e', cov(yb - th, yb)); },
+    low: '#eef0f1', top: '#12939a', split: 2.40, lines: [[2.27, 2.40, '#ef4f9e']], skirt: '#c3c7c8', roof: '#12858b', roofEdge: null, led: 'はやぶさ　新青森', mark: 'falcon', gasket: '#0d5f63',
+    nose(p, set, cov) { const yb = mixn(1.60, 2.40, smst(4.2, 9.6, p.s)), th = 0.13 * smst(6.6, 10.5, p.s); set('#12939a', cov(yb, 9)); if (th > 0.004) set('#ef4f9e', cov(yb - th, yb)); },
   },
   e6: {
     low: '#e6e9eb', top: '#c01f49', split: 3.66, lines: [[2.30, 2.40, '#7c848b'], [3.50, 3.66, '#8f969c']], skirt: '#bfc3c4', roof: '#b32046', led: 'こまち　秋田', mark: 'komachi', gasket: '#8a9298', w: { first: 2.75, pitch: 0.98, ww: 0.42, y0: 2.52, y1: 3.12 },
@@ -5062,7 +5079,7 @@ const SHINK_LIV = {
   },
   e8: {
     low: '#f1f0ea', top: '#221a86', split: 3.70, lines: [[3.44, 3.70, '#f0943a']], skirt: '#c4c4c0', roof: '#241c7c', led: 'つばさ　山形・新庄', mark: null, gasket: '#8f9296', w: { first: 2.75, pitch: 0.98, ww: 0.40, y0: 2.52, y1: 3.14 },
-    nose(p, set, cov) { const yb = mixn(1.60, 3.70, smst(2.7, 8.4, p.s)), th = mixn(0.085, 0.26, smst(3.4, 7.4, p.s)); set('#221a86', cov(yb, 9)); set('#f0943a', cov(yb - th, yb)); },
+    nose(p, set, cov) { const yb = mixn(1.60, 3.70, smst(3.9, 9.3, p.s)), th = mixn(0.085, 0.26, smst(4.4, 8.4, p.s)); set('#221a86', cov(yb, 9)); set('#f0943a', cov(yb - th, yb)); },
   },
   e7: {
     low: '#f0eee6', top: '#2a62cc', split: 3.74, lines: [[2.26, 2.35, '#2a55bd'], [2.40, 2.47, '#b57a4e'], [3.56, 3.74, '#b57a4e']], skirt: '#c2c1bc', roof: '#3a62a8', led: 'かがやき　金沢・敦賀', mark: 'e7', gasket: '#9a9a94', w: { y0: 2.60, y1: 3.12 },
@@ -5080,12 +5097,12 @@ const SHINK_LIV = {
     nose(p, set, cov) { const yb = mixn(1.40, 2.34, smst(1.4, 9.0, p.s)), th = mixn(0.075, 0.10, smst(2, 8, p.s)); set('#f1f2f3', cov(yb, 9)); set('#cf2f86', cov(yb - th, yb)); },
   },
   n700: {
-    low: '#f2f3f4', top: '#f2f3f4', split: 3.7, lines: [[2.34, 2.62, '#22469a'], [2.21, 2.29, '#22469a']], skirt: '#9da3a8', roof: '#dcdedf', led: 'ひかり　岡山', mark: 'N700A', gasket: '#7f868c', w: { first: 2.74, pitch: 1.063, ww: 0.50, y0: 2.72, y1: 3.20, door: 0.62, skirtY: 1.48 },
-    nose(p, set, cov) { const s = p.s, B = '#22469a'; if (s > 5.6) set(B, cov(2.60 - 0.26 * Math.min(1, (s - 5.6) / 3.2), 2.62)); if (s > 8.6) set(B, cov(2.25 - 0.04 * Math.min(1, (s - 8.6) / 1.2), 2.25 + 0.04 * Math.min(1, (s - 8.6) / 1.2))); },
+    low: '#f2f3f4', top: '#f2f3f4', split: 3.7, lines: [[2.34, 2.62, '#26499c'], [2.21, 2.29, '#26499c']], skirt: '#969ca2', roof: '#dcdedf', led: 'ひかり　岡山', mark: 'N700A', gasket: '#7f868c', w: { first: 2.74, pitch: 1.063, ww: 0.50, y0: 2.72, y1: 3.20, door: 0.62, skirtY: 1.48 },
+    nose(p, set, cov) { const s = p.s, B = '#26499c'; if (s > 5.6) set(B, cov(2.60 - 0.26 * Math.min(1, (s - 5.6) / 3.2), 2.62)); if (s > 8.6) set(B, cov(2.25 - 0.04 * Math.min(1, (s - 8.6) / 1.2), 2.25 + 0.04 * Math.min(1, (s - 8.6) / 1.2))); },
   },
 };
 SHINK_LIV.n700s = { ...SHINK_LIV.n700, led: 'のぞみ　博多', mark: 'N700S', nose(p, set, cov) {
-  const s = p.s, B = '#22469a';                 // the "S": a rising stroke hands over to the band at the crew door
+  const s = p.s, B = '#26499c';                 // the "S": a rising stroke hands over to the band at the crew door
   if (s > 5.4 && s < 8.9) { const k = (s - 5.4) / 3.5, yc = mixn(2.14, 2.62, k ** 1.15), t = 0.085 * Math.sin(Math.PI * Math.min(1, k * 1.02)) ** 0.7; set(B, cov(yc - t, yc + t)); }
   if (s > 7.4) set(B, cov(2.34, 2.34 + 0.28 * Math.min(1, (s - 7.4) / 2.0))); if (s > 8.6) set(B, cov(2.21, 2.21 + 0.08 * Math.min(1, (s - 8.6) / 1.0)));
 } };
@@ -5180,8 +5197,21 @@ const inPoly = (pts, u, v) => { let c = false; for (let i = 0, j = pts.length - 
 const polyD = (pts, u, v) => { let d = 9; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [a, b] = pts[j], [p, q] = pts[i], ex = p - a, ey = q - b, l = Math.hypot(ex, ey), t = Math.min(1, Math.max(0, ((u - a) * ex + (v - b) * ey) / (l * l))); d = Math.min(d, Math.hypot(u - a - ex * t, v - b - ey * t)); } return inPoly(pts, u, v) ? d : -d; };
 const soft = d => Math.min(1, Math.max(0, d / 0.015 + 0.5));
 const leadSkinCache = {};
+/* The fronts are painted texel by texel, a few tenths of a second each. That
+   runs in slices while the shaders compile, not in one long freeze: the
+   train gets its textures at once (body colour), the paint follows. */
+const paintJobs = [];
+function paintStep(ms) { const end = performance.now() + ms; while (paintJobs.length && performance.now() < end) if (paintJobs[0].next().done) paintJobs.shift(); return paintJobs.length; }
+const paintNow = () => paintStep(1e9);
+const painted = new Promise(res => { const f = () => (paintStep(26) ? setTimeout(f, 0) : res()); setTimeout(f, 0); });
 function leadSkin(type) {
   if (leadSkinCache[type]) return leadSkinCache[type];
+  const mk = (w, h, c) => { const e = document.createElement('canvas'); e.width = w; e.height = h; const g = e.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, w, h); const t = new THREE.CanvasTexture(e); t.anisotropy = 8; return t; };
+  const map = mk(512, 1024, SHINK_LIV[type].low), data = mk(256, 512, 'rgb(0,46,20)'); map.colorSpace = THREE.SRGBColorSpace;
+  paintJobs.push(paintLead(type, map, data));
+  return (leadSkinCache[type] = { map, data });
+}
+function* paintLead(type, map, data) {
   const S = SHINK[type], V = SHINK_LIV[type], w_ = shinkWin(type), W = 512, H = 1024, body = S.body;
   const A = new Uint8ClampedArray(W * H * 4), B = new Uint8ClampedArray(W * H); B.fill(0);
   const DW = W / 2, DH = H / 2, D = new Uint8ClampedArray(DW * DH * 4);
@@ -5194,6 +5224,7 @@ function leadSkin(type) {
   const st = noseStations(S), rings = st.map(s => noseSection(type, s).ring), U = noseU(type, rings); let sti = 0;
   const colK = new Uint16Array(W), colF = new Float32Array(W); for (let c = 0, k = 0; c < W; c++) { const u = (c + 0.5) / W; while (k < U.length - 2 && U[k + 1] < u) k++; colK[c] = k; colF[c] = (u - U[k]) / (U[k + 1] - U[k]); }   // the loft as it is built: paint the facets, not the ideal surface
   for (let row = 0; row < H; row++) {
+    if ((row & 15) === 15) yield;
     const s = skinS(S, (row + 0.5) / H), { Q, ring } = noseSection(type, s), N = ring.length, aaS = S.cabin / H, back = smst(S.cabin - 1.6, S.cabin, s);
     const roofY = ring[NB + 1 + BL + 12][1], hasSkirt = S.noseSkirt || s > S.noseLen - 1.2, sk = S.noseSkirt ? mixn(1.34, sk0, smst(1, 7, s)) : sk0;
     p.s = s; p.Q = Q;
@@ -5245,7 +5276,7 @@ function leadSkin(type) {
         }
         else if (ax > 0.4 && y > 1.2 && s > HO.pts[0][0] - 0.1 && s < HO.pts[2][0] + 0.6) {
           const d = polyD(HO.pts, s, y), kh = soft(d); if (kh > 0) {
-            set(HO.clear ? [54, 60, 66] : [48, 54, 60], kh); if (HO.clear) set([172, 181, 188], soft(d - 0.03)); if (kh > 0.5) { rough = 0.06; metal = HO.clear ? 0.12 : 0.45; }
+            set(HO.clear ? [54, 60, 66] : [48, 54, 60], kh); if (HO.clear) set([172, 181, 188], soft(d - 0.014)); if (kh > 0.5) { rough = 0.06; metal = HO.clear ? 0.12 : 0.45; }
             for (const [ls, ly, rs, ry, code] of HO.lens) { const r2 = Math.hypot((s - ls) / rs, (y - ly) / ry), m = Math.min(rs, ry), k1 = soft((1.3 - r2) * m) * kh, k0 = soft((1 - r2) * m) * kh; if (k1 > 0) { set([150, 156, 160], k1); if (k1 > 0.5) metal = 0.8; } if (k0 > 0) { set(code < 1 ? [120, 24, 20] : LENS, k0); if (k0 > 0.5) { metal = 0; lamp = code; } } }
           }
         }
@@ -5254,10 +5285,7 @@ function leadSkin(type) {
       if (!(row & 1) && !(col & 1)) { const o2 = ((row >> 1) * DW + (col >> 1)) * 4; D[o2] = lamp * 255; D[o2 + 1] = rough * 255; D[o2 + 2] = metal * 255; D[o2 + 3] = 255; }
     }
   }
-  const put = (d, w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').putImageData(new ImageData(d, w, h), 0, 0); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; return t; };
-  const t1 = put(A, W, H), t2 = put(D, DW, DH); t1.colorSpace = THREE.SRGBColorSpace;
-  once(t1); once(t2);
-  return (leadSkinCache[type] = { map: t1, data: t2 });
+  for (const [tex, d, w, h] of [[map, A, W, H], [data, D, DW, DH]]) { tex.image.getContext('2d').putImageData(new ImageData(d, w, h), 0, 0); once(tex); tex.needsUpdate = true; yield; }
 }
 // one material per cab end: the lamp colour (head/tail, or off when coupled) is a uniform
 function leadMaterial(type) {
@@ -5394,13 +5422,18 @@ function glowGeo(pts, r) {
 }
 // Shinkansen full-width outer diaphragm: the cabin section, a touch
 // inset, bridging the gap between cars (no box poking out)
-const diaphragmMat = new THREE.MeshStandardMaterial({ color: 0x70767c, roughness: 0.8 });
+const diaphragmMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, side: THREE.DoubleSide });
 const diaphragmCache = {};
 function diaphragmGeo(type) {
   if (diaphragmCache[type]) return diaphragmCache[type];
-  const ring = sectionRing(SHINK[type].body).slice(0, -1).map(([x, y]) => new THREE.Vector2(x * 0.97, 0.3 + (y - 0.3) * 0.985));
-  const g = new THREE.ExtrudeGeometry(new THREE.Shape(ring), { depth: CAR_GAP + 0.12, bevelEnabled: false });
-  g.translate(0, 0, -(CAR_GAP + 0.12) / 2);
+  // a smooth hood nearly flush with the bodies, in their colours, a dark seam where it meets each of them
+  const V = SHINK_LIV[type], white = type.startsWith('n700'), sk0 = shinkWin(type).skirtY, R = sectionRing(SHINK[type].body).map(([x, y]) => [x * 0.985, 0.3 + (y - 0.3) * 0.992]), cuts = white ? [sk0] : [sk0, V.split, ...V.lines.flatMap(l => [l[0], l[1]])];
+  const at = y => { let c = y < sk0 ? V.skirt : white ? '#e2e2de' : y > V.split ? V.top : V.low; if (!white) for (const [a, b, k] of V.lines) if (y > a && y < b) c = k; return lin(parseInt(c.slice(1), 16)).map(v => v * 0.86); };
+  const pos = [], col = [], d = CAR_GAP / 2 + 0.05, zs = [-d, -d + 0.05, -0.03, 0.03, d - 0.05, d], dark = lin(0x26282b);
+  for (let i = 0; i < R.length - 1; i++) { const [a, b] = [R[i], R[i + 1]], ts = [0, ...cuts.map(c => (c - a[1]) / (b[1] - a[1])).filter(q => q > 0.001 && q < 0.999), 1].sort((p, q) => p - q);
+    for (let k = 0; k < ts.length - 1; k++) { const p = q => [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q], u = p(ts[k]), v = p(ts[k + 1]), c = at((u[1] + v[1]) / 2);
+      for (let z = 0; z < 5; z++) { const cc = z === 0 || z === 4 ? dark : z === 2 ? c.map(q => q * 0.55) : c; for (const [q, w] of [[u, 0], [u, 1], [v, 1], [u, 0], [v, 1], [v, 0]]) { pos.push(q[0], q[1], zs[z + w]); col.push(...cc); } } } }
+  let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); g = BufferGeometryUtils.toCreasedNormals(g, 0.6);
   return (diaphragmCache[type] = g);
 }
 // Shinkansen lead-car bogies & underframe (the shell itself is leadGeo)
@@ -5502,7 +5535,7 @@ const SIDE_SHINK = `
     float k = (M.x - .6) / 1.15, id = floor(k), fx = fract(k) * 1.15, h = sHash(id), yy = uA[0].y - y, bd = min(abs(M.x - L * .5 - uA[3].z), abs(M.x - L * .5 + uA[3].z)); vec3 s = uC[2]; bool bog = bd < 2.0;
     s *= 1. - .55 * cLn(fx - .002, .005); s *= 1. - .10 * smoothstep(.04, 0., yy);
     if (!bog) { if (h > .45) { float lv = cIn(sBox(vec2(fx - .56, yy - .22), vec2(.31, .105), .02)); s *= 1. - lv * (.35 + .5 * smoothstep(.35, .5, abs(fract(yy / .035) - .5)) * (1. - smoothstep(.01, .03, fwidth(yy)))); } else { s *= 1. - .6 * max(cIn(sBox(vec2(fx - .16, yy - .09), vec2(.022, .014), .006)), cIn(sBox(vec2(fx - 1.0, yy - .09), vec2(.022, .014), .006))); } }
-    if (uA[3].w > .2) { float hole = cIn(max(.22 - yy, bd - 1.5 - (yy - .22) * .6)); s = mix(s, vec3(.010, .011, .013), hole); if (uA[3].w > .5) { float cv = cIn(max(max(.25 - yy, yy - .41), bd - 1.62 + (.41 - yy) * 2.2)); s = mix(s, uC[2] * 1.6, cv * hole); } }
+    if (uA[3].w > .2) { float hy = uA[3].w > .5 ? .34 : .32, hole = cIn(max(hy - yy, bd - 1.45 - (yy - hy) * .6)); s = mix(s, vec3(.010, .011, .013), hole); if (uA[3].w > .5) { float cv = cIn(max(max(.36 - yy, yy - .50), bd - 1.55 + (.50 - yy) * 2.2)); s = mix(s, uC[2] * 1.15, cv * hole); } }
     sc = mix(sc, s, sk); sR = mix(sR, .6, sk); }
   sc *= 1. - .85 * cLn(y - uA[0].y, .009);
   // the row of windows
@@ -6056,7 +6089,7 @@ const gates = (() => {
     const T = (t, x, y, f, c, a = 'center', mw) => { g.font = f; g.fillStyle = c; g.textAlign = a; g.textBaseline = 'middle'; g.fillText(t, x, y, mw); };
     F('#fff', 0, 0, W, W); reg('plain', 1000, 1000, 20, 20);
     // station name boards: name, reading, the line's colour with this stop marked, neighbours
-    [['JK', '#00a7db', '#80c342', '神田', 'Kanda', '有楽町', 'Yūrakuchō'], ['JC', '#f15a22', '#f15a22', '', '', '神田', 'Kanda'], ['JT', '#f68b1e', '#1b9c6b', '上野', 'Ueno', '新橋', 'Shimbashi'], ['', '#2e8b2e', '#2e8b2e', '', '', '上野', 'Ueno'], ['', '#f07a1a', '#22469a', '', '', '品川', 'Shinagawa']].forEach(([id, a, b, n0, e0, n1, e1], i) => {
+    [['JK', '#00a7db', '#80c342', '神田', 'Kanda', '有楽町', 'Yūrakuchō'], ['JC', '#f15a22', '#f15a22', '', '', '神田', 'Kanda'], ['JT', '#f68b1e', '#1b9c6b', '上野', 'Ueno', '新橋', 'Shimbashi'], ['', '#2e8b2e', '#2e8b2e', '', '', '上野', 'Ueno'], ['', '#f07a1a', '#26499c', '', '', '品川', 'Shinagawa']].forEach(([id, a, b, n0, e0, n1, e1], i) => {
       const [x, y, w, h] = reg('name' + i, (i % 3) * 341, i < 3 ? 0 : 160, 340, 159); F('#fbfbf8', x, y, w, h);
       T('東京', x + w / 2, y + 40, `bold 46px ${JP}`, '#16181a'); T('とうきょう', x + w / 2, y + 77, `bold 17px ${JP}`, '#16181a'); T('Tokyo', x + w / 2, y + 136, 'bold 19px Arial', '#16181a');
       F(a, x, y + 92, w / 2, 26); F(b, x + w / 2, y + 92, w / 2, 26); F('#fbfbf8', x + w / 2 - 14, y + 90, 28, 30); F('#2b2f33', x + w / 2 - 9, y + 96, 18, 18);
@@ -7653,7 +7686,7 @@ const cine = (() => {
     return true;
   }
   // does a catenary mast stand in the picture's middle?
-  const masted = (P, T) => { const dx = T.x - P.x, dz = T.z - P.z, L = Math.hypot(dx, dz) || 1; for (const [x, z] of GANTRY_LEGS) { const a = ((x - P.x) * dx + (z - P.z) * dz) / L; if (a > 0 && a < L && a < 40 && Math.abs((x - P.x) * dz - (z - P.z) * dx) / L < 0.6 + a * 0.05) return true; } return false; };
+  const masted = (P, T) => { const dx = T.x - P.x, dz = T.z - P.z, L = Math.hypot(dx, dz) || 1; for (const [x, z] of GANTRY_LEGS) { const a = ((x - P.x) * dx + (z - P.z) * dz) / L; if (a > 0 && a < L && a < 70 && Math.abs((x - P.x) * dz - (z - P.z) * dx) / L < 0.8 + a * 0.075) return true; } return false; };
   // room to run alongside for the whole take: a lane well clear of the car side, no track, platform, roof or mast in it
   function lane(t, back, dur, h, near, far) {
     const sg = runSign(t), first = sgn(), s0 = leadS(t) - sg * back, s1 = ahead(t, dur + 0.5) - sg * back;
@@ -7673,11 +7706,11 @@ const cine = (() => {
   }
   // what suits the moment, and how often
   const DECK_OF = {
-    come:   { roadside: 5, lead: 3, heli: 3, bird: 3.5, vantage: 2.5, wheel: 1.5, mount: 2, cab: 1 },
+    come:   { roadside: 5, lead: 3, heli: 3, bird: 3, vantage: 2.2, wheel: 1.5, mount: 2, cab: 1 },
     arrive: { platform: 4, roadside: 3, crane: 3, bird: 2, wheel: 2, mount: 1.5, lead: 1.5, vantage: 1 },
-    stand:  { doors: 3, portrait: 3.5, platform: 2.5, crane: 3.2, vantage: 1.2, city: 2.4 },
+    stand:  { doors: 3, portrait: 3.5, platform: 2.5, crane: 3.2, vantage: 1.2, city: 2.2 },
     start:  { wheel: 3.5, platform: 2.5, portrait: 2, crane: 3, bird: 1.5, roadside: 1.5, mount: 1.5 },
-    go:     { roadside: 4, mount: 3, lead: 2, heli: 3, bird: 3.5, wheel: 2, vantage: 2.5, cab: 1 },
+    go:     { roadside: 4, mount: 3, lead: 2, heli: 3, bird: 3, wheel: 2, vantage: 2.5, cab: 1 },
     none:   { city: 5, vantage: 1 },
   };
   /* Each maker returns { dur, pos(τ, s, P), aim(τ, s, T, P), fov, … } or null.
@@ -7687,21 +7720,21 @@ const cine = (() => {
     // planted by the track: a long lens on the headlights, then the whip past
     roadside(t) {
       const sg = runSign(t), hit = R(2.4, 4.6); let sc = ahead(t, hit); if (t.state === 'enter' && sc > t.sStop - 14) sc = t.sStop + R(5, 18); if (t.state === 'depart' && t.speed < 9) sc += R(10, 40);
-      frameAt(t, sc, F); const side = sgn(), d = R(6, 16), [px, pz] = off(F, side), x = F.x + px * d, z = F.z + pz * d, y = floorAt(x, z, F.y) + (Math.random() < 0.55 ? R(0.55, 1.1) : R(1.5, 3.2)), size = R(6.5, 11), fx = F.fx, fz = F.fz;
+      frameAt(t, sc, F); const side = sgn(), d = R(6, 16), [px, pz] = off(F, side), x = F.x + px * d, z = F.z + pz * d, y = floorAt(x, z, F.y) + (Math.random() < 0.4 ? R(1.1, 1.6) : R(1.8, 3.6)), size = R(6.5, 11), fx = F.fx, fz = F.fz;
       return { dur: hit + R(2.4, 4.2), stiff: R(4, 6), hand: 0, tight: 0.8, track: true, pos: (k, s, P) => P.set(x, y, z),
         aim: (k, s, T, P) => { frameAt(t, s, G); const q = (G.x - P.x) * fx + (G.z - P.z) * fz; frameAt(t, s - sg * clamp((q + 9) * 0.75, 1, Math.min(60, t.len * 0.4)), G); T.set(G.x, G.y + 1.9, G.z); },
         fov: (k, dist) => clamp(2 * Math.atan(size / dist) / RAD, 14, 58) };
     },
     // running ahead of the face and slowly losing ground
     lead(t, still) {
-      const sg = runSign(t), side = sgn(), a = still ? R(12, 24) : R(18, 34), lat = R(4.5, 11) * side, h = Math.random() < 0.3 ? R(1.0, 1.7) : R(2.2, 5.5), dr = still ? R(-0.2, 0.2) : R(0.3, 1.2), sw = R(-0.3, 0.3), up = R(-0.03, 0.15), f = still ? R(32, 46) : R(36, 50), back = R(3, 10);
+      const sg = runSign(t), side = sgn(), a = still ? R(12, 24) : R(18, 34), lat = R(4.5, 11) * side, h = Math.random() < 0.25 ? R(1.7, 2.3) : R(2.6, 5.5), dr = still ? R(-0.2, 0.2) : R(0.3, 1.2), sw = R(-0.3, 0.3), up = R(-0.03, 0.15), f = still ? R(32, 46) : R(36, 50), back = R(3, 10);
       const y0 = (() => { frameAt(t, leadS(t) + sg * a, F); const [px, pz] = off(F, 1); return Math.max(0, floorAt(F.x + px * lat, F.z + pz * lat, F.y) - F.y); })();
       return { dur: R(5, 9), stiff: R(3, 4.5), hand: 0, pos: (k, s, P) => { frameAt(t, s + sg * Math.max(9, a - dr * k), G); const [px, pz] = off(G, 1), l = lat + sw * k; P.set(G.x + px * l, G.y + y0 + h + up * k, G.z + pz * l); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 2.0, G.z); }, fov: () => f };
     },
     portrait: t => make.lead(t, true),
     // low down in the next lane, keeping pace with the wheels
     wheel(t) {
-      const sg = runSign(t), i = 0.5 + ((Math.random() * Math.min(3, t.cars.length)) | 0), h = R(1.0, 1.7), dur = R(5, 8), b = i * t.carLen + 2, L = lane(t, b, dur, h, 1.9, 5.5); if (!L) return null;
+      const sg = runSign(t), i = 0.5 + ((Math.random() * Math.min(3, t.cars.length)) | 0), h = R(1.5, 2.2), dur = R(5, 8), b = i * t.carLen + 2, L = lane(t, b, dur, h, 1.9, 5.5); if (!L) return null;
       const fwd = Math.random() < 0.7 ? 1 : -1, f = R(44, 56), slip = R(-0.6, 0.6), look = R(12, 26);
       return { dur, stiff: 6, hand: 0, ride: true, tight: 0.35, pos: (k, s, P) => { frameAt(t, s - sg * (b - slip * k), G); const [px, pz] = off(G, L.side); P.set(G.x + px * L.w, G.y + h, G.z + pz * L.w); }, aim: (k, s, T) => { frameAt(t, s - sg * (b - slip * k) + sg * fwd * look, G); const [px, pz] = off(G, L.side), l = halfW(t) * 0.8; T.set(G.x + px * l, G.y + 1.9, G.z + pz * l); }, fov: () => f };
     },
@@ -7719,11 +7752,13 @@ const cine = (() => {
     },
     // a helicopter on a long lens
     heli(t) {
+      if (Math.abs((frameAt(t, ahead(t, 3), F), F.z)) < 160) return null;
       const sg = runSign(t), r = R(75, 150), alt = R(34, 78), az = R(0, 6.28), da = R(0.6, 2.4) * RAD * sgn(), f = R(13, 23), back = R(0, t.len * 0.35), lag = R(-2, 3); let ax = 0, az0 = 0, ay = 0, init = false;
       return { dur: R(6, 10), stiff: 2.2, hand: 0.08, pos: (k, s, P) => { frameAt(t, s - sg * back, G); if (!init) { ax = G.x; az0 = G.z; ay = G.y; init = true; } P.set(G.x + Math.cos(az + da * k) * r + G.fx * lag * k, G.y + alt, G.z + Math.sin(az + da * k) * r + G.fz * lag * k); void ax; void ay; void az0; }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
     },
     // straight up: a drone over the line, keeping station with the train
     bird(t) {
+      if (Math.abs((frameAt(t, ahead(t, 3), F), F.z)) < 175) return null;       // from above there is nothing to see under the canopies
       const sg = runSign(t), alt = R(30, 62), fore = R(-15, 55), side = sgn(), lat = R(6, 34), dur = R(6, 10), f = R(36, 48), back = R(5, t.len * 0.4), slip = R(-3, 3), climb = R(-0.8, 1.2);
       return { dur, stiff: 2.4, hand: 0, pos: (k, s, P) => { frameAt(t, s + sg * (fore + slip * k), G); const e = corridorEdges(G.z), [px, pz] = off(G, side); P.set(clamp(G.x + px * lat, e.left - 2, e.right + 2), G.y + alt + climb * k, G.z + pz * lat); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
     },
@@ -7750,6 +7785,7 @@ const cine = (() => {
       return { dur: R(4.5, 7), stiff: 5, hand: 0, cab: true, any: true, sure: true, pos: (k, s, P) => { const f = rig.shotFov; shotPose(t, 'cab', e, g, a); rig.shotFov = f; P.copy(e); }, aim: (k, s, T) => T.copy(g), fov: () => 60 };
     },
     // the station and the streets round it
+
     city() {
       const L = [
         { p: [-138, 1.6, 4], q: [-130, 2.0, 2], a: [-75, 13, 1], b: [-75, 15, 0], f: [34, 30] }, { p: [-108, 1.3, 20], q: [-105, 1.3, 14], a: [-74, 17, -4], b: [-74, 21, 0], f: [30, 24] },
@@ -7773,7 +7809,7 @@ const cine = (() => {
     const bans = new Set(); let spare = null;
     for (let n = 0; n < 26; n++) {
       const kind = deal(where, t, bans); if (!kind) break;
-      const c = make[kind](t); if (!c) { if (n % 3 === 2) bans.add(kind); continue; } c.kind = kind; c.where = where; c.train = t;
+      const c = make[kind](kind === "city" ? null : t); if (!c) { if (n % 3 === 2) bans.add(kind); continue; } c.kind = kind; c.where = where; c.train = t;
       if (c.sure) return c;
       // no take that would have to swing round faster than an eye likes to follow
       if (!c.away) { const lim = (c.kind === 'roadside' || c.kind === 'platform' ? 1.5 : 0.85) * RAD; let y0 = 0, fast = false; for (let i = 0; i <= 14 && !fast; i++) { const k = i / 14 * c.dur, s = t.group.visible ? ahead(t, k + 0.6) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p); const y = Math.atan2(_t.x - _p.x, _t.z - _p.z); if (i) fast = Math.abs(wrap(y - y0)) / (c.dur / 14) > lim * Math.max(24, c.fov(k, _t.distanceTo(_p))) * Math.min(1.6, camera.aspect); y0 = y; } if (fast) { yield; continue; } }
@@ -7783,7 +7819,7 @@ const cine = (() => {
         if (!c.any && !free(_p)) { bad = true; break; }
         if (c.away) { ok++; continue; }
         if (!c.ride && noseBlocked(t, [_p.x, _p.y, _p.z], _t.x, _t.y, _t.z)) { if (u < 0.1) { bad = true; break; } continue; }
-        if (!lineBlocked(_t, _p) && !(!c.ride && c.kind !== 'roadside' && masted(_p, _t))) ok++; else if (u < 0.1) { bad = true; }
+        if (!lineBlocked(_t, _p) && !(!c.ride && c.kind !== 'roadside' && (masted(_p, _t) || (frameAt(t, s, G), masted(_p, G))))) ok++; else if (u < 0.1) { bad = true; }
         yield; if (bad) break;
       }
       if (!bad && ok >= 2) return c; if (!bad && !spare) spare = c; yield;
@@ -7824,6 +7860,8 @@ const cine = (() => {
       // it is about to leave the other way: hold the picture until the cut (everything measured from the leading end has just swapped ends)
       if (tr && runSign(tr) !== S.sg) { S.cutIn = S.cutIn || S.k; _P.copy(_hP); _T.copy(_hT); } else { q.pos(k, s, _P); q.aim(k, s, _T, _P); _hP.copy(_P); _hT.copy(_T); }
       _d.copy(_T).sub(_P); const dist = Math.max(1, _d.length()); let yw = Math.atan2(_d.x, _d.z), pt = Math.asin(clamp(_d.y / dist, -1, 1));
+      // from low down, less ground and more train and sky: the horizon goes to the lower third
+      if (tr && !q.cab) { frameAt(tr, s, H); pt += clamp((H.y + 4.4 - _P.y) / 2.4, 0, 1) * 0.12 * S.fov * RAD * clamp(1 - (pt - 0.02) * 6, 0, 1); }
       // zoom late; never let the picture fill completely
       const want = q.fov(k, dist); S.fov += (want - S.fov) * (1 - Math.exp(-dt * (want > S.fov ? 2.6 : 1.1)));
       const hf = S.fov * camera.aspect;
@@ -7831,13 +7869,14 @@ const cine = (() => {
       let lead = 0; if (tr && tr.speed > 2 && !q.ride && !q.cab) { frameAt(tr, s, H); lead = (Math.cos(yw) * H.fx - Math.sin(yw) * H.fz) * clamp(tr.speed / 14, 0, 1) * 0.11; }
       S.lx += (lead + S.cx - S.lx) * (1 - Math.exp(-dt * 1.4)); yw += S.lx * Math.min(hf, 70) * RAD; pt -= S.cyo * S.fov * RAD;
       // the operator: a critically damped spring with feed-forward: he lags a touch and never wobbles
-      const ry = wrap(yw - S.py) / Math.max(dt, 1e-3), rp = (pt - S.pp) / Math.max(dt, 1e-3); S.py = yw; S.pp = pt; const w = q.stiff, z = 1, ff = S.fresh ? 0 : 0.85; S.fresh = false;
-      for (let i = 0, n = Math.ceil(dt / 0.012), h = dt / n; i < n; i++) { S.vy += (w * w * wrap(yw - S.yaw) + 2 * z * w * (ff * ry - S.vy)) * h; S.yaw += S.vy * h; S.vp += (w * w * (pt - S.pitch) + 2 * z * w * (ff * rp - S.vp)) * h; S.pitch += S.vp * h; }
+      const ry = wrap(yw - S.py) / Math.max(dt, 1e-3), rp = (pt - S.pp) / Math.max(dt, 1e-3); S.py = yw; S.pp = pt; const w = q.stiff, z = 1, ff = S.fresh ? 0 : 0.85, vm = 1.15 * clamp(hf, 30, 80) * RAD;      // vm: he never swings faster than this S.fresh = false;
+      for (let i = 0, n = Math.ceil(dt / 0.012), h = dt / n; i < n; i++) { S.vy = clamp(S.vy + (w * w * wrap(yw - S.yaw) + 2 * z * w * (ff * ry - S.vy)) * h, -vm, vm); S.yaw += S.vy * h; S.vp += (w * w * (pt - S.pitch) + 2 * z * w * (ff * rp - S.vp)) * h; S.pitch += S.vp * h; }
       // a steady head: takes that follow a train are locked off; the distant ones only drift a little
       const hand = q.hand * calm, sd = S.seed, amp = hand * 0.55 * clamp(S.fov / 40, 0.35, 1.2) * RAD;
       const sy = amp * n1(now * 0.42, sd) * 1.5, sp = amp * n1(now * 0.37, sd + 11) * 1.1, roll = S.lean * RAD * calm;
       const Y = S.yaw + sy, X = clamp(S.pitch + sp, -1.5, 1.5); _d.set(Math.sin(Y) * Math.cos(X), Math.sin(X), Math.cos(Y) * Math.cos(X));
       camera.position.copy(_P); rig.pos.copy(_P); rig.tgt.copy(_P).addScaledVector(_d, clamp(dist, 6, 260)); camera.lookAt(rig.tgt); camera.rotateZ(roll); controls.target.copy(rig.tgt); rig.fov = S.fov; applyFov(S.fov); setNear(q.ride ? 0.4 : 0.5);
+      if (!q.away && Math.abs(wrap(yw - S.yaw)) > 0.62 * hf * RAD) S.hid += dt * 2.5;                       // got away from him: cut
       if (Math.abs(_P.z) > Z_END - 340 && !q.away) S.hid = 9;                       // running out of town
       // lost behind something for more than a moment? cut
       if (!q.away && !q.cab && !q.ride && (S.look -= dt) <= 0) { S.look = 0.3; S.hid = lineBlocked(_T, _P) || noseBlocked(tr, [_P.x, _P.y, _P.z], _T.x, _T.y, _T.z) ? S.hid + 0.3 : Math.max(0, S.hid - 0.6); }
@@ -8517,7 +8556,7 @@ function warmTargets() {
 // ready to start once the photo textures are decoded and the shaders are
 // compiled (so the first seconds don't hitch); never wait more than 9 s
 Promise.race([
-  texturesReady.then(() => renderer.compileAsync ? renderer.compileAsync(scene, camera) : null),
+  Promise.all([texturesReady.then(() => renderer.compileAsync ? renderer.compileAsync(scene, camera) : null), painted]),
   new Promise(res => setTimeout(res, 9000)),
 ]).catch(() => {}).then(() => {
   appReady = true;
@@ -8680,6 +8719,7 @@ function step(dt) {
   { const inCab = rig.cur === 'cab' && followTrain && !rig.trans && !rig.manual && !rig.free; cab.set(inCab ? followTrain : null, rig.eye); if (inCab) setNear(0.2); }
   camera.updateMatrixWorld();
   updateCut(dt);                  // after the camera and world matrices are final
+  cullFar();
   updateCameo(dt);
   updateFlashes(dt);
   crowd.update(dt); gates.update();
@@ -8746,7 +8786,7 @@ if (/[?&]debug\b/.test(location.search)) window.__sim = { station,
     for (let k = 0; k < sec / 0.05; k++) { for (const t of trains) updateTrain(t, 0.05); sound.update(0.05); }
   },
   STAIRS, sound, get follow() { return followTrain; }, set follow(t) { followTrain = t; },
-  run(sec, fps = 30) {   // fast-forward everything (trains, camera, UI) at a fixed step
+  run(sec, fps = 30) { paintNow();   // fast-forward everything (trains, camera, UI) at a fixed step
     for (let k = 0; k < sec * fps; k++) step(1 / fps);
     ui.refresh();
   },
