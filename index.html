@@ -4635,95 +4635,22 @@ function addAircon(K, roofY, z, { w = 1.9, l = 3.9, h = 0.32, top = 'acFans', co
   K.quad([-x, y1, zm], [x, y1, zm], [x, y1, zb], [-x, y1, zb], [0, 1, 0], P, [1.2, 1.22, 1.25]);
 }
 
-/* ---------- commuter car sides, drawn to scale ----------
-   20 m, four doors a side, door pitch 4.94 m (JR East's standard); one
-   2048×256 sheet serves both sides (105 px per metre). Two textures:
-   colour, and a packed map R = relief (bump), G = roughness, B = metal.
-   Glass is the only thing smoother than .1 — the window shader finds it
-   that way, so no separate glow mask is needed. */
-const DOOR_PITCH = 4.94, DOOR_Z = [-1.5, -0.5, 0.5, 1.5].map(k => k * DOOR_PITCH);
+/* ---------- car sides, drawn in the shader ----------
+   Metres, not pixels: M = (along the car, up its side from the sill, both
+   along the surface). Livery bands, windows with their gaskets, doors,
+   joints, louvres and skirts are worked out per fragment, so a camera half
+   a metre from the paint sees clean edges and one across the yard sees no
+   shimmer (repeating rows fade to their average once they pass a pixel).
+   What is left for textures: a shared film of dust and brushing, and one
+   small sheet per type with its lettering (destination, marks, number). */
+const arcOf = side => { const al = arcLens(side); return y => { let i = 1; while (i < side.length - 1 && side[i][1] < y) i++; const f = (y - side[i - 1][1]) / (side[i][1] - side[i - 1][1]); return al[i - 1] + (al[i] - al[i - 1]) * f; }; };
+const DOOR_PITCH = 4.94, DOOR_Z = [-1.5, -0.5, 0.5, 1.5].map(k => k * DOOR_PITCH);       // four doors a side, JR East's standard
 const COMMUTER = {
   yamanote: { body: [203, 206, 211], door: '#86c32a', header: '#86c32a', bands: [], led: '山手線　渋谷・品川方面', no: 'モハ E235-13', winY: [2.36, 3.27], split: 0.36, jr: true },
   keihin: { body: [196, 199, 204], bands: [[1.98, 2.26, '#12a5df'], [3.52, 3.66, '#12a5df']], led: '各駅停車　大宮', no: 'モハ E233-1013', winY: [2.38, 3.27], split: 0.5 },
   chuo: { body: [196, 199, 204], bands: [[1.98, 2.26, '#f0591f'], [3.52, 3.66, '#f0591f']], led: '快速　高尾', no: 'モハ E233-13', winY: [2.38, 3.27], split: 0.5 },
   ueno: { body: [196, 199, 204], bands: [[2.20, 2.27, '#f08a1c'], [1.98, 2.20, '#1f9f57'], [3.52, 3.66, '#1f9f57']], led: '普通　宇都宮', no: 'モハ E233-3013', winY: [2.38, 3.27], split: 0.5 },
 };
-const commuterSheets = {};
-function commuterSheet(key) {
-  if (commuterSheets[key]) return commuterSheets[key];
-  const C = COMMUTER[key], prof = profileOf(trainTypes[key].profile), P = prof.P, L = P.len;
-  const side = prof.side, al = arcLens(side), arc = al[al.length - 1];
-  const W = 2048, H = 256, X = z => (L / 2 - z) / L * W, sx = W / L, sy = H / arc;
-  const Y = y => { let i = 1; while (i < side.length - 1 && side[i][1] < y) i++; const f = (y - side[i - 1][1]) / (side[i][1] - side[i - 1][1]); return H - (al[i - 1] + (al[i] - al[i - 1]) * f) * sy; };
-  const mk = k => { const c = document.createElement('canvas'); c.width = W / k; c.height = H / k; return c; };
-  const cA = mk(1), cD = mk(2), a = cA.getContext('2d'), d = cD.getContext('2d'); d.scale(0.5, 0.5);
-  let seed = 31 + key.length * 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const D = (h, r, m) => `rgb(${h},${r * 255 | 0},${m * 255 | 0})`;
-  const ST = D(128, 0.36, 0.62);
-  // both canvases at once: rounded rect in metres (z centre, y0..y1)
-  const rr = (g, x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
-  const put = (zc, w, y0, y1, r, colA, colD) => { const x = X(zc) - w * sx / 2, y = Y(y1), h = Y(y0) - Y(y1); if (colA) { a.fillStyle = colA; rr(a, x, y, w * sx, h, r * sx); a.fill(); } if (colD) { d.fillStyle = colD; rr(d, x, y, w * sx, h, r * sx); d.fill(); } };
-  const line = (x0, y0, x1, y1, w, colA, hgt) => { const h = y1 ? y1 - y0 : w; a.fillStyle = colA; a.fillRect(x0, y0, x1 - x0, h); if (hgt !== undefined) { d.fillStyle = D(hgt, 0.5, 0.4); d.fillRect(x0, y0, x1 - x0, h); } };
-  // stainless: slightly lighter upper panel, faint horizontal brushing, sheet-by-sheet tone
-  const [br, bg, bb] = C.body;
-  a.fillStyle = `rgb(${br},${bg},${bb})`; a.fillRect(0, 0, W, H); d.fillStyle = ST; d.fillRect(0, 0, W, H);
-  for (let k = 0; k < 9; k++) { const x = k * W / 9; a.fillStyle = `rgba(${rnd() > 0.5 ? '255,255,255' : '40,46,56'},${0.02 + rnd() * 0.03})`; a.fillRect(x, 0, W / 9, H); }
-  for (let y = 0; y < H; y++) for (let k = 0; k < 5; k++) { const x = rnd() * W, w = 80 + rnd() * 700, v = rnd(); a.fillStyle = v > 0.5 ? `rgba(255,255,255,${v * 0.05})` : `rgba(50,54,62,${v * 0.09})`; a.fillRect(x, y, w, 1); d.fillStyle = `rgba(128,${v > 0.5 ? 70 : 120},158,.18)`; d.fillRect(x, y, w, 1); }
-  // livery bands run across the doors too
-  for (const [y0, y1, c] of C.bands) { a.fillStyle = c; a.fillRect(0, Y(y1), W, Y(y0) - Y(y1)); d.fillStyle = D(134, 0.3, 0.02); d.fillRect(0, Y(y1), W, Y(y0) - Y(y1)); }
-  // sheet joints: above the windows, below the belt, the sill rail, the gutter shadow
-  for (const y of [3.47, 2.3]) if (!C.bands.length || y > 3) line(0, Y(y), W, 0, 1.4, 'rgba(70,74,82,.5)', 96);
-  if (C.bands.length) line(0, Y(1.97), W, 0, 1, 'rgba(70,74,82,.45)', 100);
-  a.fillStyle = 'rgba(38,40,46,.6)'; a.fillRect(0, 0, W, 3); a.fillStyle = 'rgba(255,255,255,.22)'; a.fillRect(0, 3, W, 2);
-  line(0, H - 5, W, H, 5, 'rgba(86,90,96,.75)', 150);
-  const glass = D(112, 0.04, 0);
-  const window_ = (zc, w, y0, y1, r, split) => {
-    put(zc, w + 0.1, y0 - 0.05, y1 + 0.05, r + 0.05, 'rgb(212,215,220)', D(150, 0.3, 0.7));            // bright pressed frame
-    put(zc, w + 0.045, y0 - 0.022, y1 + 0.022, r + 0.022, '#17191c', D(140, 0.7, 0));                  // gasket
-    put(zc, w, y0, y1, r, '#10161a', glass);
-    if (split) { const x = X(zc - w / 2 + w * split); a.fillStyle = '#23272c'; a.fillRect(x - 2, Y(y1), 4, Y(y0) - Y(y1)); d.fillStyle = D(140, 0.5, 0.3); d.fillRect(x - 2, Y(y1), 4, Y(y0) - Y(y1)); }
-  };
-  const [wy0, wy1] = C.winY;
-  for (const zc of [-DOOR_PITCH, 0, DOOR_PITCH]) window_(zc, 2.16, wy0, wy1, 0.11, zc === 0 ? 0.5 : (zc > 0 ? C.split : 1 - C.split));
-  for (const s of [-1, 1]) window_(s * 8.94, 0.66, wy0, wy1, 0.11);
-  const dy0 = 1.6, dy1 = 3.46;
-  for (const zc of DOOR_Z) {
-    // reveal: pressed frame standing proud, dark gap, two leaves a step back
-    put(zc, 1.52, dy0 - 0.02, dy1 + 0.07, 0.06, 'rgb(208,211,216)', D(152, 0.32, 0.7));
-    put(zc, 1.36, dy0, dy1 + 0.01, 0.03, '#2b2e32', D(84, 0.7, 0.1));
-    if (C.header) { a.fillStyle = C.header; a.fillRect(X(zc) - 0.76 * sx, Y(3.79), 1.52 * sx, Y(3.5) - Y(3.79)); d.fillStyle = D(134, 0.32, 0.02); d.fillRect(X(zc) - 0.76 * sx, Y(3.79), 1.52 * sx, Y(3.5) - Y(3.79)); }
-    for (const s of [-1, 1]) {
-      const lz = zc + s * 0.335;
-      put(lz, 0.645, dy0 + 0.02, dy1 - 0.01, 0.01, C.door || `rgb(${br - 5},${bg - 5},${bb - 5})`, C.door ? D(106, 0.3, 0.02) : D(106, 0.34, 0.6));
-      if (!C.door) for (const [y0, y1, c] of C.bands) if (y1 < 3) { a.fillStyle = c; a.fillRect(X(lz) - 0.3225 * sx, Y(y1), 0.645 * sx, Y(y0) - Y(y1)); d.fillStyle = D(108, 0.3, 0.02); d.fillRect(X(lz) - 0.3225 * sx, Y(y1), 0.645 * sx, Y(y0) - Y(y1)); }
-      put(lz, 0.44, 2.42, 3.3, 0.07, '#17191c', D(118, 0.7, 0)); put(lz, 0.39, 2.445, 3.275, 0.055, '#10161a', glass);
-      // stickers: priority / caution, at child height
-      a.fillStyle = 'rgba(238,240,240,.9)'; a.fillRect(X(lz) - 5, Y(2.6), 10, 10); a.fillStyle = s > 0 ? '#2a72b8' : '#c8402a'; a.fillRect(X(lz) - 4, Y(2.6) + 1, 8, 5);
-      a.fillStyle = 'rgba(255,255,255,.16)'; a.fillRect(X(lz) - 0.32 * sx, Y(dy1) + 3, 1.5, Y(dy0) - Y(dy1) - 6);
-      a.fillStyle = 'rgba(60,64,70,.8)'; a.fillRect(X(zc) + s * 0.05 * sx - 2, Y(2.28), 4, 12);      // hand recess
-    }
-    a.fillStyle = '#0c0d0f'; a.fillRect(X(zc) - 1.6, Y(dy1), 3.2, Y(dy0) - Y(dy1)); d.fillStyle = D(70, 0.8, 0); d.fillRect(X(zc) - 1.6, Y(dy1), 3.2, Y(dy0) - Y(dy1));   // rubber edges
-    line(X(zc) - 0.7 * sx, Y(dy0) - 1, X(zc) + 0.7 * sx, Y(dy0) + 2, 3, 'rgba(176,170,156,1)', 160);                  // step plate
-    // door lamp over each door, pilot light
-    a.fillStyle = '#7d1a12'; a.beginPath(); a.arc(X(zc + 0.92), Y(3.6), 3, 0, 7); a.fill();
-  }
-  // destination LED, speaker grilles, JR mark, car number, access panels
-  const lx = X(1.32), ly = Y(3.7); a.fillStyle = '#0a0b0c'; a.fillRect(lx - 40, ly, 80, 17); d.fillStyle = D(120, 0.2, 0); d.fillRect(lx - 40, ly, 80, 17);
-  a.fillStyle = '#ffb14a'; a.font = 'bold 11px "Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans CJK JP",sans-serif'; a.textBaseline = 'middle'; a.textAlign = 'center'; a.fillText(C.led, lx, ly + 9, 74);
-  for (const z of [-2.0, 3.6, -6.6, 8.3]) { a.fillStyle = 'rgba(96,100,106,.9)'; for (let i = 0; i < 4; i++) a.fillRect(X(z) - 8, Y(3.66) + i * 4, 16, 1.6); }
-  a.fillStyle = '#4b5058'; a.textAlign = 'left'; a.font = 'bold 15px Arial, sans-serif';
-  if (C.jr) { a.fillText('JR', X(9.2), Y(3.62)); a.fillText('JR', X(-8.9), Y(3.62)); } else { a.fillText('JR', X(9.35), Y(2.9) + 60); }
-  a.font = '10px Arial, "Noto Sans CJK JP", sans-serif'; a.fillText(C.no, X(8.95), Y(1.78));
-  a.strokeStyle = 'rgba(80,84,92,.55)'; a.lineWidth = 1; for (const [z, w, y0, y1] of [[5.6, 0.36, 1.68, 1.88], [-0.9, 0.28, 1.68, 1.84], [-5.4, 0.4, 1.66, 1.9], [0.8, 0.2, 1.7, 1.82]]) { a.strokeRect(X(z) - w * sx / 2, Y(y1), w * sx, Y(y0) - Y(y1)); }
-  // brake dust and rain: warmer and darker toward the sill, faint streaks under the window corners
-  const gr = a.createLinearGradient(0, H * 0.62, 0, H); gr.addColorStop(0, 'rgba(110,96,80,0)'); gr.addColorStop(1, 'rgba(96,82,68,.30)'); a.fillStyle = gr; a.fillRect(0, H * 0.62, W, H * 0.38);
-  for (let k = 0; k < 90; k++) { const x = rnd() * W, y = Y(2.3 + rnd() * 0.1), h = 14 + rnd() * 50, g2 = a.createLinearGradient(0, y, 0, y + h); g2.addColorStop(0, `rgba(80,76,72,${0.05 + rnd() * 0.08})`); g2.addColorStop(1, 'rgba(80,76,72,0)'); a.fillStyle = g2; a.fillRect(x, y, 1 + rnd() * 2, h); }
-  const tA = new THREE.CanvasTexture(cA), tD = new THREE.CanvasTexture(cD); tA.colorSpace = THREE.SRGBColorSpace;
-  for (const t of [tA, tD]) { t.anisotropy = 8; t.wrapS = THREE.ClampToEdgeWrapping; }
-  const v = y => (H - Y(y)) / H * arc;
-  for (const t of [tA, tD]) once(t);
-  return (commuterSheets[key] = { map: tA, data: tD, win: { len: L, arc, band: [v(wy0), v(wy1)] } });
-}
 // painted roof: ribs along the car, walkway strip, soot toward the pantograph
 let commuterRoofTex = null;
 function commuterRoof() {
@@ -5021,64 +4948,6 @@ for (const type in SHINK) {
   const S = SHINK[type], w = shinkWin(type), full = S.keys[S.keys.length - 1][0] + 0.05;
   let n = 0; while (S.lead - (w.first + (n + 1) * w.pitch + w.pitch / 2) >= full) n++;
   S.cabin = S.lead - (w.first + n * w.pitch + w.pitch / 2);
-}
-/* Side: one 2048×256 sheet per type for both sides, painted in metres; the
-   lead car's cabin uses the coupled end of the very same sheet, so windows
-   and lines run on without a break. Packed map (half size) as for the
-   commuters: R = relief, G = roughness, B = metal, glass = G < 0.1. */
-const shinkSheets = {};
-function shinkSheet(type) {
-  if (shinkSheets[type]) return shinkSheets[type];
-  const V = SHINK_LIV[type], w_ = shinkWin(type), prof = profileOf(type), side = prof.side, al = arcLens(side), arc = al[al.length - 1], L = prof.P.len, W = 2048, H = 256, sx = W / L, sy = H / arc;
-  const X = d => d * sx, Y = y => { let i = 1; while (i < side.length - 1 && side[i][1] < y) i++; const f = (y - side[i - 1][1]) / (side[i][1] - side[i - 1][1]); return H - (al[i - 1] + (al[i] - al[i - 1]) * f) * sy; };
-  const mk = k => { const c = document.createElement('canvas'); c.width = W / k; c.height = H / k; const g = c.getContext('2d'); g.scale(1 / k, 1 / k); return [c, g]; }, [cA, a] = mk(1), [cD, d] = mk(2);
-  let seed = 77; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const D = (h, r, m) => `rgb(${h},${r * 255 | 0},${m * 255 | 0})`, GL = D(118, 0.04, 0), sk = w_.skirtY;
-  const strip = (y0, y1, c) => { a.fillStyle = c; a.fillRect(0, Y(y1), W, Y(y0) - Y(y1)); };
-  const rr = (d0, d1, y0, y1, r, c, dd) => { for (const [g, f] of [[a, c], [d, dd]]) if (f) { g.fillStyle = f; g.beginPath(); g.roundRect(X(d0), Y(y1), X(d1) - X(d0), Y(y0) - Y(y1), r * sx); g.fill(); } };
-  d.fillStyle = D(128, 0.27, 0.06); d.fillRect(0, 0, W, H);
-  a.fillStyle = V.low; a.fillRect(0, 0, W, H); a.fillStyle = V.top; a.fillRect(0, 0, W, Math.max(0, Y(V.split)));
-  for (const [y0, y1, c] of V.lines) strip(y0, y1, c);
-  // skirt: matt panels, joints, louvres and latches under a shadow gap; the bogie cut-outs
-  a.fillStyle = V.skirt; a.fillRect(0, Y(sk), W, H); d.fillStyle = D(118, 0.62, 0.08); d.fillRect(0, Y(sk), W, H);
-  a.fillStyle = 'rgba(30,34,40,.8)'; a.fillRect(0, Y(sk) - 1, W, 2.5); d.fillStyle = D(70, 0.8, 0); d.fillRect(0, Y(sk) - 1, W, 2.5);
-  const bz = [L / 2 - prof.P.bogie, L / 2 + prof.P.bogie], nearB = m => bz.some(b => Math.abs(b - m) < 2.0);
-  for (let m = 0.6; m < L; m += 1.15) { a.fillStyle = 'rgba(44,48,54,.6)'; a.fillRect(X(m), Y(sk), 1.5, H); if (nearB(m + 0.5)) continue; if (rnd() > 0.55) for (let q = 0; q < 6; q++) { a.fillStyle = 'rgba(30,34,38,.85)'; a.fillRect(X(m + 0.25), Y(sk - 0.1) + q * 4, 0.62 * sx, 2); } else { a.fillStyle = 'rgba(50,54,60,.7)'; a.fillRect(X(m + 0.12), Y(sk - 0.06), 4, 3); a.fillRect(X(m + 0.98), Y(sk - 0.06), 4, 3); } }
-  if (type.startsWith('n700')) for (const b of bz) {                     // pale side cover over each bogie, dark behind it
-    a.fillStyle = '#1b1e21'; a.beginPath(); a.moveTo(X(b - 1.75), H); a.lineTo(X(b - 1.5), Y(sk - 0.24)); a.lineTo(X(b + 1.5), Y(sk - 0.24)); a.lineTo(X(b + 1.75), H); a.fill();
-    a.fillStyle = '#c3c6c4'; a.beginPath(); a.moveTo(X(b - 1.62), Y(sk - 0.44)); a.lineTo(X(b - 1.0), Y(sk - 0.27)); a.lineTo(X(b + 1.0), Y(sk - 0.27)); a.lineTo(X(b + 1.62), Y(sk - 0.44)); a.lineTo(X(b + 0.9), Y(sk - 0.40)); a.lineTo(X(b - 0.9), Y(sk - 0.40)); a.fill();
-  }
-  const cy = (w_.y0 + w_.y1) / 2;
-  for (let c = w_.first; c < L - w_.first + 0.3; c += w_.pitch) { rr(c - w_.ww / 2 - 0.035, c + w_.ww / 2 + 0.035, w_.y0 - 0.035, w_.y1 + 0.035, w_.r + 0.035, V.gasket, D(112, 0.45, 0.25)); rr(c - w_.ww / 2 - 0.012, c + w_.ww / 2 + 0.012, w_.y0 - 0.012, w_.y1 + 0.012, w_.r + 0.01, '#14181b', D(110, 0.6, 0)); rr(c - w_.ww / 2, c + w_.ww / 2, w_.y0, w_.y1, w_.r, '#10161a', GL); }
-  // plug doors: a seam, a handle, a small tall window, the step
-  const dark = type === 'e5' || type === 'e2';
-  for (const c of [w_.door, L - w_.door]) {
-    const y0 = 1.62, y1 = 3.6, w = 0.42, q = c < 5 ? 1 : -1;
-    for (const [g, col, lw] of [[a, 'rgba(26,32,38,.85)', 2.4], [d, D(70, 0.7, 0), 3]]) { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); g.roundRect(X(c - w), Y(y1), 2 * w * sx, Y(y0) - Y(y1), 7); g.stroke(); }
-    a.strokeStyle = 'rgba(255,255,255,.35)'; a.lineWidth = 1; a.beginPath(); a.roundRect(X(c - w) + 2.5, Y(y1) + 2.5, 2 * w * sx - 5, Y(y0) - Y(y1) - 5, 6); a.stroke();
-    rr(c - 0.17, c + 0.17, 2.62, 3.24, 0.12, '#14181b', D(110, 0.6, 0)); rr(c - 0.15, c + 0.15, 2.64, 3.22, 0.1, '#10161a', GL);
-    rr(c + q * 0.33 - 0.045, c + q * 0.33 + 0.045, 2.06, 2.32, 0.02, '#4e555c', D(90, 0.4, 0.6));
-    rr(c - 0.46, c + 0.46, 1.5, 1.56, 0.01, '#8f959a', D(150, 0.45, 0.6));
-  }
-  // destination sign, class sign, JR mark; the type mark at one end only
-  const lx = w_.door + 0.95; rr(lx - 0.34, lx + 0.34, 3.30, 3.45, 0.01, '#07090a', D(120, 0.2, 0));
-  a.fillStyle = '#ffb347'; a.font = 'bold 10px "Noto Sans CJK JP","Yu Gothic",sans-serif'; a.textAlign = 'center'; a.textBaseline = 'middle'; a.fillText(V.led, X(lx), Y(3.375), 52);
-  a.fillStyle = dark ? '#dfe4e6' : '#4a525b'; a.font = 'bold 11px Arial, sans-serif'; a.fillText('JR', X(L - 3.2), Y(1.9));
-  const mx = X(L - w_.door - 0.95), my = Y(2.95);
-  if (V.mark === 'falcon') { a.save(); a.translate(mx, my); a.scale(-1, 1); a.fillStyle = '#f4f7f7'; for (let k = 0; k < 3; k++) { a.beginPath(); a.moveTo(-20 + k * 5, 3 - k * 6); a.quadraticCurveTo(2, -8 - k * 5, 22 - k * 4, -13 - k * 3); a.quadraticCurveTo(6, -3 - k * 5, -20 + k * 5, 3 - k * 6); a.fill(); } a.fillStyle = '#ef4f9e'; a.beginPath(); a.moveTo(-22, 8); a.quadraticCurveTo(4, 2, 24, -7); a.quadraticCurveTo(6, 7, -22, 8); a.fill(); a.restore(); }
-  else if (V.mark === 'komachi') { a.strokeStyle = '#c01f49'; a.lineCap = 'round'; for (const [w, k] of [[4, 0], [3, 5], [2, 9]]) { a.lineWidth = w; a.beginPath(); a.moveTo(mx - 8 + k, my - 14); a.bezierCurveTo(mx + 10 + k, my - 6, mx - 14 + k, my + 6, mx + 4 + k, my + 18); a.stroke(); } a.fillStyle = '#30353a'; a.beginPath(); a.arc(mx - 3, my - 17, 5, 0, 7); a.fill(); }
-  else if (V.mark === 'e7') { a.fillStyle = '#b57a4e'; a.font = 'italic bold 19px Arial, sans-serif'; a.fillText('E7', mx, my - 2); a.fillStyle = '#2a55bd'; a.fillRect(mx - 15, my + 9, 30, 2); }
-  else if (V.mark === 'e2') { a.fillStyle = '#cf2f86'; a.beginPath(); a.arc(mx - 4, my, 9, 0, 7); a.fill(); a.fillStyle = '#6aa84f'; a.beginPath(); a.ellipse(mx + 7, my + 5, 9, 4, -0.5, 0, 7); a.fill(); }
-  else if (V.mark) { a.fillStyle = V.mark === 'N700S' ? '#a58a4c' : '#2a5db0'; a.font = 'italic bold 15px Arial, sans-serif'; a.fillText(V.mark, mx, Y(2.98), 54); }
-  // sheet joints and a film of dust, darker toward the skirt
-  a.fillStyle = 'rgba(30,40,50,.16)'; for (let m = L / 4; m < L - 1; m += L / 4) a.fillRect(X(m), 0, 1.2, Y(sk));
-  const g = a.createLinearGradient(0, Y(1.95), 0, H); g.addColorStop(0, 'rgba(110,98,84,0)'); g.addColorStop(0.5, 'rgba(110,98,84,.10)'); g.addColorStop(1, 'rgba(70,60,50,.55)'); a.fillStyle = g; a.fillRect(0, Y(1.95), W, H);
-  for (let k = 0; k < 70; k++) { const x = rnd() * W, y = Y(1.45 + rnd() * 1.2), h = 10 + rnd() * 40, q = a.createLinearGradient(0, y, 0, y + h); q.addColorStop(0, `rgba(80,74,66,${0.04 + rnd() * 0.06})`); q.addColorStop(1, 'rgba(80,74,66,0)'); a.fillStyle = q; a.fillRect(x, y, 1 + rnd() * 2, h); }
-  void cy;
-  const tA = new THREE.CanvasTexture(cA), tD = new THREE.CanvasTexture(cD); tA.colorSpace = THREE.SRGBColorSpace; for (const t of [tA, tD]) t.anisotropy = 8;
-  const v = y => (H - Y(y)) / sy;
-  for (const t of [tA, tD]) once(t);
-  return (shinkSheets[type] = { map: tA, data: tD, win: { len: L, arc, band: [v(w_.y0), v(w_.y1)] } });
 }
 const shinkRoofTex = {};
 function shinkRoof(type) {
@@ -5381,27 +5250,7 @@ vec2 interiorUV(vec2 uv, float d, vec3 V, vec3 gU, vec3 gV, vec3 N) {
   return uv + vec2(dot(gU, dp), dot(gV, dp));
 }
 `;
-// the commuter sheets carry no glow mask: glass is wherever the packed
-// map says "smoother than 0.1"
-function glazedSideMaterial(sh) {
-  const m = new THREE.MeshStandardMaterial({ map: sh.map, roughnessMap: sh.data, metalnessMap: sh.data, bumpMap: sh.data, bumpScale: 1.4, roughness: 1, metalness: 1 });
-  m.emissive.setHex(0xfff0d0); m.emissiveIntensity = lightK() * TRAIN_GLOW; trainGlowMats.push(m);
-  glassHook(m, sh.win);
-  return m;
-}
-function glassHook(m, win) {
-    const uWin = { value: new THREE.Vector4(win.len, win.arc, win.band[0], win.band[1]) };
-    m.customProgramCacheKey = () => 'glass';
-    m.onBeforeCompile = shader => {
-      patchStation(shader);
-      shader.uniforms.uWin = uWin;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying float vInst;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\n\tvInst = float(gl_InstanceID);\n#else\n\tvInst = 0.;\n#endif');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\n' + GLASS_GLSL)
-        .replace('#include <map_fragment>', `#include <map_fragment>
-  float winM = 1. - smoothstep(0.07, 0.15, texture2D(roughnessMap, vRoughnessMapUv).g);
+const GLASS_BODY = `
   vec3 wV = normalize(vViewPosition), wP = -vViewPosition;
   vec3 dp1 = dFdx(wP), dp2 = dFdy(wP); vec2 du1 = dFdx(vMapUv), du2 = dFdy(vMapUv);
   vec3 wN = normalize(cross(dp1, dp2)); if (dot(wN, wV) < 0.) wN = -wN;
@@ -5421,11 +5270,119 @@ function glassHook(m, win) {
   diffuseColor.rgb = mix(diffuseColor.rgb, interior, winM);
   // lit from the ceiling: brighter toward the top, seat backs a little
   // darker, each car a touch different — steady, never flickering
-  float winLight = (0.62 + 0.55 * ceil) * (1. - 0.22 * seat) * (0.88 + 0.22 * carHash(vInst));`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix(roughnessFactor, 0.05, winM);')
-        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n\tmetalnessFactor = mix(metalnessFactor, 0.0, winM);')
-        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= winM * winLight;');
-    };
+  float winLight = (0.62 + 0.55 * ceil) * (1. - 0.22 * seat) * (0.88 + 0.22 * carHash(vInst));`;
+// dust and brushing: colour in RGB, how much of it in A
+const sideFilm = steel => { let sd = steel ? 31 : 77; const rnd = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 256; const g = c.getContext('2d'), W = 1024, H = 256;
+  if (steel) for (let y = 0; y < H; y++) for (let k = 0; k < 4; k++) { const v = rnd(); g.fillStyle = v > 0.5 ? `rgba(255,255,255,${v * 0.07})` : `rgba(50,54,62,${v * 0.13})`; g.fillRect(rnd() * W, y, 60 + rnd() * 380, 1); }
+  const q = g.createLinearGradient(0, H * 0.55, 0, H); const d = steel ? '78,76,74' : '92,81,68'; q.addColorStop(0, `rgba(${d},0)`); q.addColorStop(0.55, `rgba(${d},.10)`); q.addColorStop(1, `rgba(${steel ? '62,58,54' : '74,63,52'},${steel ? 0.30 : 0.46})`); g.fillStyle = q; g.fillRect(0, H * 0.55, W, H);
+  for (let k = 0; k < 110; k++) { const x = rnd() * W, y = H * (0.42 + rnd() * 0.25), h = 12 + rnd() * 60, z = g.createLinearGradient(0, y, 0, y + h); z.addColorStop(0, `rgba(80,74,66,${0.04 + rnd() * 0.08})`); z.addColorStop(1, 'rgba(80,74,66,0)'); g.fillStyle = z; g.fillRect(x, y, 0.6 + rnd() * 1.4, h); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.premultiplyAlpha = true; t.anisotropy = 8; t.wrapS = THREE.RepeatWrapping; return once(t); };
+const films = {}, film = steel => films[steel ? 's' : 'p'] || (films[steel ? 's' : 'p'] = sideFilm(steel));
+const JPF = '"Noto Sans CJK JP","Yu Gothic","Hiragino Kaku Gothic ProN",sans-serif';
+/* lettering, 512×192: [0] destination sign with the car number under it,
+   [1] the type's own mark, [2] JR, [3] running number — where each sits on
+   the car (centre, size in metres) goes to the shader with it */
+function sideMarks(o) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 192; const g = c.getContext('2d'); g.textBaseline = 'middle'; g.textAlign = 'center';
+  g.fillStyle = '#07090a'; g.beginPath(); g.roundRect(4, 4, 248, 58, 5); g.fill(); g.fillStyle = '#ffae42'; g.font = `bold 34px ${JPF}`; g.fillText(o.led, 128, 34, 236); g.fillStyle = 'rgba(0,0,0,.28)'; for (let y = 6; y < 62; y += 3) g.fillRect(4, y, 248, 1); for (let x = 6; x < 252; x += 3) g.fillRect(x, 4, 1, 58);
+  if (o.car) { g.fillStyle = o.ink; g.font = 'bold 40px Arial'; g.fillText(o.car, 104, 96); g.font = `bold 20px ${JPF}`; g.fillText('号車', 146, 100); }
+  g.save(); g.translate(384, 64); if (o.mark) o.mark(g); g.restore();
+  g.fillStyle = o.ink; g.font = 'bold 46px Arial'; if (o.jr !== false) g.fillText('JR', 64, 162); g.font = `30px Arial, ${JPF}`; g.textAlign = 'left'; g.fillText(o.no || '', 140, 162);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.premultiplyAlpha = true; t.anisotropy = 8; return once(t);
+}
+const TYPE_MARK = {
+  falcon(g) { g.scale(-2.5, 2.5); g.fillStyle = '#f4f7f7'; for (let k = 0; k < 3; k++) { g.beginPath(); g.moveTo(-20 + k * 5, 3 - k * 6); g.quadraticCurveTo(2, -8 - k * 5, 22 - k * 4, -13 - k * 3); g.quadraticCurveTo(6, -3 - k * 5, -20 + k * 5, 3 - k * 6); g.fill(); } g.fillStyle = '#ef4f9e'; g.beginPath(); g.moveTo(-22, 8); g.quadraticCurveTo(4, 2, 24, -7); g.quadraticCurveTo(6, 6, -22, 8); g.fill(); },
+  komachi(g) { g.scale(2.4, 2.4); g.strokeStyle = '#c01f49'; g.lineCap = 'round'; for (const [w, k] of [[4, 0], [3, 5], [2, 9]]) { g.lineWidth = w; g.beginPath(); g.moveTo(-8 + k, -14); g.bezierCurveTo(10 + k, -6, -14 + k, 6, 4 + k, 18); g.stroke(); } g.fillStyle = '#30353a'; g.beginPath(); g.arc(-3, -17, 5, 0, 7); g.fill(); },
+  e7(g) { g.fillStyle = '#b57a4e'; g.font = 'italic bold 62px Arial'; g.fillText('E7', 0, -8); g.fillStyle = '#2a55bd'; g.fillRect(-48, 30, 96, 6); g.fillStyle = '#4b5158'; g.font = 'bold 15px Arial'; g.fillText('SERIES SHINKANSEN', 0, 50, 150); },
+  e2(g) { g.fillStyle = '#cf2f86'; g.beginPath(); g.arc(-12, -4, 26, 0, 7); g.fill(); g.fillStyle = '#6aa84f'; g.beginPath(); g.ellipse(22, 14, 28, 12, -0.5, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(-20, -12, 8, 0, 7); g.fill(); },
+};
+const SIDE_GLSL = `
+uniform vec4 uA[10]; uniform vec3 uC[8]; uniform sampler2D uMark; uniform vec4 uMk[4];
+float sBox(vec2 p, vec2 h, float r) { vec2 q = abs(p) - h + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+float cIn(float d) { float f = fwidth(d) + 1e-5; return clamp(.5 - d / f, 0., 1.); }                       // inside a distance field, one pixel soft
+float cLn(float d, float w) { float f = fwidth(d) + 1e-5; return clamp(.5 + (w - abs(d)) / f, 0., 1.) * min(1., 2. * w / f + .1); }
+float sHash(float n) { return fract(sin(n * 91.73) * 4375.85); }
+void sMark(inout vec3 c, vec2 M, vec4 at, vec4 uv, vec2 gx, vec2 gy) { vec2 q = (M - at.xy) / at.zw + .5; if (q.x < 0. || q.x > 1. || q.y < 0. || q.y > 1.) return; vec2 s = uv.zw, t = uv.xy + q * s; vec4 m = textureGrad(uMark, t, gx / at.zw * s, gy / at.zw * s); c = c * (1. - m.a) + m.rgb; }
+`;
+const SIDE_MARKS = `
+  { vec2 gx = dFdx(M), gy = dFdy(M); if (max(length(gx), length(gy)) < .12) { sMark(sc, M, uMk[0], vec4(0., .3333, .5, .6667), gx, gy); sMark(sc, M, uMk[1], vec4(.5, .3333, .5, .6667), gx, gy); sMark(sc, M, uMk[2], vec4(0., 0., .25, .3333), gx, gy); sMark(sc, M, uMk[3], vec4(.25, 0., .75, .3333), gx, gy); } }
+  vec4 flm = texture2D(map, vMapUv);`;
+// a Shinkansen side: A0 split, skirt, window y0 y1 · A1 first, pitch, half width, radius · A2 door at, half width, y0 y1 · A3 door light y0 y1, bogie at ±, N700 · A4–6 lines
+const SIDE_SHINK = `
+  vec2 M = vMapUv * uWin.xy; float L = uWin.x, y = M.y, px = fwidth(M.x), sR = .25, sM = .05, winM = 0.; vec3 sc = mix(uC[0], uC[1], cIn(uA[0].x - y));
+  for (int i = 0; i < 3; i++) sc = mix(sc, uC[4 + i], cIn(uA[4 + i].x - y) * cIn(y - uA[4 + i].y));
+  { // body-shell joints, faint
+    sc *= 1. - .16 * cLn(fract(M.x * 4. / L + .5) * L * .25 - L * .125, .004) * step(uA[0].y, y); }
+  float sk = cIn(y - uA[0].y); if (sk > 0.) {
+    float k = (M.x - .6) / 1.15, id = floor(k), fx = fract(k) * 1.15, h = sHash(id), yy = uA[0].y - y, bd = min(abs(M.x - L * .5 - uA[3].z), abs(M.x - L * .5 + uA[3].z)); vec3 s = uC[2]; bool bog = bd < 2.0;
+    s *= 1. - .55 * cLn(fx - .002, .005); s *= 1. - .10 * smoothstep(.04, 0., yy);
+    if (!bog) { if (h > .45) { float lv = cIn(sBox(vec2(fx - .56, yy - .22), vec2(.31, .105), .02)); s *= 1. - lv * (.35 + .5 * smoothstep(.35, .5, abs(fract(yy / .035) - .5)) * (1. - smoothstep(.01, .03, fwidth(yy)))); } else { s *= 1. - .6 * max(cIn(sBox(vec2(fx - .16, yy - .09), vec2(.022, .014), .006)), cIn(sBox(vec2(fx - 1.0, yy - .09), vec2(.022, .014), .006))); } }
+    if (uA[3].w > .5) { float hole = cIn(max(.22 - yy, bd - 1.5 - (yy - .22) * .6)); s = mix(s, vec3(.010, .011, .013), hole); float cv = cIn(max(max(.25 - yy, yy - .41), bd - 1.62 + (.41 - yy) * 2.2)); s = mix(s, uC[2] * 1.9, cv * hole); }
+    sc = mix(sc, s, sk); sR = mix(sR, .6, sk); }
+  sc *= 1. - .85 * cLn(y - uA[0].y, .009);
+  // the row of windows
+  { float k = M.x - uA[1].x, n = clamp(floor(k / uA[1].y + .5), 0., floor((L - 2. * uA[1].x + .3) / uA[1].y)), mid = (uA[0].z + uA[0].w) * .5, hh = (uA[0].w - uA[0].z) * .5; float d = sBox(vec2(k - n * uA[1].y, y - mid), vec2(uA[1].z, hh), uA[1].w), far = smoothstep(.3, .8, px / uA[1].y) * step(-.4, k) * step(k, L - 2. * uA[1].x + .4);
+    float vy = cIn(uA[0].z - y) * cIn(y - uA[0].w), du = 2. * uA[1].z / uA[1].y; float g = mix(cIn(d), vy * du * .94, far); sc = mix(sc, uC[3], mix(cIn(d - .034), vy * (du + .07), far)); sc = mix(sc, vec3(.008), mix(cIn(d - .012), vy * (du + .02), far)); sc *= 1. - .25 * cLn(d - .040, .003) * (1. - far); winM = g; sR = mix(sR, .5, cIn(d - .034) * (1. - far)); }
+  // plug doors
+  { float c = M.x < L * .5 ? uA[2].x : L - uA[2].x, q = M.x < L * .5 ? 1. : -1., mid = (uA[2].z + uA[2].w) * .5, hh = (uA[2].w - uA[2].z) * .5, x = M.x - c; float d = sBox(vec2(x, y - mid), vec2(uA[2].y, hh), .075);
+    sc *= 1. - .88 * cLn(d, .0075); sc += .22 * cLn(d + .014, .003) * (1. - sc); sc *= 1. - .05 * cIn(d);
+    float w = sBox(vec2(x, y - (uA[3].x + uA[3].y) * .5), vec2(.15, (uA[3].y - uA[3].x) * .5), .10); sc = mix(sc, uC[3] * .8, cIn(w - .035)); sc = mix(sc, vec3(.008), cIn(w - .014)); winM = max(winM, cIn(w));
+    vec2 hp = vec2(x - q * .32, y - mid + .40); float hr = sBox(hp, vec2(.05, .13), .02); sc = mix(sc, sc * .32, cIn(hr)); sc = mix(sc, vec3(.55), cIn(sBox(hp, vec2(.016, .10), .01))); sM = mix(sM, .7, cIn(hr));
+    float st = cIn(sBox(vec2(x, y - uA[2].z + .09), vec2(.46, .028), .008)); sc = mix(sc, vec3(.38, .39, .40) * (.7 + .3 * step(.5, fract(x * 30.))), st); sM = mix(sM, .6, st); }`;
+// a commuter side: A0 door y0 y1, window y0 y1 · A1 door light y0 y1, header y0 y1 · A2 coloured doors?, header?, window split, gutter y · A4–6 bands
+const SIDE_COMM = `
+  vec2 M = vMapUv * uWin.xy; float L = uWin.x, y = M.y, px = fwidth(M.x), sR = .36, sM = .62, winM = 0.; const float DP = 4.94; float x = M.x - L * .5;
+  vec3 sc = uC[0] * (.965 + .07 * sHash(floor(M.x / L * 9.) + 3.)); float paint = 0.;
+  for (int i = 0; i < 3; i++) { float b = cIn(uA[4 + i].x - y) * cIn(y - uA[4 + i].y); sc = mix(sc, uC[4 + i], b); paint = max(paint, b); }
+  sc *= 1. - .42 * max(cLn(y - uA[0].y - .02, .004), cLn(y - uA[0].z + .10, .003)) * (1. - paint); sc *= 1. - .45 * cIn(uWin.y - .035 - y); sc = mix(sc, vec3(.24, .25, .27), cIn(y - .045)); sc *= 1. - .3 * cLn(y - .05, .004);
+  // small covers and speaker grilles
+  { float g = 0.; vec4 sp = vec4(-2.0, 3.6, -6.6, 8.3); for (int i = 0; i < 4; i++) { vec2 q = vec2(x + sp[i], y - uA[1].z - .13); g = max(g, cIn(sBox(q, vec2(.085, .06), .01)) * mix(.5, step(.5, fract(q.y * 38.)), 1. - smoothstep(.006, .014, px))); } sc *= 1. - .62 * g; vec4 cv = vec4(5.6, -.9, -5.4, .8); for (int i = 0; i < 4; i++) sc *= 1. - .45 * cLn(sBox(vec2(x + cv[i], y - uA[0].x - .17), vec2(.17 - .03 * float(i % 2), .095), .01), .003); }
+  // windows: three wide ones between the doors, a narrow one at each end
+  { float n = clamp(floor(x / DP + .5), -1., 1.), xx = x - n * DP, mid = (uA[0].z + uA[0].w) * .5, hh = (uA[0].w - uA[0].z) * .5; bool end = abs(x) > 8.2; float d = end ? sBox(vec2(abs(x) - 8.94, y - mid), vec2(.33, hh), .11) : sBox(vec2(xx, y - mid), vec2(1.08, hh), .11);
+    float fr = cIn(d - .05); sc = mix(sc, vec3(.66, .68, .71), fr); sM = mix(sM, .7, fr); sR = mix(sR, .30, fr); paint *= 1. - fr; sc *= 1. - .35 * cLn(d - .052, .004); sc = mix(sc, vec3(.009), cIn(d - .022)); winM = cIn(d);
+    if (!end) { float sp = (n == 0. ? .5 : n < 0. ? uA[2].z : 1. - uA[2].z) * 2.16 - 1.08, b = cLn(xx - sp, .020) * step(d, 0.); winM *= 1. - b; sc = mix(sc, vec3(.02), b); } }
+  // doors
+  { float n = clamp(floor(x / DP), -2., 1.) + .5, xx = x - n * DP, ax = abs(xx), hy = (uA[0].y - uA[0].x) * .5, my = (uA[0].x + uA[0].y) * .5; float fr = cIn(sBox(vec2(xx, y - my - .02), vec2(.76, hy + .045), .06));
+    if (uA[2].y > .5) { float hd = cIn(sBox(vec2(xx, y - (uA[1].z + uA[1].w) * .5), vec2(.76, (uA[1].w - uA[1].z) * .5), .0)); sc = mix(sc, uC[2], hd); paint = max(paint, hd); }
+    sc = mix(sc, vec3(.62, .64, .67), fr); paint *= 1. - fr; sc *= 1. - .4 * cLn(sBox(vec2(xx, y - my - .02), vec2(.76, hy + .045), .06), .004); float gp = cIn(sBox(vec2(xx, y - my), vec2(.68, hy), .03)); sc = mix(sc, vec3(.022, .024, .027), gp);
+    vec2 q = vec2(ax - .335, y - my); float lf = cIn(sBox(q, vec2(.3225, hy - .012), .01)); vec3 lc = uA[2].x > .5 ? uC[1] : uC[0] * .95; float lp = step(.5, uA[2].x); if (uA[2].x < .5) for (int i = 0; i < 3; i++) if (uA[4 + i].y < uA[0].z + .2) { float b = cIn(uA[4 + i].x - y) * cIn(y - uA[4 + i].y); lc = mix(lc, uC[4 + i], b); lp = max(lp, b); }
+    lc *= .93 + .07 * smoothstep(.0, .04, .3225 - abs(q.x)); sc = mix(sc, lc, lf); paint = mix(paint, lp, lf); sR = mix(sR, .33, fr); winM *= 1. - fr;
+    float w = sBox(vec2(q.x, y - (uA[1].x + uA[1].y) * .5), vec2(.195, (uA[1].y - uA[1].x) * .5), .055); sc *= 1. - .3 * cLn(w - .028, .004); sc = mix(sc, vec3(.009), cIn(w - .025)); winM = max(winM, cIn(w) * lf);
+    float rb = cLn(xx, .014) * gp; sc = mix(sc, vec3(.006), rb); sc = mix(sc, vec3(.05), cIn(sBox(vec2(ax - .05, y - uA[0].z + .13), vec2(.017, .055), .008)) * lf);
+    float stk = cIn(sBox(vec2(q.x, y - uA[1].x - .13), vec2(.048, .048), .008)) * lf; sc = mix(sc, vec3(.80), stk); sc = mix(sc, xx > 0. ? vec3(.02, .16, .47) : vec3(.55, .04, .02), stk * cIn(sBox(vec2(q.x, y - uA[1].x - .142), vec2(.038, .022), .004))); winM *= 1. - stk;
+    sc = mix(sc, vec3(.42, .39, .32), cIn(sBox(vec2(xx, y - uA[0].x), vec2(.70, .014), .004))); float lam = length(vec2(xx + .92, y - uA[1].z - .06)); sc = mix(sc, vec3(.20, .012, .008), cIn(lam - .028)); }
+  sM *= 1. - paint; sR = mix(sR, .28, paint);`;
+function sideMaterial(key, prof, shink) {
+  const p = profileOf(prof), at = arcOf(p.side), al = arcLens(p.side), arc = al[al.length - 1], L = p.P.len, C = h => new THREE.Color(h), V4 = (a, b, c, d) => new THREE.Vector4(a, b, c, d), none = V4(-9, -9, 0, 0);
+  let A, K, marks, mk, win;
+  if (shink) {
+    const V = SHINK_LIV[prof], w = shinkWin(prof), ln = V.lines, dark = prof === 'e5' || prof === 'e2';
+    A = [V4(at(V.split), at(w.skirtY), at(w.y0), at(w.y1)), V4(w.first, w.pitch, w.ww / 2, w.r), V4(w.door, 0.42, at(1.62), at(3.6)), V4(at(2.64), at(3.22), p.P.bogie, prof.startsWith('n700') ? 1 : 0), ...[0, 1, 2].map(i => ln[i] ? V4(at(ln[i][0]), at(ln[i][1]), 0, 0) : none)];
+    K = [C(V.low), C(V.top), C(V.skirt), C(V.gasket), ...[0, 1, 2].map(i => C(ln[i] ? ln[i][2] : 0))]; win = [at(w.y0), at(w.y1)];
+    marks = sideMarks({ led: V.led, ink: dark ? '#dfe4e6' : '#4a525b', car: '5', no: { e5: 'E525-5', e6: 'E625-5', e8: 'E825-5', e7: 'E726-505', e2: 'E226-1105', n700: '785-1005', n700s: '745-5' }[prof], mark: typeof TYPE_MARK[V.mark] === 'function' ? TYPE_MARK[V.mark] : g => { g.fillStyle = V.mark === 'N700S' ? '#a58a4c' : '#2a5db0'; g.font = 'italic bold 58px Arial'; if (V.mark) g.fillText(V.mark, 0, 0, 190); } });
+    mk = [V4(w.door + 0.95, at(3.30), 0.72, 0.36), V4(L - w.door - 0.95, at(2.95), 1.1, 0.55), V4(L - 3.2, at(1.92), 0.44, 0.22), V4(3.2, at(1.92), 1.32, 0.22)];
+  } else {
+    const c = COMMUTER[key], b = c.bands;
+    A = [V4(at(1.6), at(3.46), at(c.winY[0]), at(c.winY[1])), V4(at(2.445), at(3.275), at(3.5), at(3.79)), V4(c.door ? 1 : 0, c.header ? 1 : 0, c.split, 0), none, ...[0, 1, 2].map(i => b[i] ? V4(at(b[i][0]), at(b[i][1]), 0, 0) : none)];
+    K = [C(`rgb(${c.body})`), C(c.door || 0), C(c.header || 0), C(0), ...[0, 1, 2].map(i => C(b[i] ? b[i][2] : 0))]; win = [at(c.winY[0]), at(c.winY[1])];
+    marks = sideMarks({ led: c.led, ink: '#4b5058', no: c.no }); mk = [V4(L / 2 - 1.32, at(3.61) - 0.095, 0.8, 0.4), V4(-9, 0, 1, 1), V4(L / 2 - 9.0, at(c.jr ? 3.62 : 2.75), 0.32, 0.16), V4(L / 2 - 8.55, at(1.79), 1.2, 0.2)];
+  }
+  while (A.length < 10) A.push(none); while (K.length < 8) K.push(C(0));
+  const m = new THREE.MeshStandardMaterial({ map: film(!shink), roughness: 1, metalness: 1 });
+  m.emissive.setHex(0xfff0d0); m.emissiveIntensity = lightK() * TRAIN_GLOW; trainGlowMats.push(m);
+  const uWin = { value: V4(L, arc, win[0], win[1]) }, uA = { value: A }, uC = { value: K }, uMark = { value: marks }, uMk = { value: mk };
+  m.customProgramCacheKey = () => (shink ? 'sideS' : 'sideC');
+  m.onBeforeCompile = shader => {
+    patchStation(shader); Object.assign(shader.uniforms, { uWin, uA, uC, uMark, uMk });
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vInst;').replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\n\tvInst = float(gl_InstanceID);\n#else\n\tvInst = 0.;\n#endif');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + GLASS_GLSL + SIDE_GLSL)
+      .replace('#include <map_fragment>', (shink ? SIDE_SHINK : SIDE_COMM) + SIDE_MARKS + `
+  sc = sc * (1. - flm.a * (1. - .75 * winM)) + flm.rgb * (1. - .75 * winM); diffuseColor.rgb = sc; sR = clamp(sR + flm.a * .3, 0., 1.);` + GLASS_BODY)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(sR, 0.05, winM);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(sM, 0.0, winM);')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= winM * winLight;');
+  };
+  return m;
 }
 
 const roofMats = {}, sideMats = {};
@@ -5439,7 +5396,7 @@ function buildTrain(typeKey, solo = false) {
   const instanced = [];                       // everything whose matrices follow the cars
   units.forEach(({ key, U }, ui) => {
     const prof = U.profile, { P } = profileOf(prof), n0 = cars.length, S = SHINK[prof];
-    const sideMat = sideMats[key] || (sideMats[key] = glazedSideMaterial(isShink ? shinkSheet(prof) : commuterSheet(key)));
+    const sideMat = sideMats[key] || (sideMats[key] = sideMaterial(key, prof, isShink));
     const roofKey = isShink ? prof : 'c';
     const roofMat = roofMats[roofKey] || (roofMats[roofKey] = new THREE.MeshStandardMaterial(isShink
       ? { map: shinkRoof(prof), roughness: 0.34, metalness: 0.06 } : { map: commuterRoof(), roughness: 0.62, metalness: 0.12 }));
