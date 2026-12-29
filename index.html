@@ -635,7 +635,7 @@ function worldMat(tex, metres, opts = {}) {
 const hemiLight = new THREE.HemisphereLight(0xbfd6ff, 0x6b6257, HEMI_DAY);
 scene.add(hemiLight);
 
-const SUN_DIR = new THREE.Vector3(-88, 172, 78).normalize();       // early afternoon: the brick front, which faces west, is in the sun
+const SUN_DIR = new THREE.Vector3(-58, 172, 96).normalize();       // early afternoon: the brick front, which faces west, is in the sun
 // late afternoon: low (≈13°) from the west-south-west — straight onto the
 // Marunouchi facade and the west sides of the trains
 const SUN_DUSK = new THREE.Vector3(-0.96, 0.215, 0.05).normalize();
@@ -3494,7 +3494,10 @@ const cityFar = new THREE.Group();
   lm({ name: 'Marunouchi Center', fam: 2, kind: 'W', px0: -40, px1: 100, y0: 265, y1: 395, h: 100, style: 2 });
   lm({ name: 'Marunouchi north (curved)', kind: 'W', custom: 'curved', px0: 235, px1: 338, y0: 385, y1: 560, h: 70, style: 2,
     poly: [[235, 385], [300, 385], [318, 403], [332, 438], [338, 478], [332, 518], [313, 548], [290, 560], [235, 560]] });
-  lm({ name: 'Shin-Marunouchi', fam: 3, kind: 'W', px0: 10, px1: 250, y0: 455, y1: 605, h: 198, style: 0, heli: true });
+  lm({ name: 'tower north of the plaza', fam: 3, kind: 'W', px0: 10, px1: 250, y0: 455, y1: 605, h: 198, style: 0, heli: true });
+  // across the road from the plaza, either side of the avenue to the palace: outside the satellite picture, placed on the map's blocks
+  LM.push({ name: 'Shin-Marunouchi Building', fam: 5, kind: 'W', h: 198, style: 0, heli: true, x0: -204, x1: -147, z0: -112, z1: -23, rects: [[-204, -147, -112, -23]] },
+    { name: 'Marunouchi Building', fam: 1, kind: 'W', h: 179, style: 0, heli: true, x0: -204, x1: -147, z0: 23, z1: 90, rects: [[-204, -147, 23, 90]] });
   // KITTE (the former Tokyo Central Post Office) and JP Tower behind it: built by kitte() below
   lm({ name: 'KITTE', kind: 'W', custom: 'kitte', px0: -90, px1: 228, y0: 1340, y1: 1578, h: 31, style: 2,
     rectsPx: [[-90, 110, 1340, 1578], [110, 150, 1380, 1578], [150, 190, 1420, 1578], [190, 228, 1460, 1578]] });   // the cut corner
@@ -7635,7 +7638,7 @@ function updateDayNight(dt) {
   hemiLight.intensity = (HEMI_DAY + 0.10 * d) * (1 - b) + HEMI_NIGHT * b;
   hemiLight.color.copy(HEMI_SKY_D).lerp(HEMI_SKY_K, d).lerp(HEMI_SKY_N, b);
   hemiLight.groundColor.copy(HEMI_GND_D).lerp(HEMI_GND_K, d).lerp(HEMI_GND_N, b);
-  skyUniforms.sunGlow.value = (1 + 1.3 * d) * (1 - b);
+  skyUniforms.sunGlow.value = (1 + 0.7 * d) * (1 - b);
   skyUniforms.moonGlow.value = b; skyUniforms.uDuskK.value = d * (1 - b);
   const env = envMaps.update(Math.round(b * 1000) / 1000, Math.round(d * 1000) / 1000);
   if (scene.environment !== env) scene.environment = env;
@@ -8343,8 +8346,8 @@ const cine = (() => {
         { p: [-138, 1.6, 4], q: [-130, 2.0, 2], a: [-75, 13, 1], b: [-75, 15, 0], f: [34, 30] }, { p: [-108, 1.3, 20], q: [-105, 1.3, 14], a: [-74, 17, -4], b: [-74, 21, 0], f: [30, 24] },
         { p: [-126, 1.6, -30], q: [-120, 1.7, -38], a: [-72, 14, -82], b: [-72, 22, -85], f: [38, 30] }, { p: [-121, 9, -99], q: [-118, 10, -95], a: [-76, 18.6, -85], b: [-76, 18.8, -85], f: [15, 12] },
         { p: [-137, 0.9, -16], q: [-133, 0.9, -16], a: [-90, 5.6, 6], b: [-84, 6.4, -2], f: [28, 28] }, { p: [-204.4, 1.6, 150], q: [-204.4, 1.6, 143], a: [-214, 9, 0], b: [-213, 6, 0], f: [40, 36] },
-        { p: [-84, 34, 134], q: [-81, 34.5, 130], a: [-66, 16, 20], b: [-62, 14, -30], f: [34, 30] }, { p: [-30, 78, 210], q: [-14, 80, 205], a: [0, 12, 0], b: [6, 12, -20], f: [34, 32] }, { p: [-150, 62, 60], q: [-150, 60, 40], a: [-60, 12, -10], b: [-58, 12, -30], f: [30, 28] },
-        { p: [-178, 74, 96], q: [-160, 70, 112], a: [-60, 14, 0], b: [-52, 12, -14], f: [38, 36] }, { p: [40, 96, -210], q: [28, 92, -196], a: [6, 10, -20], b: [2, 10, 10], f: [40, 38] }, { p: [-128, 58, -150], q: [-134, 56, -128], a: [-68, 18, -62], b: [-68, 16, -20], f: [40, 38] },
+        { p: [-84, 34, 134], q: [-81, 34.5, 130], a: [-66, 16, 20], b: [-62, 14, -30], f: [34, 30] }, { p: [-30, 78, 210], q: [-14, 80, 205], a: [0, 12, 0], b: [6, 12, -20], f: [34, 32] }, { p: [-138, 62, 60], q: [-138, 60, 40], a: [-60, 12, -10], b: [-58, 12, -30], f: [30, 28] },
+        { p: [-139, 72, 106], q: [-127, 69, 114], a: [-60, 14, 0], b: [-52, 12, -14], f: [38, 36] }, { p: [40, 96, -210], q: [28, 92, -196], a: [6, 10, -20], b: [2, 10, 10], f: [40, 38] }, { p: [-128, 58, -150], q: [-134, 56, -128], a: [-68, 18, -62], b: [-68, 16, -20], f: [40, 38] },
         { p: [163.2, 2.2, 114.5], q: [163.6, 2.2, 107], a: [112, 26, 30], b: [112, 24, 20], f: [44, 40] },
       ].filter(c => ![0, 0.5, 1].some(u => veiled({ x: lerp(c.p[0], c.q[0], u), y: lerp(c.p[1], c.q[1], u), z: lerp(c.p[2], c.q[2], u) }, { x: lerp(c.a[0], c.b[0], u), y: lerp(c.a[1], c.b[1], u), z: lerp(c.a[2], c.b[2], u) }, lerp(c.f[0], c.f[1], u), 0.7)));
       if (!L.length) return null; const c = L[(Math.random() * L.length) | 0], dur = R(6, 9); cine.cityLeft = L.length;
