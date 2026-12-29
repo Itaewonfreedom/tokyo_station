@@ -4286,7 +4286,7 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
           const P = v.P, q = P.q; let tgt;
           if (v.leaving) { const i = P.out.indexOf(v); tgt = P.S[Math.min(q.length, P.S.length - 1)] + P.L; const t = i > 0 ? P.out[i - 1].s : q.length ? q[q.length - 1].s + P.L : 1e9; tgt = Math.min(tgt, t - (P.bus ? 13 : 6.2)); }
           else { const i = q.indexOf(v); tgt = P.S[i]; const f = i > 0 ? q[i - 1] : P.out[P.out.length - 1]; if (f) tgt = Math.min(tgt, f.s - (P.bus ? 12.5 : 5.9)); }
-          P.Z.forEach(([a, b], k) => { const w = v.s % P.L, u = w + P.L <= b ? w + P.L : w, d = a - u, inside = d <= 0.6 && u <= b, mine = turning[k] === v; if (mine && !inside && (d < 0 || d > 20)) turning[k] = null; else if (inside && !turning[k]) turning[k] = v; else if (!mine && turning[k] && d > -0.5 && d < 14) tgt = Math.min(tgt, v.s + d - 0.9); });
+          P.Z.forEach(([a, b], k) => { const w = v.s % P.L, u = w + P.L <= b ? w + P.L : w, d = a - u, inside = v.leaving && d <= 6 && u <= b, mine = turning[k] === v; if (mine && !inside && (d < 0 || d > 20)) turning[k] = null; else if (inside && !turning[k]) turning[k] = v; else if (!mine && turning[k] && d > -1.5 && d < 16) tgt = Math.min(tgt, v.s + d - 0.9); });
           const want = Math.max(0, Math.min(v.vmax, (tgt - v.s) * 0.8));
           v.v += Math.max(-6 * dt, Math.min(1.8 * dt, want - v.v)); if (v.v < 0) v.v = 0; v.s += v.v * dt;
           if (v.leaving && v === P.out[0] && v.s > Math.min(P.S[Math.min(q.length, P.S.length - 1)], q.length ? q[q.length - 1].s - (P.bus ? 13 : 6.2) : 1e9) + P.L - 0.8) { v.leaving = false; v.s -= P.L; P.out.shift(); q.push(v); }
