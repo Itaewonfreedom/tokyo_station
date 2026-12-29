@@ -1109,6 +1109,7 @@ function updateCut(dt) {
    Ground / funnel ballast / rails / ladders / squeeze curves
 ================================================================ */
 // the Nihonbashi river: out from under Hibiya-dori by the palace moat, under the line, then east with the Shuto expressway over it
+const KKL = [[520, 347], [-284, 347], [-293, 350], [-298, 357], [-299, 366], [-299, 1236]];       // the expressway south of the station
 const RIVER = [[-286, -655], [-215, -640], [-110, -606], [10, -553], [90, -505], [171, -460], [232, -430], [307, -384], [363, -339], [480, -300], [560, -285]], RIVER_HW = 12;
 // both banks of it (left, right looking down the list)
 const riverBank = (s, hw = RIVER_HW) => RIVER.map(([x, z], i) => { const a = RIVER[Math.max(0, i - 1)], b = RIVER[Math.min(RIVER.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [x - (b[1] - a[1]) / l * hw * s, z + (b[0] - a[0]) / l * hw * s]; });
@@ -3333,6 +3334,20 @@ function cityBuild(near, farG) {
 }
 let traffic = null;            // street vehicles (built with the city)
 const lampHeadMat = new THREE.MeshBasicMaterial({ color: 0x9a9890 });   // street-lamp heads: lit with the city
+/* still city water, green and murky, with wind ripples: two drifting noises
+   tilt the normal and flatten out with distance, where they widen the glint
+   instead (no texture, nothing to shimmer) */
+const waterMat = new THREE.MeshStandardMaterial({ color: 0x1f3a34, roughness: 0.1, metalness: 0.0 });
+waterMat.onBeforeCompile = sh => { patchStation(sh); sh.uniforms.uWind = skyUniforms.uCloudT;
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform float uWind;
+float wH(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+vec3 wN(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * f * (f * (f * 6. - 15.) + 10.), d = 30. * f * f * (f * (f - 2.) + 1.); float a = wH(i), b = wH(i + vec2(1., 0.)), c = wH(i + vec2(0., 1.)), e = wH(i + vec2(1., 1.)); return vec3(a + (b - a) * u.x + (c - a) * u.y + (a - b - c + e) * u.x * u.y, d * (vec2(b - a, c - a) + (a - b - c + e) * u.yx)); }`)
+    .replace('#include <map_fragment>', `vec3 wW = cameraPosition + transpose(mat3(viewMatrix)) * (-vViewPosition); float wF = length(fwidth(wW.xz)), wT = uWind * 260.; vec2 wG = vec2(0.);
+  { vec3 a = wN(wW.xz * vec2(.55, .9) + vec2(wT, wT * .6)), b = wN(wW.xz * vec2(1.9, 1.4) + vec2(-wT * 1.3, wT * 1.1) + 7.), c = wN(wW.xz * 5.1 + vec2(wT * 2.1, -wT * 1.7)); wG = a.yz * .035 * (1. - smoothstep(.4, 1.6, wF)) + b.yz * .040 * (1. - smoothstep(.12, .5, wF)) + c.yz * .028 * (1. - smoothstep(.04, .18, wF)); float m = wN(wW.xz * .05).x; diffuseColor.rgb *= .8 + .5 * m; }`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix(.09, .30, smoothstep(.10, 1.2, wF));')
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\tnormal = normalize(normal - mat3(viewMatrix) * vec3(wG.x, 0., wG.y) * max(0., (transpose(mat3(viewMatrix)) * normal).y));'); };
+waterMat.customProgramCacheKey = () => 'water';
 const cityNear = new THREE.Group();
 const cityFar = new THREE.Group();
 {
@@ -3341,7 +3356,7 @@ const cityFar = new THREE.Group();
   // podium: Marunouchi's 31 m ("100 shaku") street wall, with the tower set back above it.
   // The podiums are warm stone with punched windows (not the tower's glass): all of
   // them go into one merged mesh with world-unit UVs, one draw call in total.
-  const placed = [];           // footprints of the filler buildings, so that no two stand in each other
+  const placed = [[-410, 490, 335.5, 358.5]];           // footprints of the filler buildings, so that no two stand in each other (first: the expressway south of the station)
   function makeBuilding(x, z, w, d, h, taper, style = (rng() * 3) | 0, flatRoof = false, podium = 0) {
     // styles from the old catalogue map to a family of facades; the pick is steady per building
     placed.push([x - w / 2, x + w / 2, z - d / 2, z + d / 2]);
@@ -3652,7 +3667,7 @@ const cityFar = new THREE.Group();
   }
   // the palace moat and gardens beyond Hibiya-dori
   {
-    const water = new THREE.MeshStandardMaterial({ color: 0x2f5a62, roughness: 0.12, metalness: 0.25 });
+    const water = waterMat;
     const stone = new THREE.MeshStandardMaterial({ color: 0x8e8a80, roughness: 0.95 });
     const green = worldMat(grassTex, 4.2, { color: 0x9fae86, roughness: 1 });
     const g = [], s2 = [], gr = [];
@@ -3677,14 +3692,19 @@ const cityFar = new THREE.Group();
   // the Nihonbashi river with the Shuto expressway riding over it, and
   // the Tokyo Expressway crossing the tracks south of the station
   {
-    const water = new THREE.MeshStandardMaterial({ color: 0x33575c, roughness: 0.15, metalness: 0.2 });
+    const water = waterMat;
     const road = new THREE.MeshStandardMaterial({ color: 0x77787a, roughness: 0.9 });
-    const wg = [], rg = [];
+    const wg = [], rg = [], top = [], line = [], girder = [];
+    // a stretch of elevated expressway: asphalt, concrete barriers with a rail, lane lines, a median, joints, two steel box girders under it
+    const deckRun = (ax, az, bx, bz, w, y, over) => { const l = Math.hypot(bx - ax, bz - az), a = Math.atan2(bx - ax, bz - az), L = l + over, at = (g, x, h, z = 0) => g.translate(x, h, z).rotateY(a).translate((ax + bx) / 2, y, (az + bz) / 2), box = (bw, bh, bd, x, h, z) => at(new THREE.BoxGeometry(bw, bh, bd), x, h, z), strip = (bw, bd, x, z) => at(new THREE.PlaneGeometry(bw, bd).rotateX(-Math.PI / 2), x, 0.625, z);
+      top.push(box(w - 0.8, 0.3, L, 0, 0.45)); rg.push(box(w, 0.5, L, 0, 0.1), box(0.3, 1.2, L, -w / 2 + 0.15, 0.9), box(0.3, 1.2, L, w / 2 - 0.15, 0.9), box(0.5, 0.85, L, 0, 0.9)); girder.push(box(3, 1.5, L, -w * 0.27, -0.85), box(3, 1.5, L, w * 0.27, -0.85), box(0.12, 0.12, L, -w / 2 + 0.15, 1.8), box(0.12, 0.12, L, w / 2 - 0.15, 1.8));
+      for (const q of [-1, 1]) { line.push(strip(0.18, L, q * (w / 2 - 0.9), 0), strip(0.18, L, q * 0.75, 0)); for (let z = -l / 2 + 2; z < l / 2 - 4; z += 12) line.push(strip(0.16, 6, q * (w / 4 - 0.05), z + 3)); }
+      for (let z = -l / 2; z < l / 2; z += 32) girder.push(at(new THREE.PlaneGeometry(w - 1, 0.35).rotateX(-Math.PI / 2), 0, 0.618, z)); };
     for (let i = 0; i < RIVER.length - 1; i++) {
       const [ax, az] = RIVER[i], [bx, bz] = RIVER[i + 1], len = Math.hypot(bx - ax, bz - az), ang = Math.atan2(bx - ax, bz - az);
       wg.push(new THREE.BoxGeometry(2 * RIVER_HW + 3, 0.1, len + 8).rotateY(ang).translate((ax + bx) / 2, -3.2 - (i % 2) * 0.01, (az + bz) / 2));
-      rg.push(new THREE.BoxGeometry(18, 1.2, len + 8).rotateY(ang).translate((ax + bx) / 2, 21, (az + bz) / 2));
-      for (let k = 0; k < len; k += 32) { const x = ax + (bx - ax) * k / len, z = az + (bz - az) * k / len, e = corridorEdges(z); if (x < e.left - 3 || x > e.right + 3) rg.push(new THREE.BoxGeometry(2.4, 20.4, 2.4).translate(x, 10.2, z)); }
+      deckRun(ax, az, bx, bz, 18, 21, 3);
+      for (let k = 0; k < len; k += 32) { const x = ax + (bx - ax) * k / len, z = az + (bz - az) * k / len, e = corridorEdges(z); if (x < e.left - 3 || x > e.right + 3) rg.push(new THREE.BoxGeometry(2.4, 18.6, 2.4).translate(x, 9.3, z), new THREE.BoxGeometry(14, 1.6, 2.2).rotateY(ang).translate(x, 18.6, z)); }
     }
     // quays: stone walls with a parapet, closed off where the river goes into its culvert
     { const pos = [], uv = [], idx = [], quad = (a, b, y0, y1) => { const n = pos.length / 3, l = Math.hypot(a[0] - b[0], a[1] - b[1]) / 4; pos.push(a[0], y0, a[1], b[0], y0, b[1], b[0], y1, b[1], a[0], y1, a[1]); uv.push(0, y0 / 4, l, y0 / 4, l, y1 / 4, 0, y1 / 4); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); };
@@ -3693,14 +3713,12 @@ const cityFar = new THREE.Group();
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); const f = g.toNonIndexed(); f.computeVertexNormals();
       const ashlar = canvasTex(256, 256, (c, w, h) => { c.fillStyle = '#4c4943'; c.fillRect(0, 0, w, h); for (let j = 0; j < 8; j++) for (let i = -1; i < 5; i++) { const v = 128 + Math.random() * 46, x = (i + (j % 2) * 0.5) * w / 4; c.fillStyle = `rgb(${v},${v * 0.975 | 0},${v * 0.91 | 0})`; c.fillRect(x + 1.5, j * h / 8 + 1.5, w / 4 - 3, h / 8 - 3); } for (let i = 0; i < 40; i++) { c.fillStyle = `rgba(${Math.random() > .5 ? '46,52,38' : '30,28,26'},${Math.random() * .22})`; c.fillRect(Math.random() * w, Math.random() * h, 3 + Math.random() * 12, 20 + Math.random() * 70); } });
       const q = new THREE.Mesh(f, new THREE.MeshStandardMaterial({ map: ashlar, roughness: 0.95, side: THREE.DoubleSide })); q.receiveShadow = true; q.userData.noFade = true; cityFar.add(q); }
-    // KK line: an elevated deck over the yard, clear of the catenary
-    const zK = 347;
-    rg.push(new THREE.BoxGeometry(900, 1.4, 20).translate(40, 21, zK));
-    for (let x = -400; x <= 480; x += 34) {
-      const e = corridorEdges(zK);
-      if (x > e.left - 4 && x < e.right + 4) continue;
-      rg.push(new THREE.BoxGeometry(2.4, 20.3, 2.4).translate(x, 10.2, zK));
+    // KK line: an elevated deck over the yard, clear of the catenary, then south above Hibiya-dori into the haze
+    for (let i = 0; i < KKL.length - 1; i++) {
+      const [ax, az] = KKL[i], [bx, bz] = KKL[i + 1], len = Math.hypot(bx - ax, bz - az), ang = Math.atan2(bx - ax, bz - az); deckRun(ax, az, bx, bz, 20, 21, 4);
+      for (let k = 17; k < len; k += 34) { const x = ax + (bx - ax) * k / len, z = az + (bz - az) * k / len, e = corridorEdges(z); if (x > e.left - 4 && x < e.right + 4) continue; rg.push(new THREE.BoxGeometry(2.4, 18.6, 2.4).translate(x, 9.3, z), new THREE.BoxGeometry(15, 1.6, 2.2).rotateY(ang).translate(x, 18.6, z)); }
     }
+    road.color.setHex(0x9b9a95); for (const [list, mat] of [[top, worldMat(asphaltTex, 5, { color: 0xb4b2ad, roughness: 0.95 })], [line, new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.8 })], [girder, new THREE.MeshStandardMaterial({ color: 0x6f8178, roughness: 0.6, metalness: 0.15 })]]) { const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(list), mat); m.receiveShadow = true; m.castShadow = list === girder; m.userData.noFade = true; cityFar.add(m); }
     const wm = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(wg), water);
     const rm = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(rg), road);
     rm.castShadow = true; rm.receiveShadow = wm.receiveShadow = true;
@@ -3972,7 +3990,7 @@ const cityFar = new THREE.Group();
     const poly = (pts, y, w) => { const segs = []; let L = 0;
       for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az); segs.push({ ax, az, dx: (bx - ax) / l, dz: (bz - az) / l, s0: L, l }); L += l; }
       return { segs, L, y, w }; };
-    ROUTES.push(poly(RIVER, 21.65, 18), poly([[-400, 347], [480, 347]], 21.75, 20));
+    ROUTES.push(poly(RIVER, 21.65, 18), poly(KKL, 21.65, 20));
     for (const r of ROUTES) for (let i = 0; i < Math.round(r.L / 26); i++)
       cars.push(mk(Math.random() < 0.15 ? 'van' : Math.random() < 0.3 ? 'taxi' : 'car', { mode: 'road', r, fwd: i % 2 === 0, s: Math.random() * r.L, vmax: 18 + Math.random() * 5 }));
 
@@ -7904,6 +7922,7 @@ const cine = (() => {
     for (const [x, z, rad, y0, y1] of POSTS) if (Math.abs(x - P.x) < 80 && Math.abs(z - P.z) < 80 && hit(x, z, rad, y0, y1)) return true;
     for (const [x, z] of GANTRY_LEGS) if (Math.abs(z - P.z) < 80 && hit(x, z, 0.4, DECK, DECK + 9)) return true;
     for (let i = 1; i < 14; i++) { const u = i / 14, x = P.x + dx * u, y = P.y + (T.y - P.y) * u, z = P.z + dz * u; if (z < LINES.CH1.buf + 10 && z > -560) { const Y = lineY('CH1', z); if (Y > DECK + 1.5 && y > Y - 1.4 && y < Y + 1.2 && Math.abs(x - (lineXAt('CH1', z) + lineXAt('CH2', z)) / 2) < 6.9) return true; } }
+    if (P.y > 19 && T.y < 21) { const u = (P.y - 21.5) / (P.y - T.y), x = P.x + dx * u, z = P.z + dz * u; if (u > 0) for (const L of [RIVER, KKL]) for (let i = 0; i < L.length - 1; i++) { const [ax, az] = L[i], [bx, bz] = L[i + 1], vx = bx - ax, vz = bz - az, k = clamp(((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz), 0, 1); if (Math.hypot(x - ax - vx * k, z - az - vz * k) < 13) return true; } }      // the expressways over the yard
     return false;
   }
   // room to run alongside for the whole take: a lane well clear of the car side, no track, platform, roof or mast in it
@@ -7995,7 +8014,7 @@ const cine = (() => {
     },
     // close on one thing, on a long lens, barely moving: lamps, a wheel, the pantograph, the sign on the side
     detail(t) {
-      const sg = runSign(t), h = R(1.3, 3.2), n = Math.min(4, t.cars.length - 1), i = 1 + ((Math.random() * n) | 0), what = ['face', 'bogie', 'panto', 'side', 'side'][(Math.random() * 5) | 0]; let b = what === 'face' ? 0.6 : what === 'bogie' ? i * t.carLen + (Math.random() < 0.5 ? 3.2 : t.carLen - 3.2) : what === 'panto' ? 2.5 * t.carLen : i * t.carLen + R(4, 16);
+      const sg = runSign(t), h = R(1.3, 3.2), n = Math.min(4, t.cars.length - 1), i = 1 + ((Math.random() * n) | 0), what = ['face', 'bogie', 'panto', 'side', 'side'][(Math.random() * 5) | 0]; let b = what === 'face' ? 0.6 : what === 'bogie' ? i * t.carLen + (Math.random() < 0.5 ? 3.2 : t.carLen - 3.2) : what === 'panto' ? (d => sg > 0 ? d : t.len - d)(t.carOff[2] - (SHINK[t.carProf[2]] ? 0 : 6.3)) : i * t.carLen + R(4, 16);
       const dur = R(5, 7.5), back = b + R(4, 12) * (what === 'face' ? -1 : sgn()), side0 = sgn(), y = what === 'bogie' ? 0.95 : what === 'panto' ? 5.0 : what === 'face' ? 2.6 : 3.0, size = what === 'bogie' ? 2.6 : what === 'panto' ? 3.6 : what === 'face' ? 3.8 : 3.4, sl = R(0.10, 0.28) * sgn(); let L = null;
       for (const side of [side0, -side0]) { for (let w = halfW(t) + 2; w < 9 && !L; w += 1.2) { frameAt(t, leadS(t) - sg * back, F); const [px, pz] = off(F, side), hh = what === 'panto' ? h + 1.2 : h; _l.set(F.x + px * w, F.y + hh, F.z + pz * w); const fl = floorAt(_l.x, _l.z, F.y); if ((what === 'bogie' || what === 'side') && fl > F.y + 0.9) continue; _l.y = Math.max(_l.y, fl + 1.2); if (free(_l)) L = { side, w, y: _l.y - F.y }; } if (L) break; } if (!L) return null;
       return { dur, stiff: 3, hand: 0, tight: 1, pos: (k, s, P) => { frameAt(t, s - sg * (back + sl * k), G); const [px, pz] = off(G, L.side); P.set(G.x + px * L.w, G.y + L.y, G.z + pz * L.w); }, aim: (k, s, T) => { frameAt(t, s - sg * (b + sl * k * 0.6), G); const [px, pz] = off(G, L.side), l = what === 'side' || what === 'bogie' ? halfW(t) : 0; T.set(G.x + px * l, G.y + y, G.z + pz * l); }, fov: (k, dist) => clamp(2 * Math.atan(size * (1 - 0.02 * k) / 2 / dist) / RAD, 9, 34) };
@@ -8008,7 +8027,8 @@ const cine = (() => {
     // places with a view over the yard
     vantage(t) {
       const spots = [[-84, 33.4, 140], [-79, 32.8, 128], [platX(PLATFORMS[4], PLATFORMS[4].z0) + 1, 14, PLATFORMS[4].z0 - 12], [platX(PLATFORMS[3], PLATFORMS[3].z1), 13.4, PLATFORMS[3].z1 + 16], [26, 30, 190], [-34, 27, -190], [40, 24, -150], [6, 38, 260], [-6, 46, -290], [58, 44, 40]];
-      const v = spots[(Math.random() * spots.length) | 0], mv = [R(-0.5, 0.5), R(-0.05, 0.12), R(-0.5, 0.5)], sg = runSign(t), back = R(0, t.len * 0.4), z = R(5, 13);
+      frameAt(t, t.group.visible ? leadS(t) : 0, F); const good = spots.filter(q => Math.hypot(q[0] - F.x, q[2] - F.z) > 2.2 * (q[1] - F.y - 2)); if (!good.length) return null;
+      const v = good[(Math.random() * good.length) | 0], mv = [R(-0.5, 0.5), R(-0.05, 0.12), R(-0.5, 0.5)], sg = runSign(t), back = R(0, t.len * 0.4), z = R(5, 13);
       return { dur: R(6, 10), stiff: 2.4, hand: 0.1, any: true, pos: (k, s, P) => P.set(v[0] + mv[0] * k, v[1] + mv[1] * k, v[2] + mv[2] * k), aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: (k, dist) => clamp(2 * Math.atan(z / dist) / RAD, 7, 40) };
     },
     cab(t) {
