@@ -2454,33 +2454,34 @@ scene.add(detailGroup);
 const personGeos = [false, true].map(lo => {
   const pos = [], part = [], limb = [], idx = [];
   // stacked elliptical rings [y, rx, rz, cx, cz]; limb = [pivot height, swing, which]
-  const tube = (rings, seg, p, L = [0, 0], close = true) => {
+  const tube = (rings, seg, p, L = [0, 0], close = true, sq = 1) => {       // sq < 1: squarer than an ellipse
     if (lo) { if (p === 4 || p === 5 || p === 6 || p === 10 || p === 11) return; seg = Math.max(4, seg - 5); close = false; if (rings.length > 3) rings = [rings[0], rings[(rings.length / 2) | 0], rings[rings.length - 1]]; }
     const b0 = pos.length / 3;
-    for (const [y, rx, rz, cx = 0, cz = 0] of rings) for (let i = 0; i < seg; i++) { const a = i / seg * Math.PI * 2; pos.push(cx + Math.cos(a) * rx, y, cz + Math.sin(a) * rz); part.push(p); limb.push(...L); }
+    for (const [y, rx, rz, cx = 0, cz = 0] of rings) for (let i = 0; i < seg; i++) { const a = i / seg * Math.PI * 2; const k = v => Math.sign(v) * Math.abs(v) ** sq; pos.push(cx + k(Math.cos(a)) * rx, y, cz + k(Math.sin(a)) * rz); part.push(p); limb.push(...L); }
     for (let r = 0; r < rings.length - 1; r++) for (let i = 0; i < seg; i++) { const a = b0 + r * seg + i, b = b0 + r * seg + (i + 1) % seg, c = a + seg, d = b + seg; if (rings[0][0] < rings[rings.length - 1][0]) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c); }
     if (close) for (const r of [0, rings.length - 1]) { const [y, , , cx = 0, cz = 0] = rings[r], n = pos.length / 3; pos.push(cx, y, cz); part.push(p); limb.push(...L); for (let i = 0; i < seg; i++) { const a = b0 + r * seg + i, b = b0 + r * seg + (i + 1) % seg, up = (r === 0) !== (rings[0][0] < rings[rings.length - 1][0]); if (up) idx.push(n, b, a); else idx.push(n, a, b); } }
   };
   const box = (x0, x1, y0, y1, z0, z1, p, L = [0, 0]) => { const b = pos.length / 3; for (const [x, y, z] of [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]) { pos.push(x, y, z); part.push(p); limb.push(...L); } for (const [a, c, d, e] of [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6], [0, 4, 7, 3], [7, 6, 2, 3], [0, 1, 5, 4]]) idx.push(b + a, b + c, b + d, b + a, b + d, b + e); };
   for (const s of [-1, 1]) {
     const L = [0.88, s];
-    tube([[0.90, 0.056, 0.070, s * 0.070], [0.72, 0.074, 0.082, s * 0.080], [0.50, 0.060, 0.070, s * 0.086, 0.008], [0.30, 0.053, 0.064, s * 0.089, -0.006], [0.065, 0.055, 0.070, s * 0.092, 0.004]], 7, 2, L, false);
+    tube([[0.90, 0.060, 0.076, s * 0.068], [0.74, 0.077, 0.088, s * 0.080], [0.56, 0.064, 0.075, s * 0.084, 0.006], [0.47, 0.057, 0.067, s * 0.086, 0.008], [0.34, 0.054, 0.065, s * 0.088, -0.008], [0.16, 0.049, 0.060, s * 0.091, -0.004], [0.062, 0.052, 0.071, s * 0.092, 0.006]], 9, 2, L, false);
     tube([[0.0, 0.044, 0.130, s * 0.095, 0.042], [0.028, 0.050, 0.136, s * 0.095, 0.042], [0.066, 0.046, 0.104, s * 0.095, 0.026], [0.115, 0.038, 0.052, s * 0.093, 0.0]], 8, 4, L);
     const A = [1.385, -s * 0.8];
-    tube([[1.428, 0.020, 0.036, s * 0.140, -0.006], [1.40, 0.042, 0.052, s * 0.166, -0.005], [1.31, 0.049, 0.056, s * 0.190, -0.004], [1.12, 0.043, 0.049, s * 0.212, -0.006], [0.98, 0.038, 0.043, s * 0.216, 0.010], [0.855, 0.033, 0.037, s * 0.213, 0.038]], 8, 1, A);
-    tube([[0.865, 0.022, 0.029, s * 0.212, 0.040], [0.80, 0.019, 0.036, s * 0.211, 0.050], [0.735, 0.013, 0.024, s * 0.207, 0.062]], 6, 0, A);
+    tube([[1.436, 0.018, 0.036, s * 0.118, -0.010], [1.418, 0.036, 0.048, s * 0.148, -0.008], [1.375, 0.043, 0.053, s * 0.171, -0.006], [1.29, 0.044, 0.053, s * 0.187, -0.005], [1.17, 0.040, 0.047, s * 0.199, -0.008], [1.12, 0.039, 0.045, s * 0.203, -0.008], [1.06, 0.039, 0.044, s * 0.205, -0.004], [0.96, 0.035, 0.040, s * 0.206, 0.010], [0.862, 0.031, 0.035, s * 0.204, 0.030]], 10, 1, A);
+    tube([[0.872, 0.021, 0.026, s * 0.203, 0.032], [0.835, 0.019, 0.034, s * 0.202, 0.040], [0.795, 0.017, 0.040, s * 0.200, 0.047], [0.745, 0.014, 0.033, s * 0.196, 0.054], [0.705, 0.009, 0.020, s * 0.190, 0.058]], 8, 0, A);
+    tube([[0.838, 0.009, 0.010, s * 0.196, 0.066], [0.800, 0.009, 0.010, s * 0.190, 0.084], [0.770, 0.006, 0.007, s * 0.187, 0.088]], 5, 11, A);              // thumb
   }
-  tube([[0.725, 0.176, 0.128, 0, 0.004], [0.86, 0.172, 0.124, 0, 0.002], [1.02, 0.151, 0.110], [1.18, 0.166, 0.121, 0, 0.004], [1.31, 0.181, 0.114, 0, 0.0], [1.392, 0.170, 0.094, 0, -0.008], [1.434, 0.112, 0.074, 0, -0.010], [1.465, 0.063, 0.060, 0, -0.008]], 12, 1);
+  tube([[0.735, 0.163, 0.118, 0, 0.0], [0.80, 0.164, 0.118, 0, 0.0], [0.90, 0.160, 0.115, 0, 0.0], [1.02, 0.144, 0.103, 0, 0.004], [1.13, 0.148, 0.108, 0, 0.008], [1.25, 0.160, 0.116, 0, 0.008], [1.33, 0.166, 0.106, 0, 0.0], [1.39, 0.158, 0.088, 0, -0.008], [1.425, 0.122, 0.070, 0, -0.012], [1.452, 0.078, 0.060, 0, -0.010], [1.476, 0.056, 0.055, 0, -0.006]], 16, 1, [0, 0], true, 0.88);
   tube([[1.43, 0.047, 0.050, 0, -0.008], [1.52, 0.043, 0.048, 0, -0.004]], 8, 0, [0, 0], false);
-  tube([[1.478, 0.026, 0.034, 0, 0.040], [1.498, 0.050, 0.064, 0, 0.022], [1.54, 0.066, 0.083, 0, 0.010], [1.59, 0.073, 0.091, 0, 0.004], [1.645, 0.072, 0.092], [1.69, 0.050, 0.066]], 12, 0);
+  tube([[1.478, 0.026, 0.034, 0, 0.040], [1.498, 0.050, 0.064, 0, 0.022], [1.54, 0.066, 0.083, 0, 0.010], [1.575, 0.071, 0.089, 0, 0.005], [1.61, 0.073, 0.091, 0, 0.003], [1.645, 0.072, 0.092], [1.69, 0.050, 0.066]], 16, 0);
   tube([[1.553, 0.011, 0.014, 0, 0.094], [1.572, 0.012, 0.020, 0, 0.096], [1.612, 0.006, 0.010, 0, 0.092]], 5, 11);                                     // nose
-  tube([[1.525, 0.066, 0.040, 0, -0.056], [1.575, 0.079, 0.074, 0, -0.030], [1.64, 0.082, 0.096, 0, -0.008], [1.69, 0.071, 0.088, 0, -0.003], [1.722, 0.038, 0.050, 0, -0.004], [1.733, 0.012, 0.018, 0, -0.004]], 11, 3);
+  tube([[1.525, 0.066, 0.040, 0, -0.056], [1.575, 0.078, 0.070, 0, -0.034], [1.63, 0.080, 0.084, 0, -0.022], [1.67, 0.078, 0.092, 0, -0.006], [1.70, 0.066, 0.082, 0, -0.003], [1.726, 0.040, 0.052, 0, -0.004], [1.738, 0.012, 0.018, 0, -0.004]], 14, 3);
   tube([[1.33, 0.066, 0.024, 0, -0.102], [1.42, 0.082, 0.040, 0, -0.084], [1.52, 0.086, 0.060, 0, -0.052], [1.62, 0.084, 0.080, 0, -0.024]], 9, 5);         // long hair
   tube([[0.80, 0.045, 0.135, 0.262, 0.0], [0.84, 0.055, 0.145, 0.262, 0.0], [1.02, 0.050, 0.135, 0.254, 0.0], [1.07, 0.020, 0.10, 0.244, 0.0]], 8, 6);        // shoulder bag
   tube([[0.98, 0.110, 0.040, 0, -0.170], [1.02, 0.135, 0.072, 0, -0.182], [1.22, 0.140, 0.080, 0, -0.182], [1.36, 0.115, 0.055, 0, -0.160], [1.40, 0.060, 0.025, 0, -0.140]], 9, 7);       // rucksack
   box(-0.44, -0.10, 0.05, 0.60, -0.46, -0.24, 8); box(-0.42, -0.405, 0.60, 0.92, -0.345, -0.33, 8); box(-0.135, -0.12, 0.60, 0.92, -0.345, -0.33, 8); box(-0.42, -0.12, 0.905, 0.925, -0.348, -0.327, 8);         // trolley case
   tube([[0.98, 0.156, 0.115], [0.80, 0.186, 0.140, 0, 0.002], [0.50, 0.212, 0.172, 0, 0.004]], 12, 9, [0, 0], false);                                                         // skirt, or the skirts of a coat
-  box(0.183, 0.243, 0.70, 0.83, 0.070, 0.082, 10, [1.385, -0.8]);                                                                                             // phone
+  { const b = pos.length / 3, Y = [0.80, 0.70], Z = [0.052, 0.140], n = [0.0056, 0.0064]; for (const [x, k, t] of [[0.166, 0, 0], [0.236, 0, 0], [0.236, 1, 0], [0.166, 1, 0], [0.166, 0, 1], [0.236, 0, 1], [0.236, 1, 1], [0.166, 1, 1]]) { pos.push(x, Y[k] + t * n[1], Z[k] + t * n[0]); part.push(10); limb.push(1.385, -0.8); } for (const f of [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6], [0, 4, 7, 3], [7, 6, 2, 3], [0, 1, 5, 4]]) idx.push(...[0, 1, 2, 0, 2, 3].map(i => b + f[i]), ...[2, 1, 0, 3, 2, 0].map(i => b + f[i])); }                                                                                             // phone
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1)); g.setAttribute('aLimb', new THREE.Float32BufferAttribute(limb, 2));
   g.setIndex(idx); g.computeVertexNormals(); return g;
@@ -2489,55 +2490,72 @@ const PERSON_VERT = `
 attribute float aPart; attribute vec2 aLimb;
 attribute vec3 iTop, iBot; attribute vec4 iLook;      // skin + habits, hair tone, luggage (0 – 3), dress (0 short hair, 1 long, 2 long + skirt, 3 coat, 4 long + coat)
 attribute vec2 iWalk;                                  // phase, how much of a stride
-varying vec3 vWear, vPp, vTop; varying float vPt, vHab;
+varying vec3 vWear, vPp, vTop, vHair; varying float vPt, vHab, vDr;
 vec3 personWear() {
-  vec3 skin = mix(vec3(.62,.40,.28), vec3(.84,.63,.50), fract(iLook.x * 3.7)), hair = mix(vec3(.014,.011,.010), vec3(.15,.085,.045), iLook.y); if (iLook.y > .93) hair = vec3(.42,.41,.39);
+  vec3 skin = mix(vec3(.62,.40,.28), vec3(.84,.63,.50), fract(iLook.x * 3.7)), hair = mix(vec3(.014,.011,.010), vec3(.15,.085,.045), iLook.y); if (iLook.y > .93) hair = vec3(.42,.41,.39); vHair = hair; vDr = iLook.w;
   bool skirt = iLook.w > 1.5 && iLook.w < 2.5;
   if (aPart < .5 || aPart > 10.5) return skin; if (aPart < 1.5) return iTop; if (aPart < 2.5) return skirt ? mix(skin * .8, vec3(.03), step(.5, fract(iLook.x * 11.))) : iBot; if (aPart < 3.5) return hair;
   if (aPart < 4.5) return fract(iLook.x * 5.3) < .3 ? vec3(.62,.61,.58) : fract(iLook.x * 5.3) < .5 ? vec3(.14,.07,.035) : vec3(.022); if (aPart < 5.5) return hair;
   if (aPart < 6.5) return mix(vec3(.05,.04,.035), vec3(.26,.15,.08), step(.5, fract(iLook.x * 9.1))); if (aPart < 7.5) return mix(vec3(.035,.038,.045), iBot * .7 + .02, step(.55, fract(iLook.x * 6.7)));
   if (aPart < 8.5) return mix(vec3(.05,.055,.065), vec3(.42,.43,.44), step(.55, fract(iLook.x * 8.9))) + vec3(.25,.02,.02) * step(.85, fract(iLook.x * 2.9)); if (aPart < 9.5) return skirt ? iBot : iTop; return vec3(.012);
 }
+vec3 pN;                                               // the normal, turned along with the limb
 vec3 personPose(vec3 p) {
+  pN = normal; bool fem = iLook.w > .5 && iLook.w < 2.5 || iLook.w > 3.5; float hb = fract(iLook.x * 17.3);
   float lug = iLook.z, dr = iLook.w; bool hide = false;
   if (aPart > 4.5 && aPart < 5.5) hide = !(dr > .5 && dr < 2.5 || dr > 3.5); else if (aPart > 5.5 && aPart < 6.5) hide = abs(lug - 1.) > .4; else if (aPart > 6.5 && aPart < 7.5) hide = abs(lug - 2.) > .4; else if (aPart > 7.5 && aPart < 8.5) hide = abs(lug - 3.) > .4; else if (aPart > 8.5 && aPart < 9.5) hide = dr < 1.5;
   bool phone = fract(iLook.x * 7.3) > .58; if (aPart > 9.5 && aPart < 10.5) hide = !phone;
   if (hide) return vec3(0., 1.2, 0.);
+  if (fem) { if (aPart < 2.5 && p.y < 1.45 || aPart > 10.5 && p.y < 1.) p.x *= aPart > 1.5 && aPart < 2.5 ? .95 : .92; if (aPart > .5 && aPart < 1.5 && aLimb.x < 1.) { p.x *= 1. - .10 * exp(-pow((p.y - 1.06) / .09, 2.)) + .06 * smoothstep(.95, .8, p.y); p.z += .020 * exp(-pow((p.y - 1.24) / .06, 2.)) * step(.04, p.z); } }
+  if (aPart > 1.5 && aPart < 2.5) { float g = mix(.93, 1.16, hb) * (fem ? .92 : 1.); vec2 c = vec2(sign(p.x) * .086, 0.); p.xz = c + (p.xz - c) * g; }                  // slim or loose trousers
+  if (aPart > 8.5 && aPart < 9.5) p.y = .98 - (.98 - p.y) * (iLook.w > 2.5 ? mix(.85, 1.15, hb) : mix(.80, 1.35, hb));                                      // skirt length
+  bool tuck = aPart > .5 && aPart < 1.5 && aLimb.x < 1. && iLook.w > 1.5; if (tuck && p.y < .97) p = vec3(p.xz * .80, max(p.y, .90)).xzy;                      // tucked in, or closed by the coat
+  if (aPart > 8.5 && aPart < 9.5 && iLook.w > 2.5) p.xz *= .93;
   float still = 1. - iWalk.y, sw = sin(iWalk.x) * iWalk.y, a = aLimb.y * sw * .36;
   if (aLimb.x > 1.) {
     a *= .8; bool right = aLimb.y < 0.;
-    if (right && phone) { a = mix(a, -.30, still); if (p.y < 1.12) { float e = -1.62 * still, c = cos(e), s = sin(e); vec2 q = vec2(p.y - 1.12, p.z + .006); p.yz = vec2(q.x * c - q.y * s + 1.12, q.x * s + q.y * c - .006); p.x -= .10 * still * smoothstep(1.12, .8, 1.12 - length(q)); } }
-    else if (p.y < 1.12) { float e = -(.16 + .30 * iWalk.y * max(0., -a * 2.4)), c = cos(e), s = sin(e); vec2 q = vec2(p.y - 1.12, p.z); p.yz = vec2(q.x * c - q.y * s + 1.12, q.x * s + q.y * c); }
+    if (right && phone) { a = mix(a, -.30, still); { float e = -1.72 * still * smoothstep(1.175, 1.065, p.y), c = cos(e), s = sin(e); pN.yz = vec2(pN.y * c - pN.z * s, pN.y * s + pN.z * c); vec2 q = vec2(p.y - 1.12, p.z + .006); p.yz = vec2(q.x * c - q.y * s + 1.12, q.x * s + q.y * c - .006); p.x -= .11 * still * smoothstep(.02, .30, length(q)) * step(.01, -e); } }
+    else { float e = -(.16 + .20 * hb * still + .30 * iWalk.y * max(0., -a * 2.4)) * smoothstep(1.175, 1.065, p.y), c = cos(e), s = sin(e); pN.yz = vec2(pN.y * c - pN.z * s, pN.y * s + pN.z * c); vec2 q = vec2(p.y - 1.12, p.z); p.yz = vec2(q.x * c - q.y * s + 1.12, q.x * s + q.y * c); }
     if (lug > 2.6 && !right) a = mix(a, .42, iWalk.y * .8 + .2);
   }
   if (aLimb.y != 0.) {
-    p.y -= aLimb.x; float c = cos(a), s = sin(a); p.yz = vec2(p.y * c - p.z * s, p.y * s + p.z * c);
+    p.y -= aLimb.x; float c = cos(a), s = sin(a); p.yz = vec2(p.y * c - p.z * s, p.y * s + p.z * c); pN.yz = vec2(pN.y * c - pN.z * s, pN.y * s + pN.z * c);
     if (aPart > 1.5 && aPart < 4.6) { float k = max(0., -.4 - p.y), lift = max(0., cos(iWalk.x + (aLimb.y > 0. ? 0. : 3.1416))) * iWalk.y; p.z -= k * (max(0., a) * .9 + lift * .55); p.y += k * lift * .30; }   // knee
     p.y += aLimb.x;
   }
   if (aPart > 8.5 && aPart < 9.5) p.z += (.98 - p.y) * abs(sw) * .22 * sign(p.z);                               // cloth swings with the stride
+  if (aPart > .5 && aPart < 1.5 && aLimb.x < 1. && !tuck) p.z += max(0., .96 - p.y) * abs(sw) * .42 * sign(p.z);              // and so does the hem of a jacket
+  if (p.y > 1.44 && aLimb.x < 1. && (aPart < .5 || aPart > 2.5 && aPart < 5.5 || aPart > 10.5)) {                    // looking about, or down at the phone
+    float k = smoothstep(1.44, 1.53, p.y), ya = k * (fract(iLook.x * 23.1) - .5) * (.5 + .7 * still) * (phone ? .3 : 1.), pt = k * (phone ? .10 + .34 * still : .10 * (hb - .3)), c = cos(ya), s = sin(ya);
+    p.xz = vec2(p.x * c + p.z * s, p.z * c - p.x * s); pN.xz = vec2(pN.x * c + pN.z * s, pN.z * c - pN.x * s); c = cos(pt); s = sin(pt); vec2 q = vec2(p.y - 1.49, p.z); p.yz = vec2(q.x * c - q.y * s + 1.49, q.x * s + q.y * c); pN.yz = vec2(pN.y * c - pN.z * s, pN.y * s + pN.z * c); }
+  p.x += still * (hb - .5) * .055 * smoothstep(0., .95, p.y) * (1. - .7 * smoothstep(1.0, 1.5, p.y));                 // weight on one leg
   p.y += (abs(cos(iWalk.x)) - .5) * iWalk.y * .022;
   p.x += sin(iWalk.x) * iWalk.y * .010;
   return p;
 }
 `;
 const PERSON_FRAG = `
-varying vec3 vWear, vPp, vTop; varying float vPt, vHab;
+varying vec3 vWear, vPp, vTop, vHair; varying float vPt, vHab, vDr;
 float pBox(vec2 p, vec2 c, vec2 r) { vec2 d = abs(p - c) / r; float f = max(fwidth(d.x), fwidth(d.y)); return 1. - smoothstep(1. - f, 1. + f, length(d)); }
 vec3 personDress(vec3 col) {
   vec3 p = vPp; float h = fract(vHab * 13.7), h2 = fract(vHab * 4.9), lum = dot(vTop, vec3(.33));
   float px = fwidth(p.x) + fwidth(p.y) + fwidth(p.z); if (px > .02) return col;          // too far off to show
   bool suit = lum < .09 && h < .62;
+  // where cloth and limbs shade one another
+  if (vPt > .5 && vPt < 1.5) { float ax = abs(p.x); if (ax < .165) col *= 1. - .38 * smoothstep(.105, .16, ax) * smoothstep(1.40, 1.30, p.y) * smoothstep(.70, .80, p.y); else col *= 1. - .45 * smoothstep(.200, .160, ax) * smoothstep(1.42, 1.30, p.y); }
+  else if (vPt > 1.5 && vPt < 2.5) { col *= 1. - .55 * smoothstep(.62, .78, p.y); col *= 1. - .35 * smoothstep(.05, .02, abs(p.x)); } else if (vPt < .5 && p.y < 1.50 && p.y > 1.4) col *= 1. - .40 * smoothstep(1.50, 1.47, p.y);
   if (vPt < .5 && p.y > 1.47) {                                          // face
     if (p.z > .03) {
-      vec2 q = vec2(abs(p.x), p.y); col *= 1. - .10 * smoothstep(.05, .075, q.x);
-      col = mix(col, vec3(.62, .58, .55), pBox(q, vec2(.031, 1.600), vec2(.0135, .0058)) * .8); col = mix(col, vec3(.02, .015, .012), pBox(q, vec2(.031, 1.601), vec2(.0066, .0066))); col = mix(col, vec3(.03, .02, .015), pBox(q, vec2(.032, 1.6075), vec2(.0155, .0022)) * .85);
-      col = mix(col, vec3(.05, .035, .03), pBox(q, vec2(.033, 1.624), vec2(.017, .0034)) * .75); col = mix(col, vec3(.45, .17, .15), pBox(vec2(p.x, p.y), vec2(0., 1.527), vec2(.021, .0045)) * .75); col *= 1. - .22 * pBox(vec2(p.x, p.y), vec2(0., 1.548), vec2(.016, .004));
+      vec2 q = vec2(abs(p.x), p.y); col *= 1. - .16 * smoothstep(.045, .075, q.x); col = mix(col, col * vec3(1.06, .86, .82), pBox(q, vec2(.040, 1.562), vec2(.022, .018)) * .6); col *= 1. - .20 * pBox(q, vec2(.022, 1.607), vec2(.014, .012)) * .7;
+      col = mix(col, vec3(.62, .58, .55), pBox(q, vec2(.031, 1.600), vec2(.0135, .0058)) * .8); col = mix(col, vec3(.02, .015, .012), pBox(q, vec2(.031, 1.601), vec2(.0056, .0060))); col = mix(col, vec3(.03, .02, .015), pBox(q, vec2(.032, 1.6075), vec2(.0155, .0022)) * .85);
+      col = mix(col, vec3(.05, .035, .03), pBox(q, vec2(.033, 1.624), vec2(.016, .0030)) * .6); col = mix(col, vec3(.45, .17, .15), pBox(vec2(p.x, p.y), vec2(0., 1.527), vec2(.021, .0045)) * .75); col *= 1. - .22 * pBox(vec2(p.x, p.y), vec2(0., 1.548), vec2(.016, .004));
     }
     if (h2 < .3) { float m = smoothstep(1.496, 1.500, p.y) * (1. - smoothstep(1.572, 1.576, p.y - .010 * (1. - abs(p.x) * 14.))) * step(-.005, p.z); col = mix(col, vec3(.78, .79, .80) * (.93 + .07 * sin(p.y * 520.)), m); }      // mask
-  } else if (vPt > 10.5 && h2 < .3) col = vec3(.78, .79, .80);
+    // the hair as it falls over the forehead and in front of the ears
+    { float ax = abs(p.x), st = sin(p.x * 310. + h * 20.) * .0035 + sin(p.x * 130. + h * 40.) * .004, hl = vDr > .5 && vDr < 2.5 || vDr > 3.5 ? mix(1.632, 1.658, h) : mix(1.652, 1.688, h) + (h2 - .5) * p.x * 1.1; hl = mix(hl + st, 1.555, smoothstep(.054, .068, ax)); if (p.z < .02) hl = min(hl, 1.60); float k = smoothstep(hl - px, hl + px, p.y) * step(-.02, p.z); col = mix(col, vHair * (.75 + .5 * abs(sin(p.x * 220. + p.y * 60.))), k); col *= 1. - .22 * smoothstep(hl - .016, hl, p.y) * (1. - k); }
+  } else if (vPt > 10.5) { col *= .93; if (p.y > 1. && h2 < .3) col = vec3(.78, .79, .80); }
   else if (vPt > .5 && vPt < 1.5) {
-    bool arm = abs(p.x) > .165 && p.y < 1.36; float f = p.z > .0 ? 1. : 0., w = smoothstep(0., px + .001, 1.);
+    bool arm = abs(p.x) > .166 && p.y < 1.36; float f = p.z > .0 ? 1. : 0., w = smoothstep(0., px + .001, 1.);
     if (suit) {
       float v = clamp((p.y - 1.12) * .30, 0., .075), ax = abs(p.x); if (!arm) {
         float sh = f * (1. - smoothstep(v - px, v + px, ax)) * step(1.12, p.y); col = mix(col, vec3(.74, .75, .76), sh); col = mix(col, mix(vec3(.10, .03, .035), vec3(.03, .05, .12), step(.5, h)), sh * (1. - smoothstep(.010 + px, .017 + px, ax - (1.44 - p.y) * .02)) * step(h2, .8));
@@ -2559,7 +2577,7 @@ const personMat = (() => {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0 });
   m.onBeforeCompile = sh => {
     patchStation(sh);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + PERSON_VERT).replace('#include <begin_vertex>', 'vec3 transformed = personPose(position); vWear = personWear(); vPp = position; vTop = iTop; vPt = aPart; vHab = iLook.x;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + PERSON_VERT).replace('#include <beginnormal_vertex>', 'vec3 pPose = personPose(position); vec3 objectNormal = pN;').replace('#include <begin_vertex>', 'vec3 transformed = pPose; vWear = personWear(); vPp = position; vTop = iTop; vPt = aPart; vHab = iLook.x;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PERSON_FRAG).replace('#include <map_fragment>', 'diffuseColor.rgb = personDress(vWear);');
   };
   m.customProgramCacheKey = () => 'person'; m.envMapIntensity = 0.7;
