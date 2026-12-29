@@ -726,7 +726,7 @@ const envMaps = (() => {
   })));
   const D = { top: new THREE.Color(0x98abc0), bottom: new THREE.Color(0xe2e8ee), ground: new THREE.Color(0x6a665f), sun: 40 };
   const N = { top: new THREE.Color(0x232838), bottom: new THREE.Color(0x665d60), ground: new THREE.Color(0x2a2522), sun: 0 };
-  const K = { top: new THREE.Color(0x7c7f9c), bottom: new THREE.Color(0xe2d6c6), ground: new THREE.Color(0x5e5852), sun: 34 };
+  const K = { top: new THREE.Color(0x85858f), bottom: new THREE.Color(0xe2d6c6), ground: new THREE.Color(0x5e5852), sun: 34 };
   const cubeRT = new THREE.WebGLCubeRenderTarget(64, { type: THREE.HalfFloatType });
   const cubeCam = new THREE.CubeCamera(0.1, 200, cubeRT);
   let target = null, lastB = -1, lastD = -1;
@@ -921,7 +921,7 @@ function patchStation(shader) {
   vec4 stL = stationLight(-vViewPosition, normal);
   vec3 stW = stL.x * mix(vec3(1.12, 1.0, 0.86), vec3(1.), smoothstep(.3, .9, stL.x));       // under a roof the light has bounced off concrete and paint: no longer sky-blue
   irradiance *= stW; iblIrradiance *= stW; radiance *= 0.35 + 0.65 * stL.x;
-  irradiance += stL.yzw; radiance = canopyMirror(radiance, (irradiance + iblIrradiance) * vec3(.17, .165, .15), 1. - smoothstep(.45, .8, stL.x), -vViewPosition, normal, material.roughness);`);
+  irradiance += stL.yzw; radiance += stL.yzw * .30 * smoothstep(.16, .5, material.roughness); radiance = canopyMirror(radiance, (irradiance + iblIrradiance) * vec3(.17, .165, .15), 1. - smoothstep(.45, .8, stL.x), -vViewPosition, normal, material.roughness);`);
 }
 // every standard material gets the hook (materials with their own
 // onBeforeCompile call patchStation themselves)
@@ -5051,7 +5051,7 @@ const SIG_COL = { R: new THREE.Color(1.9, 0.015, 0.012), Y: new THREE.Color(2.0,
 
   // point machines: a grey box beside the blades, its rods under the rails
   const machine = (l, z, side) => { const K = kitAt(z), x = lineXAt(l, z), y = lineY(l, z) + 0.36;
-    K.box(x + side * 1.32, y + 0.04, z, 0.42, 0.26, 0.92, K0.grey, { y: PART_UV.hatch }); K.box(x + side * 1.32, y - 0.10, z, 1.0, 0.06, 1.1, K0.dark);
+    K.box(x + side * 1.32, y + 0.04, z, 0.42, 0.26, 0.92, K0.grey, { y: PART_UV.hatch }); K.box(x + side * 1.42, y - 0.23, z, 0.86, 0.32, 1.12, K0.conc);
     for (const q of [-0.16, 0.16]) K.box(x + side * 0.28, y - 0.02, z + q, 1.75, 0.035, 0.05, K0.mast);
     K.box(x + side * 1.75, y - 0.04, z + 0.7, 0.28, 0.42, 0.24, K0.grey); };
   for (const [a, b, z0, z1] of [['KA', 'YA', 100, 118], ['YB', 'KB', 100, 118], ['UTN', 'UTS', 140, 158], ['CH1', 'CH2', 118, 138]]) { const k = lineXAt(a, -z0) < lineXAt(b, -z0) ? 1 : -1; for (const z of [z0, z1]) { machine(a, -z, -k); machine(b, -z, k); } }
@@ -6217,6 +6217,7 @@ function doorWorld(t, i, out, off = 0.6) {
    nearest stairs. A few more just come and go between the stairs. A
    dwelling train counts as "boarded" when its boarders are all in. Nobody
    pops in or out: they surface from / sink into a stairwell. */
+const furniture = PLATFORMS.map(() => []);      // per platform: [z, half length, half width] of what stands in the middle
 const crowd = (() => {
   const N = 1300;
   const figs = makePeople(N, scene);
@@ -6338,6 +6339,7 @@ const crowd = (() => {
   function loiter(pi, zz, here) {
     const pl = PLATFORMS[pi]; if (!STAIRS[pi].length || STAIRS[pi].some(q => Math.abs(q.z - zz) < STAIR_LEN / 2 + 1)) return;
     const h = half(pl, zz), sd = Math.random() < 0.5 ? -1 : 1, x = platX(pl, zz) + sd * Math.min(h, Math.random() < 0.7 ? 1.55 + Math.random() * 0.5 : 0.2 + Math.random() * 0.9);
+    if (furniture[pi].some(q => Math.abs(q[0] - zz) < q[1] + 0.3 && Math.abs(x - platX(pl, zz)) < q[2])) return;
     const up = fromStairs(pl, x, zz), down = toStairs(pl, x, zz + (Math.random() < 0.5 ? -1 : 1) * 12); if (!up || !down) return;
     const mid = onPlat(pl, x, zz), p = add(pl, null, up.concat([[mid[0], surf(pl), mid[1]]], down), { amb: true, sink: true, pauseAt: up.length, linger: 25 + Math.random() * 95, face: Math.random() < 0.7 ? sd * Math.PI / 2 : Math.random() * 6.28 });
     if (p && here) { [p.x, p.y, p.z] = p.pts[p.pauseAt]; p.i = p.pauseAt + 1; p.delay = p.linger * Math.random(); p.yaw = p.face; }
@@ -6567,7 +6569,7 @@ const gates = (() => {
       if (!hang && nb++ % 2 === 0) place(names[P.c === 0 ? (P.up ? 1 : 0) : P.c === 1 ? 0 : P.c < 4 ? 2 : P.c < 6 ? 3 : 4], P, zm + 4);
       if (k === (n >> 1)) place(item.clock, P, zm - 4.5);
       let what = plan[k0 % plan.length], h = what === 'room' ? 3.6 : what === 'kiosk' ? 2.4 : 1.1; if (!free(h)) { what = 'bench'; h = 0.6; if (!free(h)) continue; } else k0++;
-      place(item[what], P, zm); if (what === 'kiosk') place(item.bins, P, zm + 3.4);
+      furniture[i].push([zm, h + 0.35, what === 'bench' ? 0.95 : 1.15]); place(item[what], P, zm); if (what === 'kiosk') place(item.bins, P, zm + 3.4);
     }
   });
   // the stairs themselves: treads with yellow nosings going down between tiled walls to a lit passage
@@ -7460,7 +7462,7 @@ const dayFog = new THREE.Color(0xcfe4f7), nightFog = new THREE.Color(0x24232d);
 // late afternoon: warm only where the sun actually falls; the sky fill,
 // the haze and the shade stay neutral-to-cool (no orange cast)
 const duskTop = new THREE.Color(0x44639f), duskBot = new THREE.Color(0xe9c9a6), duskFog = new THREE.Color(0xcbbdb4);
-const SUN_DUSKC = new THREE.Color(0xffc68c), HEMI_SKY_K = new THREE.Color(0xbdb4bb), HEMI_GND_K = new THREE.Color(0x5c544e);
+const SUN_DUSKC = new THREE.Color(0xffc68c), HEMI_SKY_K = new THREE.Color(0xbeb7b2), HEMI_GND_K = new THREE.Color(0x5c544e);
 const _cloudK = new THREE.Vector3(1.0, 0.72, 0.52), _cloudN = new THREE.Vector3(0.05, 0.06, 0.09);
 function updateDayNight(dt) {
   const k = Math.min(1, dt * 1.6);
@@ -7850,16 +7852,20 @@ function storyActive(t) {
   frameAt(t, leadS(t), _fb);
   return Math.abs(_fb.z) < 300;
 }
+const seenAt = {};
 function director(now) {
   const cur = rig.train;
   // locked on while its story runs (with a safety cap)
-  if (cur && storyActive(cur) && now - rig.since < 100) return;
+  if (cur && storyActive(cur) && now - rig.since < 46) return;
   if (cur && now < rig.holdUntil && cur.group.visible) return;
   let best = null, bs = 0;
   for (const t of trains) {
-    const s = interest(t) - (t === rig.lastSubject ? 2 : 0);
+    let s = interest(t); if (s <= 0) continue;
+    // the kind of train not seen for longest goes first; the green one passes every few minutes anyway
+    s += Math.min(3.5, (now - (seenAt[t.typeKey] ?? now - 200)) / 45) + (t.type.shink ? 0.6 : 0) - (t === cur ? 2.5 : 0);
     if (s > bs) { bs = s; best = t; }
   }
+  if (cur) seenAt[cur.typeKey] = now;
   if (best && best !== cur) {
     if (cur) rig.lastSubject = cur;
     rig.train = best; rig.since = now; rig.holdUntil = now + 8;
