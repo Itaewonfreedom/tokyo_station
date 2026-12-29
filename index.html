@@ -2122,8 +2122,9 @@ function treeGeo({ rx, ry, cy, n, size, flat = 0, seed = 7, trunk = 0.16 }) {
   let s = seed; const r = () => (s = s * 16807 % 2147483647) / 2147483647, P = [], N = [], U = [], C = [], I = [], v = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler();
   for (let i = 0; i < n; i++) {
     // points spread over the crown, a few deeper in, thinner toward the bottom
-    const y = 1 - 1.75 * (i + 0.5) / n, a = i * 2.39996 + r() * 0.5, k = (0.62 + 0.38 * r()) * Math.sqrt(Math.max(0.05, 1 - y * y)), c = [Math.cos(a) * k * rx, y * ry * (0.75 + 0.25 * r()), Math.sin(a) * k * rx];
-    e.set(r() * 6.3, r() * 6.3, r() * 6.3); q.setFromEuler(e); const z = size * (0.75 + 0.5 * r()), b = P.length / 3, sh = 0.42 + 0.58 * Math.min(1, (y + 1) / 1.6) * (0.7 + 0.3 * k);
+    // no crown is a ball: boughs push it out here and there, light gets in between them
+    const y = 1 - 1.75 * (i + 0.5) / n, a = i * 2.39996 + r() * 0.5, lob = 1 + 0.17 * Math.sin(a * 3 + y * 2.6 + seed) + 0.12 * Math.sin(a * 2 - y * 5.1 + seed * 1.7), k = (0.58 + 0.42 * Math.sqrt(r())) * Math.sqrt(Math.max(0.05, 1 - y * y)) * lob, c = [Math.cos(a) * k * rx, y * ry * (0.72 + 0.28 * r()) * (0.9 + 0.1 * lob), Math.sin(a) * k * rx];
+    e.set(r() * 6.3, r() * 6.3, r() * 6.3); q.setFromEuler(e); const z = size * (0.62 + 0.62 * r()), b = P.length / 3, sh = 0.42 + 0.58 * Math.min(1, (y + 1) / 1.6) * (0.7 + 0.3 * k);
     for (const [u, w] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { v.set(u * z / 2, w * z / 2, 0).applyQuaternion(q); if (flat) v.y *= 1 - flat; P.push(c[0] + v.x, cy + c[1] + v.y, c[2] + v.z); const l = Math.hypot(c[0] / rx, c[1] / ry + 0.35, c[2] / rx) || 1; N.push(c[0] / rx / l, (c[1] / ry + 0.35) / l, c[2] / rx / l); U.push((u + 1) / 2, (w + 1) / 2); C.push(sh, sh, sh); }
     I.push(b, b + 1, b + 2, b, b + 2, b + 3);
   }
@@ -2139,7 +2140,7 @@ function plantTrees(kind, list, parent, hue, rnd = Math.random) {       // list:
   for (const q of list) { const k = list.length > 60 ? Math.floor(q[0] / 240) + ',' + Math.floor(q[2] / 240) : ''; (blocks.get(k) || blocks.set(k, []).get(k)).push(q); }
   for (const L of blocks.values()) {
     const im = new THREE.InstancedMesh(geo, leafMat, L.length);
-    L.forEach(([x, y, z, k], i) => { m.makeRotationY(rnd() * 6.283).scale(S.set(k, k * (0.92 + rnd() * 0.18), k)).setPosition(x, y, z); im.setMatrixAt(i, m); im.setColorAt(i, c.setHSL(hue + (rnd() - 0.5) * 0.045, 0.30 + rnd() * 0.12, 0.40 + rnd() * 0.12)); });
+    L.forEach(([x, y, z, k], i) => { m.makeRotationY(rnd() * 6.283).scale(S.set(k * (0.88 + rnd() * 0.24), k * (0.88 + rnd() * 0.26), k * (0.88 + rnd() * 0.24))).setPosition(x, y, z); im.setMatrixAt(i, m); im.setColorAt(i, c.setHSL(hue + (rnd() - 0.5) * 0.045, 0.22 + rnd() * 0.12, 0.40 + rnd() * 0.12)); });
     im.computeBoundingSphere(); im.castShadow = im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; parent.add(im);
   }
 }
