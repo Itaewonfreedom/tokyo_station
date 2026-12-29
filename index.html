@@ -261,7 +261,7 @@ const TRAIN_GLOW = 0.5;        // lit car windows: warm, never blown out
 const HEMI_DAY = 0.42, HEMI_NIGHT = 0.62;
 const SUN_DAY = new THREE.Color(0xfff2dd), SUN_MOON = new THREE.Color(0x9ab4f0);
 // the hemisphere fill goes cool-sky over warm-city-ground at night
-const HEMI_SKY_D = new THREE.Color(0xbfd6ff), HEMI_SKY_N = new THREE.Color(0x7d93cc);
+const HEMI_SKY_D = new THREE.Color(0xd2dff2), HEMI_SKY_N = new THREE.Color(0x7d93cc);
 const HEMI_GND_D = new THREE.Color(0x6b6257), HEMI_GND_N = new THREE.Color(0x5a4638);
 let composer = null, bloomPass = null;   // night bloom (created on demand)
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 1600);
@@ -618,9 +618,9 @@ function facadeDraw(style, g, orm) {
   const ORM = (rough, metal) => `rgb(255,${rough * 255 | 0},${metal * 255 | 0})`;
   const vgrad = (x, y, w, h, top, bot) => { const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, top); gr.addColorStop(1, bot); g.fillStyle = gr; g.fillRect(x, y, w, h); };
   const glass = (x, y, w, h, dark) => {
-    if (orm) { g.fillStyle = ORM(0.12, style === 0 ? 0.55 : 0.35); g.fillRect(x, y, w, h); return; }
+    if (orm) { g.fillStyle = ORM(R(0.05, 0.13), style === 0 ? 0.62 : 0.4); g.fillRect(x, y, w, h); return; }
     // the sky reflected in the pane: light at the top, the street's darkness below
-    const k = R(0.94, 1.04), t = dark ? [70, 92, 112] : [150, 186, 212], b = dark ? [34, 46, 60] : [66, 96, 124];
+    const k = R(0.94, 1.04), t = dark ? [58, 72, 84] : [104, 128, 146], b = dark ? [26, 34, 42] : [44, 62, 78];
     const c = a => `rgb(${a[0] * k | 0},${a[1] * k | 0},${a[2] * k | 0})`;
     vgrad(x, y, w, h, c(t), c(b));
     if (Math.random() < 0.35) { g.fillStyle = 'rgba(255,255,255,.10)'; g.beginPath(); g.moveTo(x, y + h * 0.7); g.lineTo(x + w * 0.5, y); g.lineTo(x + w * 0.8, y); g.lineTo(x, y + h); g.fill(); }
@@ -776,7 +776,7 @@ const envMaps = (() => {
         c += vec3(1.,.95,.85) * sunK * pow(max(dot(d, sunDir), 0.), 180.);
         gl_FragColor = vec4(c, 1.); }`,
   })));
-  const D = { top: new THREE.Color(0x6f9ad0), bottom: new THREE.Color(0xdde8f2), ground: new THREE.Color(0x6a6258), sun: 40 };
+  const D = { top: new THREE.Color(0x86a3c6), bottom: new THREE.Color(0xe2e8ee), ground: new THREE.Color(0x6a6258), sun: 40 };
   const N = { top: new THREE.Color(0x13214a), bottom: new THREE.Color(0x5a5670), ground: new THREE.Color(0x2a2522), sun: 0 };
   const K = { top: new THREE.Color(0x4f6aa8), bottom: new THREE.Color(0xe2d6c6), ground: new THREE.Color(0x5e5852), sun: 34 };
   const cubeRT = new THREE.WebGLCubeRenderTarget(64, { type: THREE.HalfFloatType });
@@ -819,8 +819,17 @@ const stationU = {
   uPlat: { value: PLAT_FIT.map(f => new THREE.Vector4(...f)) },
   // … and centre z, half length, lamp height
   uPlatB: { value: PLATFORMS.map(p => new THREE.Vector4(p.off, p.len / 2, platY(p) + PLAT_Y + 3.3, 0)) },
-  uShade: { value: null },
+  uShade: { value: null }, uStreet: { value: null },
 };
+// light on the ground from the street lamps (filled in when they are planted)
+const STREET_N = 320, STREET_R = 480, streetData = new Uint8Array(STREET_N * STREET_N);
+{ const t = new THREE.DataTexture(streetData, STREET_N, STREET_N, THREE.RedFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; stationU.uStreet.value = t; }
+function lightStreets(lamps) {                    // [x, z]
+  const k = STREET_N / (2 * STREET_R), R = Math.ceil(17 * k), F = new Float32Array(STREET_N * STREET_N);
+  for (const [x, z] of lamps) { const cx = (x + STREET_R) * k, cz = (z + STREET_R) * k; for (let j = Math.floor(cz - R); j <= cz + R; j++) for (let i = Math.floor(cx - R); i <= cx + R; i++) { if (i < 0 || j < 0 || i >= STREET_N || j >= STREET_N) continue; const d = Math.hypot(i + 0.5 - cx, j + 0.5 - cz) / k; F[j * STREET_N + i] += Math.max(0, 1 - d / 17) / (1 + (d / 6.5) ** 2); } }
+  for (let i = 0; i < F.length; i++) streetData[i] = Math.min(255, F[i] * 200);
+  stationU.uStreet.value.needsUpdate = true;
+}
 /* What the canopies hide: a small plan of the station (filled in once the
    roofs are built). R / A = how much open sky a point under the main /
    upper roofs still sees, G / B = the platform whose lamp line is nearest
@@ -860,7 +869,7 @@ uniform float uNight;
 uniform float uDark;
 uniform vec4 uPlat[${PLATFORMS.length}];
 uniform vec4 uPlatB[${PLATFORMS.length}];
-uniform sampler2D uShade;
+uniform sampler2D uShade, uStreet;
 const vec4 SHADE_BOX = vec4(${SHADE.x0.toFixed(1)}, ${SHADE.z0.toFixed(1)}, ${SHADE.w.toFixed(1)}, ${SHADE.d.toFixed(1)});
 const float LAMP_Y = ${(DECK + PLAT_Y + 3.3).toFixed(2)}, UP = ${UP_H.toFixed(2)}, EAVE_Y = ${(DECK + PLAT_Y + 5.75).toFixed(2)};
 vec3 lampLine(int i, vec3 p, vec3 n) {
@@ -908,7 +917,8 @@ vec4 stationLight(vec3 pv, vec3 nv) {
   if (uNight > 0.01 && p.y < 9. && (p.x < -76. || p.x > 150.)) {
     // street level: the lit facade spills over the plaza, lamps and shop fronts fill the streets
     float up = 0.35 + 0.65 * max((R * nv).y, 0.), spill = p.x < -76. ? exp((p.x + 76.) / 26.) * (1. - smoothstep(118., 160., abs(p.z))) : 0.;
-    c += (vec3(1.0, 0.78, 0.50) * spill * 0.75 + vec3(1.0, 0.86, 0.68) * 0.16 * (1. - smoothstep(4., 9., p.y))) * up * uNight;
+    c += (vec3(1.0, 0.78, 0.50) * spill * 0.75 + vec3(1.0, 0.86, 0.68) * 0.13 * (1. - smoothstep(4., 9., p.y))) * up * uNight;
+    vec2 sv = (p.xz + ${STREET_R}.) / ${2 * STREET_R}.; if (sv.x > 0. && sv.x < 1. && sv.y > 0. && sv.y < 1.) c += vec3(1.0, 0.85, 0.64) * texture2D(uStreet, sv).r * 2.3 * up * (1. - smoothstep(5., 8.5, p.y)) * uNight;
   }
   if (uNight > 0.01 && p.x > -78. && p.x < -54. && p.y > ${(DECK - 1).toFixed(1)}) c += vec3(1.0, 0.74, 0.46) * (1. - smoothstep(126., 136., abs(p.z))) * max(-(R * nv).x, 0.) * (0.5 + 0.5 * clamp(1. - p.y / 26., 0., 1.)) * 1.6 * uNight;
   return vec4(sky, c);
@@ -920,7 +930,7 @@ function patchStation(shader) {
   shader.uniforms.uDark = stationU.uDark;
   shader.uniforms.uPlat = stationU.uPlat;
   shader.uniforms.uPlatB = stationU.uPlatB;
-  shader.uniforms.uShade = stationU.uShade;
+  shader.uniforms.uShade = stationU.uShade; shader.uniforms.uStreet = stationU.uStreet;
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\n' + STATION_GLSL)
     .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
@@ -2462,7 +2472,7 @@ function makePeople(N, parent) {
     const at = { top: A('iTop', 3), bot: A('iBot', 3), look: A('iLook', 4), walk: A('iWalk', 2) }, im = new THREE.InstancedMesh(g, personMat, n);
     im.frustumCulled = false; im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; parent.add(im); return { im, at, M: im.instanceMatrix.array, n: 0, max: n };
   };
-  const near = mk(personGeos[0], Math.min(N, 90)), far = mk(personGeos[1], N), blob = new THREE.InstancedMesh(personBlobGeo, personBlobMat, N), B = blob.instanceMatrix.array, c = new THREE.Color();
+  const near = mk(personGeos[0], Math.min(N, 130)), far = mk(personGeos[1], N), blob = new THREE.InstancedMesh(personBlobGeo, personBlobMat, N), B = blob.instanceMatrix.array, c = new THREE.Color();
   blob.frustumCulled = false; blob.renderOrder = 1; blob.userData.noFade = blob.userData.noOcclude = true; parent.add(blob);
   let nb = 0; const fw = new THREE.Vector3(), cp = new THREE.Vector3();
   const flush = (a, n) => { a.clearUpdateRanges && a.clearUpdateRanges(); a.addUpdateRange && a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; };
@@ -2473,7 +2483,7 @@ function makePeople(N, parent) {
     put(x, y, z, yaw, ph, amp, L) {
       const dx = x - cp.x, dy = y - cp.y, dz = z - cp.z, d2 = dx * dx + dy * dy + dz * dz;
       if (d2 > 72900 || (d2 > 400 && dx * fw.x + dy * fw.y + dz * fw.z < 0)) return;                 // behind us, or too far to make out
-      const T = d2 < 1300 && near.n < near.max ? near : far; if (T.n >= T.max) return;
+      const T = d2 < (L.nr ? 1600 : 1150) && near.n < near.max ? near : far; L.nr = T === near; if (T.n >= T.max) return;
       const n = T.n++, M = T.M, A = T.at, s = L.size, co = Math.cos(yaw) * s, si = Math.sin(yaw) * s, o = n * 16;
       M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 12] = x; M[o + 13] = y; M[o + 14] = z; M[o + 15] = 1;
       if (!L.t) { L.t = c.setHex(L.top).toArray(); L.b = c.setHex(L.bot).toArray(); }
@@ -3006,6 +3016,34 @@ const winUVTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 
 winUVTex.needsUpdate = true;
 winUVTex.wrapS = winUVTex.wrapT = THREE.RepeatWrapping;
 let citySeed = 0;
+/* Every city wall: what the big panes mirror changes slowly over a tower
+   (clouds, the opposite blocks, darker toward the street), and the first
+   4.4 m are shop fronts — glass bays between stone piers under a sign
+   band, lit from inside after dark. World space, so any building fits. */
+const STREET_GLSL = `
+float ctH(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float ctN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(ctH(i), ctH(i + vec2(1., 0.)), f.x), mix(ctH(i + vec2(0., 1.)), ctH(i + vec2(1., 1.)), f.x), f.y); }
+`;
+const STREET_MAP = `
+  vec3 ctW = cameraPosition + transpose(mat3(viewMatrix)) * (-vViewPosition), ctNn = normalize(transpose(mat3(viewMatrix)) * vNormal);
+  float ctU = abs(ctNn.x) > abs(ctNn.z) ? ctW.z : ctW.x, ctShop = 0., ctGlass = 0.; vec3 ctGlow = vec3(0.);
+  float ctM = ctN(vec2(ctU / 34. + ctNn.x * 7., ctW.y / 26.)) * .6 + ctN(vec2(ctU / 11., ctW.y / 9. + 3.)) * .4;
+  diffuseColor.rgb *= mix(1., .62 + .76 * ctM, smoothstep(.3, .8, texture2D(metalnessMap, vMetalnessMapUv).b * 1.6)) * (.86 + .14 * smoothstep(0., 60., ctW.y));
+  if (abs(ctNn.y) < .5 && ctW.y < 4.4) {
+    ctShop = 1.; float b = floor(ctU / 5.4), u = ctU - b * 5.4, h = ctH(vec2(b, floor(ctNn.x * 3. + ctNn.z * 5.)));
+    float px = fwidth(ctU) * .75 + 1e-4;
+    float pier = 1. - smoothstep(.42 - px, .42 + px, min(u, 5.4 - u)), sign = smoothstep(3.35, 3.38, ctW.y) * (1. - smoothstep(4.02, 4.05, ctW.y)), base = 1. - smoothstep(.38, .41, ctW.y), top = smoothstep(4.05, 4.08, ctW.y);
+    float mull = 1. - smoothstep(.035, .035 + px, abs(fract(u / 1.52 + .02) - .5) * 1.52 - .0 + .0) ; mull = max(mull, 1. - smoothstep(.03, .03 + px, abs(ctW.y - 2.6)));
+    vec3 stone = vec3(.42, .40, .37) * (.85 + .3 * ctN(ctW.xz * 3. + ctW.y * 5.)), sc = h < .3 ? vec3(.03, .04, .05) : h < .55 ? vec3(.55, .54, .5) : h < .7 ? vec3(.05, .16, .09) : h < .85 ? vec3(.28, .03, .03) : vec3(.05, .08, .2);
+    ctGlass = (1. - max(max(pier, sign), max(base, top))) * (1. - mull * .9);
+    // shelves and stock behind the pane, paler back wall above, all a little out of focus with distance
+    vec2 sh = vec2(ctU * 2.6, (ctW.y - .4) / .42), sc2 = floor(sh); float hs = ctH(sc2 + h * 31.), soft = smoothstep(.25, .9, fwidth(sh.x));
+    float goods = step(.18, hs) * smoothstep(.0, .12, fract(sh.x)) * step(fract(sh.y), .45 + .4 * ctH(sc2 + 5.)) * step(ctW.y, 2.2 + .5 * h) * (1. - soft);
+    vec3 stock = mix(vec3(.34, .30, .25), .16 + .42 * vec3(ctH(sc2 + 1.), ctH(sc2 + 2.), ctH(sc2 + 3.)), .55);
+    vec3 inside = mix(vec3(.24, .21, .17) * (.7 + .5 * smoothstep(.4, 3., ctW.y)), stock, goods * .8) * (.6 + .5 * h);
+    diffuseColor.rgb = mix(mix(stone, sc, sign * (1. - pier)), inside * .55, ctGlass); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05), mull * (1. - max(max(pier, sign), max(base, top))));
+    ctGlow = step(.22, h) * (ctGlass * inside * vec3(1., .82, .58) * 5.5 + sign * (1. - pier) * sc * 1.6);
+  }`;
 function cityWindowMaterial(style, opts) {
   const mat = new THREE.MeshStandardMaterial({
     map: facadeDay[style].clone(), emissiveMap: winUVTex.clone(),
@@ -3021,11 +3059,13 @@ function cityWindowMaterial(style, opts) {
     shader.uniforms.uGridX = { value: new THREE.Vector4(g[0], g[1], g[2], g[3]) };
     shader.uniforms.uGridY = { value: new THREE.Vector4(g[4], g[5], g[6], g[7]) };
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + WINDOW_GLSL)
+      .replace('#include <common>', '#include <common>\n' + WINDOW_GLSL + STREET_GLSL)
       // mid-ground walls sit a step darker than the lit foreground at night
-      .replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= 1. - 0.5 * uDark;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= 1. - 0.5 * uDark;' + STREET_MAP)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix(roughnessFactor, mix(.75, .08, ctGlass), ctShop);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n\tmetalnessFactor *= 1. - ctShop;')
       .replace('#include <emissivemap_fragment>',
-        'totalEmissiveRadiance *= cityWindow(vEmissiveMapUv, normalize(transpose(mat3(viewMatrix)) * normal));');
+        'totalEmissiveRadiance *= cityWindow(vEmissiveMapUv, normalize(transpose(mat3(viewMatrix)) * normal)) * (1. - ctShop); totalEmissiveRadiance += ctGlow * (.10 + uNight);');
   };
   return mat;
 }
@@ -3969,6 +4009,7 @@ const cityFar = new THREE.Group();
           plantTrees(TREE.zelkova, treeP.map(([x, z]) => [x, 0.16, z, 0.8 + Math.random() * 0.35]), cityFar, 0.25);
         }
       }
+      lightStreets(lampP);
       // lamps: a pole + a glowing head (brighter at night)
       const poleG = new THREE.CylinderGeometry(0.09, 0.12, 8, 6).translate(0, 4, 0);
       const headG = new THREE.BoxGeometry(0.35, 0.18, 1.3).translate(0, 8, -0.5);
@@ -6669,13 +6710,13 @@ const sound = (() => {
    Day / Night
 ================================================================ */
 const dayTop = new THREE.Color(0x3d7ad6), dayBot = new THREE.Color(0xcfe4f7);
-const nightTop = new THREE.Color(0x060c20), nightBot = new THREE.Color(0x2a3150);
+const nightTop = new THREE.Color(0x0a1128), nightBot = new THREE.Color(0x46405a);
 const dayFog = new THREE.Color(0xcfe4f7), nightFog = new THREE.Color(0x1d2440);
 
 // late afternoon: warm only where the sun actually falls; the sky fill,
 // the haze and the shade stay neutral-to-cool (no orange cast)
-const duskTop = new THREE.Color(0x4f70b4), duskBot = new THREE.Color(0xe4d6c4), duskFog = new THREE.Color(0xc2c1c3);
-const SUN_DUSKC = new THREE.Color(0xffbe7c), HEMI_SKY_K = new THREE.Color(0x9cb2e2), HEMI_GND_K = new THREE.Color(0x5c544e);
+const duskTop = new THREE.Color(0x44639f), duskBot = new THREE.Color(0xe9c9a6), duskFog = new THREE.Color(0xcbbdb4);
+const SUN_DUSKC = new THREE.Color(0xffc68c), HEMI_SKY_K = new THREE.Color(0x9cb2e2), HEMI_GND_K = new THREE.Color(0x5c544e);
 const _cloudK = new THREE.Vector3(1.0, 0.72, 0.52), _cloudN = new THREE.Vector3(0.05, 0.06, 0.09);
 function updateDayNight(dt) {
   const k = Math.min(1, dt * 1.6);
@@ -6694,12 +6735,12 @@ function updateDayNight(dt) {
   scene.fog.color.copy(dayFog).lerp(duskFog, d).lerp(nightFog, b);
   // late afternoon: a stronger, warm, low sun; cool sky fill in the shade.
   // by night the "sun" becomes soft bluish moonlight so the yard still reads
-  sun.intensity = (3.1 + 0.5 * d) * (1 - b) + 0.6 * b;
+  sun.intensity = (3.1 - 0.9 * d) * (1 - b) + 0.6 * b;
   sun.color.copy(SUN_DAY).lerp(SUN_DUSKC, d).lerp(SUN_MOON, b);
-  hemiLight.intensity = (HEMI_DAY - 0.16 * d) * (1 - b) + HEMI_NIGHT * b;
+  hemiLight.intensity = (HEMI_DAY + 0.10 * d) * (1 - b) + HEMI_NIGHT * b;
   hemiLight.color.copy(HEMI_SKY_D).lerp(HEMI_SKY_K, d).lerp(HEMI_SKY_N, b);
   hemiLight.groundColor.copy(HEMI_GND_D).lerp(HEMI_GND_K, d).lerp(HEMI_GND_N, b);
-  skyUniforms.sunGlow.value = 1 - b;
+  skyUniforms.sunGlow.value = (1 + 1.3 * d) * (1 - b);
   skyUniforms.moonGlow.value = b;
   const env = envMaps.update(Math.round(b * 1000) / 1000, Math.round(d * 1000) / 1000);
   if (scene.environment !== env) scene.environment = env;
@@ -6722,29 +6763,38 @@ function updateDayNight(dt) {
 const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
 const qualities = {
   low:  { px: 0.7, shadows: false, shadowSize: 512,  fogFar: 450, detail: false },
-  med:  { px: Math.min(devicePixelRatio, 1.25), shadows: true,  shadowSize: 1024, fogFar: 650, detail: true },
-  high: { px: Math.min(devicePixelRatio, isMobile ? 1.5 : 2), shadows: true, shadowSize: 2048, fogFar: 800, detail: true },
+  med:  { get px() { return Math.min(devicePixelRatio, 1.25); }, shadows: true,  shadowSize: 1024, fogFar: 650, detail: true },
+  high: { get px() { return Math.min(devicePixelRatio, isMobile ? 1.5 : 2); }, shadows: true, shadowSize: 2048, fogFar: 800, detail: true },
 };
 /* the drawing resolution gives way before the frame rate does: when frames
    run long for a while the pixel ratio steps down (to 60 % at most), and
-   creeps back up once there is room again */
-const pace = { k: 1, ema: 16, slow: 0, fast: 0, hold: 0 };
+   creeps back up once there is room again. If fewer pixels turn out not to
+   help (a 30 Hz screen, battery saver, a slow CPU) it goes back to full
+   and stays there; a raise that had to be taken back doubles the wait. */
+const pace = { k: 1, ema: 16, slow: 0, fast: 0, hold: 0, full: 0, lock: 0, wait: 8, raised: 1e9 };
+const sizeComposer = () => { if (composer) { composer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1.5)); composer.setSize(window.innerWidth, window.innerHeight); } };
 function setPace(k) {
   pace.k = Math.max(0.6, Math.min(1, k)); pace.slow = pace.fast = 0; pace.hold = 1.5; pace.ema = 17;
-  const px = qualities[currentQuality].px * pace.k; renderer.setPixelRatio(px); if (composer) { composer.setPixelRatio(px); composer.setSize(window.innerWidth, window.innerHeight); }
+  renderer.setPixelRatio(qualities[currentQuality].px * pace.k); sizeComposer();
 }
 function keepPace(ms) {
   if (!appReady || ms > 250) return;                      // tab switches and loading don't count
-  const s = ms / 1000; pace.ema += (ms - pace.ema) * 0.08;
-  if ((pace.hold -= s) > 0) return;
+  const s = ms / 1000; pace.ema += (ms - pace.ema) * 0.08; pace.raised += s;
+  if ((pace.lock -= s) > 0 || (pace.hold -= s) > 0) return;
   pace.slow = pace.ema > 23 ? pace.slow + s : 0; pace.fast = pace.ema < 17.6 ? pace.fast + s : 0;
-  if (pace.slow > 1.2 && pace.k > 0.61) setPace(pace.k * 0.86); else if (pace.fast > 8 && pace.k < 0.99) setPace(pace.k * 1.12);
+  if (pace.slow > 1.2) {
+    if (pace.k > 0.61) {
+      if (pace.k === 1) pace.full = pace.ema;
+      if (pace.raised < 12) pace.wait = Math.min(240, pace.wait * 2);
+      setPace(pace.k * 0.86);
+    } else if (pace.full && pace.ema > pace.full * 0.9) { setPace(1); pace.lock = 180; pace.full = 0; }
+  } else if (pace.fast > pace.wait && pace.k < 0.99) { setPace(pace.k * 1.12); pace.raised = 0; }
 }
 function applyQuality(q, quiet = false) {
-  const Q = qualities[q]; pace.k = 1; pace.hold = 3;
+  const Q = qualities[q]; pace.k = 1; pace.hold = 3; pace.lock = 0; pace.wait = 8;
   renderer.setPixelRatio(Q.px);
   renderer.setSize(window.innerWidth, window.innerHeight);
-  if (composer) { composer.setPixelRatio(Q.px); composer.setSize(window.innerWidth, window.innerHeight); }
+  sizeComposer(); renderer.shadowMap.needsUpdate = true;
   sun.castShadow = Q.shadows;
   renderer.shadowMap.enabled = Q.shadows;
   sun.shadow.mapSize.set(Q.shadowSize, Q.shadowSize);
@@ -7764,7 +7814,7 @@ trainProbe = (() => {
   const rt = new THREE.WebGLCubeRenderTarget(64, { type: THREE.HalfFloatType });      // 64: the same PMREM size as the sky, so one shader serves both
   const cc = new THREE.CubeCamera(0.5, 1200, rt);
   cc.position.set(12, DECK + 3.4, 12);
-  let target = null, lastKey = '', lastAt = -1e9, pendingSince = 0;
+  let target = null, lastKey = '', lastAt = -1e9, pendingSince = 0, moving = null;
   const P = {
     get tex() { return target && target.texture; },
     apply(root) {
@@ -7776,8 +7826,9 @@ trainProbe = (() => {
     },
     capture() {
       if (currentQuality !== 'high') return;
-      const vis = trains.map(t => t.group.visible);
-      trains.forEach(t => { t.group.visible = false; });
+      if (!moving) { moving = [...trains.map(t => t.group), props]; scene.traverse(o => { if (o.isInstancedMesh && !o.frustumCulled) moving.push(o); }); }   // trains, people, vehicles, small props
+      const vis = moving.map(o => o.visible);
+      moving.forEach(o => { o.visible = false; });
       const sp = skyGroup.position.clone();
       skyGroup.position.copy(cc.position);
       const auto = renderer.shadowMap.autoUpdate, ck = cutU.uCutK.value;
@@ -7787,7 +7838,7 @@ trainProbe = (() => {
       cutU.uCutK.value = ck;
       renderer.shadowMap.autoUpdate = auto;
       skyGroup.position.copy(sp);
-      trains.forEach((t, i) => { t.group.visible = vis[i]; });
+      moving.forEach((o, i) => { o.visible = vis[i]; });
       const first = !target;
       target = pm.fromCubemap(rt.texture, target);
       if (first) for (const t of trains) P.apply(t.group);
@@ -7824,14 +7875,17 @@ scene.traverse(o => { if (o.isMesh && [].concat(o.material).every(m => m.isMeshS
 applyQuality(currentQuality, true);
 
 let targetsWarm = false;
+let warming = false;
 function warmTargets() {
+  if (warming) return; warming = true;
   if (targetsWarm || !renderer.compileAsync) { targetsWarm = true; return; }
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), prev = renderer.getRenderTarget();
   renderer.setRenderTarget(rt); const done = renderer.compileAsync(scene, camera); renderer.setRenderTarget(prev);
-  done.catch(() => {}).then(() => { targetsWarm = true; rt.dispose(); });
+  const ready = n => { if (n > 0 && !renderer.info.programs.every(p => !p.isReady || p.isReady())) return setTimeout(ready, 200, n - 1); targetsWarm = true; rt.dispose(); };
+  done.catch(() => {}).then(() => ready(60));
 }
 // ready to start once the photo textures are decoded and the shaders are
-// compiled (so the first seconds don't hitch); never wait more than ~4s
+// compiled (so the first seconds don't hitch); never wait more than 9 s
 Promise.race([
   texturesReady.then(() => renderer.compileAsync ? renderer.compileAsync(scene, camera) : null),
   new Promise(res => setTimeout(res, 9000)),
@@ -7958,6 +8012,7 @@ function updateSunShadow() {
    Lamps, lit windows and signals get a soft glow. It only runs at night
    on the high preset — by day, or on phones, frames go straight to the
    screen exactly as before. */
+let bloomIdle = 0;
 function bloomWanted() { return currentQuality === 'high' && nightBlend > 0.04; }
 function ensureComposer() {
   if (composer) return composer;
@@ -7967,10 +8022,14 @@ function ensureComposer() {
   composer.addPass(new RenderPass(scene, camera));
   bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2), 0.8, 0.45, 0.82);
   composer.addPass(bloomPass);
-  composer.addPass(new OutputPass());
-  composer.setPixelRatio(renderer.getPixelRatio());
-  composer.setSize(window.innerWidth, window.innerHeight);
+  const out = new OutputPass(); out.needsSwap = false;            // nothing follows it: one multisampled target is enough, not two
+  composer.addPass(out);
+  sizeComposer();
   return composer;
+}
+function dropComposer() {                                         // by day its targets are given back
+  for (const p of composer.passes) if (p.dispose) p.dispose();
+  composer.dispose(); composer = bloomPass = null;
 }
 
 // one simulation + camera + UI tick (render happens in animate)
@@ -7985,7 +8044,7 @@ function step(dt) {
     updateSignals(); slowAcc = 0;
     // LOD: drop the little platform props from high/satellite views
     // (where they'd be sub-pixel anyway)
-    props.visible = camera.position.y < 90;
+    props.visible = camera.position.y < (props.visible ? 94 : 86);
   }
   updateRig(dt, simNow);
   camera.updateMatrixWorld();
@@ -8032,12 +8091,21 @@ function animate(now = performance.now()) {
   // the medium preset refreshes the shadow map every other frame
   if (currentQuality === 'med') { renderer.shadowMap.autoUpdate = false; if ((shadowTick ^= 1)) renderer.shadowMap.needsUpdate = true; } else renderer.shadowMap.autoUpdate = true;
   if (bloomWanted()) {
-    ensureComposer();
+    ensureComposer(); bloomIdle = 0;
     bloomPass.strength = 0.85 * Math.min(1, (nightBlend - 0.04) / 0.5);
     composer.render(dt);
   } else {
     renderer.render(scene, camera);
+    if (composer && (bloomIdle += dt) > 10) dropComposer();
   }
+}
+/* If the browser takes the GPU context away (memory pressure, a long time in
+   the background) the page starts over: the painted canvases were released
+   after upload, so there is nothing left to upload again. */
+{
+  const again = () => { try { const k = 'tokyoStation.lost', n = +sessionStorage.getItem(k) || 0; if (Date.now() - n < 30000) return; sessionStorage.setItem(k, Date.now()); } catch (e) { /* private mode */ } location.reload(); };
+  renderer.domElement.addEventListener('webglcontextrestored', again);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => { if (renderer.getContext().isContextLost()) again(); }, 2000); });
 }
 animate();
 if (/[?&]debug\b/.test(location.search)) window.__sim = {
@@ -8066,11 +8134,8 @@ if (/[?&]debug\b/.test(location.search)) window.__sim = {
 
 function onResize() {
   renderer.setSize(window.innerWidth, window.innerHeight);
-  layoutCamera();
-  if (composer) {
-    composer.setPixelRatio(renderer.getPixelRatio());
-    composer.setSize(window.innerWidth, window.innerHeight);
-  }
+  renderer.setPixelRatio(qualities[currentQuality].px * pace.k);          // (moved to another screen, zoomed)
+  layoutCamera(); sizeComposer();
 }
 window.addEventListener('resize', onResize);
 window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
