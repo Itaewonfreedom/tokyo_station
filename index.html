@@ -2313,7 +2313,7 @@ const busSigns = (() => { const L = ['都05-1  晴海埠頭', '東42甲  南千�
   const t = canvasTex(512, 384, (g, w, h) => { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 46px "Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans CJK JP",sans-serif'; L.forEach((q, i) => g.fillText(q, w / 2, h - (i + .5) * 64 + 2, 496)); }); t.colorSpace = THREE.NoColorSpace; return once(t); })();
 const VEH_GLSL = `
 uniform sampler2D uBus;
-varying float vPart, vSeed; varying vec3 vCP, vCN, vCD; uniform float uLampK;
+varying float vPart, vSeed, vOn; varying vec3 vCP, vCN, vCD; uniform float uLampK;
 // what stands behind the glass: seats, a driver, now and then somebody beside them, and the street through the windows opposite
 void rBox(vec3 o, vec3 iv, vec3 c, vec3 h, vec3 k, inout float t, inout vec3 col) { vec3 a = (c - o) * iv, b = abs(iv) * h, n = a - b, f = a + b; float t0 = max(max(n.x, n.y), n.z), t1 = min(min(f.x, f.y), f.z); if (t0 > 0. && t0 < t1 && t0 < t) { t = t0; col = k * (n.y == t0 ? 1.5 : n.x == t0 ? .8 : 1.); } }
 void rBall(vec3 o, vec3 d, vec3 c, vec3 r, vec3 k, inout float t, inout vec3 col) { vec3 q = (o - c) / r, e = d / r; float A = dot(e, e), B = dot(q, e), D = B * B - A * (dot(q, q) - 1.); if (D < 0.) return; float u = (-B - sqrt(D)) / A; if (u > 0. && u < t) { t = u; col = k * (.7 + .5 * (q.y + e.y * u)); } }
@@ -2399,11 +2399,11 @@ const vehMat = (() => {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
   m.onBeforeCompile = sh => {
     patchStation(sh); sh.uniforms.uLampK = vehU.uLampK; sh.uniforms.uBus = { value: busSigns };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aPart; varying float vPart, vSeed; varying vec3 vCP, vCN, vCD;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvPart = aPart; vCP = position; vCN = normal; vSeed = 0.; vCD = position - cameraPosition;\n#ifdef USE_INSTANCING\n\tvCD = position - transpose(mat3(instanceMatrix)) * (cameraPosition - instanceMatrix[3].xyz);\n#endif\n#ifdef USE_INSTANCING_COLOR\n\tvSeed = fract(dot(instanceColor, vec3(7.31, 3.17, 9.73)));\n#endif');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aPart; varying float vPart, vSeed, vOn; varying vec3 vCP, vCN, vCD;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvPart = aPart; vOn = 1.; vCP = position; vCN = normal; vSeed = 0.; vCD = position - cameraPosition;\n#ifdef USE_INSTANCING\n\tvCD = position - transpose(mat3(instanceMatrix)) * (cameraPosition - instanceMatrix[3].xyz); vOn = step(.9995, instanceMatrix[1][1]);\n#endif\n#ifdef USE_INSTANCING_COLOR\n\tvSeed = fract(dot(instanceColor, vec3(7.31, 3.17, 9.73)));\n#endif');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + VEH_GLSL)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + VEH_MAP)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = cR;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = cM;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += lampE;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += lampE * vOn;')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n\tmaterial.diffuseColor *= 1. - glassK;');
   };
   m.customProgramCacheKey = () => 'vehicle'; return m;
@@ -2572,7 +2572,7 @@ const plazaRects = TPLAZAS.map(P => [P.x0, P.x1, P.z0, P.z1]), lawnRects = [-1, 
     if (Math.abs(tx + 213) > 9) spots.push([tx, s * zz]);                     // not across Naka-dori
   }
   const noTree = [...plazaRects, [CARPARK.x0, CARPARK.x1, CARPARK.z0, CARPARK.z1], [-143, -131, -125, -88], [-150, -131, 91, 105]];
-  const clear = ([px, pz]) => noTree.every(R => !inRect(px, pz, R, 2));
+  const clear = ([px, pz]) => (Math.abs(pz) > 9 || px > -95) && noTree.every(R => !inRect(px, pz, R, 2));
   const pts = spots.filter(clear);
   plantTrees(TREE.zelkova, pts.map(([px, pz]) => [px, 0.05, pz, 0.72 + rng() * 0.32]), park, 0.255, rng);
   const stat = []; park.traverse(o => { if (o.isMesh && !o.isInstancedMesh) stat.push(o); });
@@ -2769,6 +2769,7 @@ vec3 personWear() {
   if (aPart < 6.5) return mix(vec3(.05,.04,.035), vec3(.26,.15,.08), step(.5, fract(iLook.x * 9.1))); if (aPart < 7.5) return mix(vec3(.035,.038,.045), iBot * .7 + .02, step(.55, fract(iLook.x * 6.7)));
   if (aPart < 8.5) return mix(vec3(.05,.055,.065), vec3(.42,.43,.44), step(.55, fract(iLook.x * 8.9))) + vec3(.25,.02,.02) * step(.85, fract(iLook.x * 2.9)); if (aPart < 9.5) return skirt ? iBot : iTop; return vec3(.012);
 }
+bool personPuffer(float lk, vec3 top, float dr) { float h = fract(lk * 13.7); return h > .02 && h < .30 && dr < 2.5 && dr != 2. && dot(top, vec3(.33)) < .5 && !(dot(top, vec3(.33)) < .09 && h < .14); }
 vec3 pN;                                               // the normal, turned along with the limb
 vec3 personPose(vec3 p) {
   pN = normal; bool fem = iLook.w > .5 && iLook.w < 2.5 || iLook.w > 3.5; float hb = fract(iLook.x * 17.3);
@@ -2779,6 +2780,7 @@ vec3 personPose(vec3 p) {
   if (fem) { if (aPart < 2.5 && p.y < 1.45 || aPart > 10.5 && p.y < 1.) p.x *= aPart > 1.5 && aPart < 2.5 ? .95 : .92; if (aPart > .5 && aPart < 1.5 && aLimb.x < 1.) { p.x *= 1. - .10 * exp(-pow((p.y - 1.06) / .09, 2.)) + .06 * smoothstep(.95, .8, p.y); p.z += .020 * exp(-pow((p.y - 1.24) / .06, 2.)) * step(.04, p.z); } }
   if (aPart > 1.5 && aPart < 2.5) { float g = mix(.93, 1.16, hb) * (fem ? .92 : 1.); vec2 c = vec2(sign(p.x) * .086, 0.); p.xz = c + (p.xz - c) * g; }                  // slim or loose trousers
   if (aPart > 10.5 && p.y > 1.4 && fract(iLook.x * 4.9) < .3 && abs(p.x) < .05) p.z -= .0125;                       // the nose under a mask
+  if (aPart > .5 && aPart < 1.5 && personPuffer(iLook.x, iTop, dr)) { vec2 c = aLimb.x > 1. ? vec2(sign(p.x) * .205, 0.) : vec2(0.); float q = abs(sin((p.y - .02) * 34.)), e = smoothstep(.80, .86, p.y) * smoothstep(1.47, 1.40, p.y); p.xz = c + (p.xz - c) * (1. + (aLimb.x > 1. ? .20 + .10 * q : .10 + .05 * q) * e); }      // a down jacket: quilted rings
   bool shorn = dr < .5 || dr > 2.5 && dr < 3.5; if (aPart > 10.5 && p.y > 1.4 && abs(p.x) > .05 && !shorn) return vec3(0., 1.55, 0.);         // ears under long hair
   if (shorn && aPart > 2.5 && aPart < 3.5) { float k = smoothstep(1.655, 1.585, p.y); p.x *= 1. - .15 * k; p.z = mix(p.z, max(p.z, -.093), k); }        // cut close over the ears and at the nape
   if (aPart > 8.5 && aPart < 9.5) p.y = .98 - (.98 - p.y) * (iLook.w > 2.5 ? mix(.85, 1.15, hb) : mix(.80, 1.35, hb));                                      // skirt length
@@ -2810,18 +2812,37 @@ vec3 personPose(vec3 p) {
 const PERSON_FRAG = `
 varying vec3 vWear, vPp, vTop, vHair; varying float vPt, vHab, vDr;
 float pBox(vec2 p, vec2 c, vec2 r) { vec2 d = abs(p - c) / r; float f = max(fwidth(d.x), fwidth(d.y)); return 1. - smoothstep(1. - f, 1. + f, length(d)); }
+bool personPuffer(float lk, vec3 top, float dr) { float h = fract(lk * 13.7); return h > .02 && h < .30 && dr < 2.5 && dr != 2. && dot(top, vec3(.33)) < .5 && !(dot(top, vec3(.33)) < .09 && h < .14); }
+// how far the cloth stands off the body, in metres: folds at the elbows, the waist and the knees, quilting, pleats, the lie of the hair
+float personFold(vec3 p) {
+  float h = fract(vHab * 13.7), k = 0.;
+  if (vPt > .5 && vPt < 1.5) {
+    bool arm = abs(p.x) > .166 && p.y < 1.36; if (personPuffer(vHab, vTop, vDr)) { float q = abs(sin((p.y - .02) * 34.)); return .012 * sqrt(q) + .0016 * sin(p.x * 90. + p.z * 70. + p.y * 30.) * (1. - q); }
+    float w = arm ? .35 + smoothstep(.17, .02, abs(p.y - 1.11)) + .6 * smoothstep(.10, .02, abs(p.y - 1.33)) : .25 + smoothstep(1.06, .90, p.y) * .8 + .9 * smoothstep(.13, .0, abs(p.y - 1.33)) * smoothstep(.05, .16, abs(p.x));
+    float a = sin(p.y * 62. + abs(p.x) * 38. + p.z * 22. + sin(p.x * 31. + h * 20.) * 1.5 + sin(p.z * 27. + p.y * 9.) * 1.1), b = sin(p.y * 27. - abs(p.x) * 33. + p.z * 40. + h * 13. + sin(p.y * 15. + p.x * 12.) * 1.4);
+    k = (.0046 * a * abs(a) + .0050 * b) * w; if (!arm && p.z > 0.) k += .004 * smoothstep(.012, .004, abs(p.x)) * step(.5, 1. - h);
+  } else if (vPt > 1.5 && vPt < 2.5) { float w = .3 + smoothstep(.16, .02, abs(p.y - .47)) + smoothstep(.20, .06, p.y) + .8 * smoothstep(.72, .86, p.y), a = sin(p.y * 78. + p.z * 34. + sin(p.x * 41. + h * 17.) * 1.6 + sin(p.z * 30.) * 1.2); k = .0058 * a * w + .0060 * sin(p.y * 24. + p.x * 50. + h * 9.) * w; }
+  else if (vPt > 8.5 && vPt < 9.5) k = .0110 * sin(atan(p.x, p.z) * (vDr > 2.5 ? 7. : 13. + 5. * h) + sin(p.y * 9.) * .7) * smoothstep(1.0, .78, p.y);
+  else if (vPt > 2.5 && vPt < 3.5 || vPt > 4.5 && vPt < 5.5) k = .0022 * sin(atan(p.x, p.z + .01) * 26. + p.y * 34. + sin(p.y * 60.) * .6);
+  return k;
+}
+vec3 personBump(vec3 N) {
+  vec3 e = fwidth(vPp); float px = e.x + e.y + e.z; if (px > .016) return N;
+  float H = personFold(vPp) * (1. - smoothstep(.006, .016, px)); vec3 X = dFdx(-vViewPosition), Y = dFdy(-vViewPosition), r1 = cross(Y, N), r2 = cross(N, X); float D = dot(X, r1);
+  return normalize(abs(D) * N - sign(D) * (dFdx(H) * r1 + dFdy(H) * r2));
+}
 vec3 personDress(vec3 col) {
   vec3 p = vPp; float h = fract(vHab * 13.7), h2 = fract(vHab * 4.9), lum = dot(vTop, vec3(.33));
   float px = fwidth(p.x) + fwidth(p.y) + fwidth(p.z); if (px > .02) return col;          // too far off to show
-  bool suit = lum < .09 && h < .62;
+  bool puff = personPuffer(vHab, vTop, vDr), suit = lum < .09 && h < .62 && !puff;
   // where cloth and limbs shade one another
   if (vPt > .5 && vPt < 1.5) { float ax = abs(p.x); if (ax < .165) col *= 1. - .38 * smoothstep(.105, .16, ax) * smoothstep(1.40, 1.30, p.y) * smoothstep(.70, .80, p.y); else col *= 1. - .45 * smoothstep(.200, .160, ax) * smoothstep(1.42, 1.30, p.y); }
   else if (vPt > 1.5 && vPt < 2.5) { col *= 1. - .55 * smoothstep(.62, .78, p.y); col *= 1. - .35 * smoothstep(.05, .02, abs(p.x)); } else if (vPt < .5 && p.y < 1.50 && p.y > 1.4) col *= 1. - .40 * smoothstep(1.50, 1.47, p.y);
   if (vPt < .5 && p.y > 1.47) {                                          // face
     if (p.z > .03) {
       vec2 q = vec2(abs(p.x), p.y); col *= 1. - .16 * smoothstep(.045, .075, q.x); col = mix(col, col * vec3(1.06, .86, .82), pBox(q, vec2(.040, 1.562), vec2(.022, .018)) * .22); col *= 1. - .07 * pBox(q, vec2(.022, 1.605), vec2(.014, .012));
-      col = mix(col, vec3(.62, .58, .55), pBox(q, vec2(.031, 1.600), vec2(.0135, .0058)) * .8); col = mix(col, vec3(.02, .015, .012), pBox(q, vec2(.031, 1.601), vec2(.0056, .0060))); col = mix(col, vec3(.03, .02, .015), pBox(q, vec2(.032, 1.6075), vec2(.0155, .0022)) * .85);
-      { float bx = (q.x - .034) / .017, by = q.y - 1.6235 - .0035 * (1. - bx * bx) + .0030 * bx; col = mix(col, vec3(.05, .035, .03), (1. - smoothstep(.0018, .0034 + px, abs(by))) * (1. - smoothstep(.85, 1.1, abs(bx))) * .55); }      // brows: a level arch, a little higher toward the nose
+      col = mix(col, vec3(.62, .58, .55), pBox(q, vec2(.031, 1.600), vec2(.0140, .0066)) * .8); col = mix(col, vec3(.02, .015, .012), pBox(q, vec2(.031, 1.601), vec2(.0056, .0060))); col = mix(col, vec3(.03, .02, .015), pBox(q, vec2(.032, 1.6075), vec2(.0145, .0017)) * .7);
+      { float bx = (q.x - .034) / .017, by = q.y - 1.6268 - .0035 * (1. - bx * bx) + .0030 * bx; col = mix(col, vec3(.05, .035, .03), (1. - smoothstep(.0018, .0034 + px, abs(by))) * (1. - smoothstep(.85, 1.1, abs(bx))) * .55); }      // brows: a level arch, a little higher toward the nose
       col = mix(col, vec3(.45, .17, .15), pBox(vec2(p.x, p.y), vec2(0., 1.527), vec2(.021, .0045)) * .75); col *= 1. - .22 * pBox(vec2(p.x, p.y), vec2(0., 1.548), vec2(.016, .004));
     }
     if (h2 < .3) { float m = smoothstep(1.496, 1.500, p.y) * (1. - smoothstep(1.572, 1.576, p.y - .010 * (1. - abs(p.x) * 14.))) * step(-.005, p.z); col = mix(col, vec3(.78, .79, .80) * (.93 + .07 * sin(p.y * 520.)), m); }      // mask
@@ -2836,6 +2857,7 @@ vec3 personDress(vec3 col) {
         col *= 1. - .35 * f * (1. - smoothstep(0., .008 + px, abs(ax - v - .012))) * step(1.14, p.y); col *= 1. - .5 * f * step(p.y, 1.12) * (1. - smoothstep(0., .003 + px, abs(p.x + .012))); }
       if (arm && p.y < .872) col = vec3(.72);
     } else if (!arm) {
+      if (puff) col *= .62 + .38 * smoothstep(.0, .35, abs(sin((p.y - .02) * 34.)));
       if (h < .5) col *= 1. - .5 * f * (1. - smoothstep(.002, .005 + px, abs(p.x)));                              // zip
       else if (h > .90) col = mix(col, lum > .3 ? vec3(.10, .12, .18) : vec3(.62, .61, .57), step(.5, fract(p.y * 17.)) * step(1.08, p.y) * step(p.y, 1.36) * .8);     // stripes
       else if (h > .74 && f > 0.) col = mix(col, vec3(.70, .69, .65), (1. - smoothstep(.012, .014 + px, length(vec2(p.x - .062, (p.y - 1.27) * 1.4)))) * .8);     // a small badge
@@ -2854,7 +2876,7 @@ const personMat = (() => {
   m.onBeforeCompile = sh => {
     patchStation(sh);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + PERSON_VERT).replace('#include <beginnormal_vertex>', 'vec3 pPose = personPose(position); vec3 objectNormal = pN;').replace('#include <begin_vertex>', 'vec3 transformed = pPose; vWear = personWear(); vPp = position; vTop = iTop; vPt = aPart; vHab = iLook.x;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PERSON_FRAG).replace('#include <map_fragment>', 'diffuseColor.rgb = personDress(vWear);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PERSON_FRAG).replace('#include <map_fragment>', 'diffuseColor.rgb = personDress(vWear);').replace('#include <normal_fragment_maps>', 'normal = personBump(normal);');
   };
   m.customProgramCacheKey = () => 'person'; m.envMapIntensity = 0.7;
   return m;
@@ -2896,6 +2918,7 @@ function makePeople(N, parent) {
     put(x, y, z, yaw, ph, amp, L) {
       const dx = x - cp.x, dy = y - cp.y, dz = z - cp.z, d2 = dx * dx + dy * dy + dz * dz;
       if (dx * dx + dz * dz < 4.4 && dy > -2.6 && dy < 1 && !rig.manual && !rig.free) return;                                                  // nobody walks through the lens
+      if (dx * dx + dz * dz < 0.36 && dy > -2.6 && dy < 1) return;                                                                          // and in the free camera nobody is cut open by it
       if (d2 > reach || d2 > 400 && !sight.sees(dx, dy, dz, Math.sqrt(d2), 3) || y < 3 && sight.below(x, z, 1.8)) return;                 // behind us, or too far to make out
       const T = d2 < (L.nr === 2 ? kn * 1.3 : kn) && near.n < near.max ? near : d2 < (L.nr ? km * 1.25 : km) && mid.n < mid.max ? mid : far; L.nr = T === near ? 2 : T === mid ? 1 : 0; if (T.n >= T.max) return;
       const n = T.n++, M = T.M, A = T.at, s = L.size, co = Math.cos(yaw) * s, si = Math.sin(yaw) * s, o = n * 16;
@@ -3459,7 +3482,7 @@ const CITY_MAP = `
       // a room 3.4 m deep, by trade: lobby, convenience store, café, clothes, restaurant
       float dp = 3.4, y = ctW.y, t = sl.y > .001 ? min((3.3 - y) / sl.y, dp) : sl.y < -.001 ? min((.1 - y) / sl.y, dp) : dp; vec2 hp = vec2(ctU + sl.x * t, y + sl.y * t); float fx = max(fwidth(hp.x), 1e-3), soft = smoothstep(.10, .35, fx); vec3 back, ceil = vec3(.34, .33, .30), floorC = vec3(.13, .115, .10), warm = vec3(1., .82, .58); float glowK = 1.;
       if (h < .3) { back = vec3(.34, .32, .29) * (.85 + .15 * ctBox(hp.x / .9, fx / .9, .012, 1.)); float slat = ctBox(hp.x / .12, fx / .12, 0., .55) * step(2.7, mod(hp.x + h * 9., 7.)); back = mix(back, vec3(.20, .13, .075) * (.6 + .6 * slat), step(2.7, mod(hp.x + h * 9., 7.))); back = mix(back, vec3(.10, .09, .085), step(hp.y, 1.05) * step(mod(hp.x + h * 5., 8.), 2.4)); floorC = vec3(.22, .21, .19); }
-      else if (h < .52) { vec2 g = vec2(hp.x / .11, hp.y / .30), id = floor(g); vec3 pc = .30 + .45 * vec3(ctH(id + 1.), ctH(id + 2.), ctH(id + 3.)); pc = mix(pc, vec3(dot(pc, vec3(.33))), .35); float it = step(.07, fract(g.x)) * step(fract(g.y), .62 + .2 * ctH(id + 5.)); back = mix(vec3(.62, .62, .60), mix(pc, vec3(.44, .43, .41), soft), mix(it, .7, soft) * step(hp.y, 2.15) * step(.12, hp.y)); back = mix(back, vec3(.75, .78, .80), step(4.4, mod(hp.x, 7.)) * ctBox(hp.x / .8, fx / .8, .05, 1.) * step(hp.y, 2.1) * .6); ceil = vec3(.62); floorC = vec3(.40, .39, .37); warm = vec3(1., .95, .88); glowK = .82; }
+      else if (h < .52) { vec2 g = vec2(hp.x / .11, hp.y / .30), id = floor(g); vec3 pc = .07 + .52 * vec3(ctH(id + 1.), ctH(id + 2.), ctH(id + 3.)); pc = mix(pc, vec3(dot(pc, vec3(.33))), .25); float it = step(.07, fract(g.x)) * step(fract(g.y), .62 + .2 * ctH(id + 5.)); back = mix(vec3(.62, .62, .60), mix(pc, vec3(.44, .43, .41), soft), mix(it, .7, soft) * step(hp.y, 2.15) * step(.12, hp.y)); back = mix(back, vec3(.75, .78, .80), step(4.4, mod(hp.x, 7.)) * ctBox(hp.x / .8, fx / .8, .05, 1.) * step(hp.y, 2.1) * .6); ceil = vec3(.62); floorC = vec3(.40, .39, .37); warm = vec3(1., .95, .88); glowK = .82; }
       else if (h < .68) { back = vec3(.23, .145, .085) * (.7 + .3 * ctBox(hp.y / .14, max(fwidth(hp.y), 1e-3) / .14, .06, 1.)); back = mix(back, vec3(.045, .05, .045), step(1.55, hp.y) * step(hp.y, 2.35) * step(1.2, mod(hp.x + 2., 5.4)) * step(mod(hp.x + 2., 5.4), 3.6)); vec2 lp = vec2(mod(ctU + sl.x * 1.5 + h * 3., 1.7) - .85, y + sl.y * 1.5 - 2.25); back = mix(back, vec3(2.2, 1.7, 1.0), smoothstep(.13, .10, length(lp)) * step(1.5, t)); warm = vec3(1., .74, .46); }
       else if (h < .84) { float g = mod(hp.x + h * 7., 2.9), r2_ = ctH(vec2(floor(hp.x / .07), 3.)); back = vec3(.42, .41, .40); float rail = step(.35, g) * step(g, 2.4) * step(.85 + .25 * ctH(vec2(floor(hp.x / .07), 9.)), hp.y) * step(hp.y, 1.75); vec3 cl = mix(vec3(.10, .11, .14), vec3(.55, .50, .43), r2_); cl = mix(cl, vec3(.36, .12, .10), step(.93, r2_)); back = mix(back, mix(cl, vec3(.27), soft) , rail); ceil = vec3(.16) + 1.1 * smoothstep(.10, .06, length(vec2(mod(hp.x, 1.3) - .65, mod(t, 1.1) - .55))); floorC = vec3(.30, .26, .21); }
       else { back = vec3(.11, .075, .05) * (.6 + .7 * ctBox(hp.x / .26, fx / .26, 0., .22)); back = mix(back, vec3(.50, .36, .20), step(1.0, hp.y) * step(hp.y, 1.9) * step(.5, fract(hp.x / 2.2)) * .5); warm = vec3(1., .70, .40); glowK = 1.1; }
@@ -4450,11 +4473,12 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
       for (const v of cars) {
         const dx = v.px - cx, dz = v.pz - cz, d2 = dx * dx + dz * dz + cy * cy;
         if (d2 > 490000 || d2 > 3600 && !sight.sees(dx, v.py - cy, dz, Math.sqrt(dx * dx + dz * dz + (v.py - cy) ** 2), 9) || v.py < 3 && sight.below(v.px, v.pz, 3.4)) continue;
+        // (a hair less than full height: the mark of a parked car, its lamps are out)
         const m = fleet[v.kind + (d2 < 3600 * sight.zoom ? 0 : d2 < 22500 * sight.zoom ? 1 : 2)], o = m.count * 16, M = m.instanceMatrix.array, co = Math.cos(v.yaw), si = Math.sin(v.yaw);
-        M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 3] = 0; M[o + 4] = 0; M[o + 5] = 1; M[o + 6] = 0; M[o + 7] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 11] = 0; M[o + 12] = v.px; M[o + 13] = v.py - 0.29; M[o + 14] = v.pz; M[o + 15] = 1;
+        M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 3] = 0; M[o + 4] = 0; M[o + 5] = v.mode === 'park' ? 0.999 : 1; M[o + 6] = 0; M[o + 7] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 11] = 0; M[o + 12] = v.px; M[o + 13] = v.py - 0.29; M[o + 14] = v.pz; M[o + 15] = 1;
         m.instanceColor.setXYZ(m.count++, ...v.rgb);
         if (d2 < 22500) { const q = nu++ * 16, w = VEH[v.kind].W * 1.32, l = VEH[v.kind].L * 1.12; um[q] = co * w; um[q + 2] = -si * w; um[q + 5] = 1; um[q + 8] = si * l; um[q + 10] = co * l; um[q + 12] = v.px; um[q + 13] = v.py - 0.255; um[q + 14] = v.pz; um[q + 15] = 1; }
-        if (nightBlend > 0.02 && d2 < 90000 && v.mode !== 'pool') { for (let i = 0; i < 16; i++) bm[nb * 16 + i] = M[o + i]; nb++; }
+        if (nightBlend > 0.02 && d2 < 90000 && v.mode !== 'pool' && v.mode !== 'park') { for (let i = 0; i < 16; i++) bm[nb * 16 + i] = M[o + i]; nb++; }
       }
       under.count = nu; under.visible = nu > 0; if (nu) flush(under.instanceMatrix, nu);
       beams.count = nb; beams.visible = nb > 0; if (nb) flush(beams.instanceMatrix, nb);
@@ -4565,7 +4589,7 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
           for (let d = 12; d < e.len - 12; d += 18) for (const sd of [-1, 1]) {
             const off = (halfRoad(e) + 0.75) * sd, x = e.a.x + e.dx * d + e.dz * off, z = e.a.z + e.dz * d - e.dx * off;
             const ce = corridorEdges(z);
-            if (x > ce.left - 2 && x < ce.right + 2) continue;
+            if (x > ce.left - 2 && x < ce.right + 2 || Math.abs(z) < 10 && x > -300 && x < -95) continue;                      // (the axis from the palace to the front door stays open)
             if (avoid.some(([a, b, c, f]) => x > a - 1 && x < b + 1 && z > c - 1 && z < f + 1)) continue;
             treeP.push([x, z]);
           }
@@ -8765,7 +8789,10 @@ const cine = (() => {
 
     city() {
       const L = [
-        { p: [-138, 1.6, 4], q: [-130, 2.0, 2], a: [-75, 13, 1], b: [-75, 15, 0], f: [34, 30] }, { p: [-108, 1.3, 20], q: [-105, 1.3, 14], a: [-74, 17, -4], b: [-74, 21, 0], f: [30, 24] },
+        { p: [-138, 1.6, 4], q: [-130, 2.0, 2], a: [-75, 13, 1], b: [-75, 15, 0], f: [34, 30] }, { p: [-101, 1.25, 0.6], q: [-97, 1.25, 0.3], a: [-74, 12, 0], b: [-74, 19, 0], f: [46, 42] },
+        { p: [-158, 1.6, -108.5], q: [-152, 1.6, -107.5], a: [-72, 11, -84], b: [-72, 15, -84], f: [32, 28] }, { p: [-158, 1.6, 114], q: [-153, 1.6, 111], a: [-72, 14, 84], b: [-72, 12, 84], f: [32, 29] },
+        { p: [-214, 1.7, 0], q: [-206, 1.7, 0], a: [-74, 10, 0], b: [-74, 14, 0], f: [17, 14] }, { p: [-306, 64, 0], q: [-290, 56, 0], a: [-74, 16, 0], b: [-74, 12, 0], f: [26, 23] },
+        { p: [-178, 1.6, 62], q: [-175, 1.6, 56], a: [-205, 74, 20], b: [-204, 52, 16], f: [58, 54] },
         { p: [-124, 1.6, -28.5], q: [-119, 1.7, -30.5], a: [-72, 14, -82], b: [-72, 22, -85], f: [38, 30] }, { p: [-121, 9, -99], q: [-118, 10, -95], a: [-76, 18.6, -85], b: [-76, 18.8, -85], f: [15, 12] },
         { p: [-137, 0.9, -16], q: [-133, 0.9, -16], a: [-90, 5.6, 6], b: [-84, 6.4, -2], f: [28, 28] }, { p: [-204.4, 1.6, 150], q: [-204.4, 1.6, 143], a: [-214, 9, 0], b: [-213, 6, 0], f: [40, 36] },
         { p: [-84, 34, 134], q: [-81, 34.5, 130], a: [-66, 16, 20], b: [-62, 14, -30], f: [34, 30] }, { p: [-30, 78, 210], q: [-14, 80, 205], a: [0, 12, 0], b: [6, 12, -20], f: [34, 32] }, { p: [-138, 62, 60], q: [-138, 60, 40], a: [-60, 12, -10], b: [-58, 12, -30], f: [30, 28] },
@@ -8773,11 +8800,11 @@ const cine = (() => {
         { p: [161.7, 2.2, 113], q: [161.9, 2.2, 106], a: [112, 37, 30], b: [112, 35, 20], f: [44, 40] },
         { p: [109, 1.75, 110], q: [109.3, 1.75, 104], a: [121, 15, 20], b: [121, 14, 17], f: [46, 43] },
       ].filter(c => ![0, 0.5, 1].some(u => veiled({ x: lerp(c.p[0], c.q[0], u), y: lerp(c.p[1], c.q[1], u), z: lerp(c.p[2], c.q[2], u) }, { x: lerp(c.a[0], c.b[0], u), y: lerp(c.a[1], c.b[1], u), z: lerp(c.a[2], c.b[2], u) }, lerp(c.f[0], c.f[1], u), 0.7) || HOUSES.some(([x0, x1, z0, z1, y0, y1, O]) => { const X = lerp(c.p[0], c.q[0], u), Z = lerp(c.p[2], c.q[2], u); return X > x0 - 2 && X < x1 + 2 && Z > z0 - 2 && Z < z1 + 2 && lerp(c.p[1], c.q[1], u) < y1 + 2 && inOutline(O, X, Z); })));
-      if (!L.length) return null; const c = L[(Math.random() * L.length) | 0], dur = R(6, 9); cine.cityLeft = L.length;
+      if (!L.length) return null; const fresh = L.filter(q => !cityPast.includes(q.p.join())), c = (fresh.length ? fresh : L)[(Math.random() * (fresh.length || L.length)) | 0], dur = R(6, 9); cine.cityLeft = L.length; cityPast.push(c.p.join()); if (cityPast.length > 9) cityPast.shift();
       return { dur, stiff: 2.2, hand: 0.15, any: true, away: true, pos: (k, s, P) => { const u = k / dur; P.set(lerp(c.p[0], c.q[0], u), lerp(c.p[1], c.q[1], u), lerp(c.p[2], c.q[2], u)); }, aim: (k, s, T) => { const u = k / dur, e = u * u * (3 - 2 * u); T.set(lerp(c.a[0], c.b[0], e), lerp(c.a[1], c.b[1], e), lerp(c.a[2], c.b[2], e)); }, fov: k => lerp(c.f[0], c.f[1], k / dur) };
     },
   };
-  const dealt = [], _p = new THREE.Vector3(), _t = new THREE.Vector3(), wrap = a => a - Math.round(a / 6.2831853) * 6.2831853;
+  const cityPast = [], dealt = [], _p = new THREE.Vector3(), _t = new THREE.Vector3(), wrap = a => a - Math.round(a / 6.2831853) * 6.2831853;
   function deal(where, t, bans) {
     const w = { ...DECK_OF[where] }; if (rig.selType && where !== 'none') delete w.city; if (t && t.unitCars.length > 1 && w.mount) w.mount *= 0.7;
     for (const k of bans) delete w[k]; dealt.slice(-3).forEach((k, i, a) => { if (w[k]) w[k] *= i === a.length - 1 ? 0 : i === a.length - 2 ? 0.25 : 0.6; });
