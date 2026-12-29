@@ -1247,9 +1247,18 @@ function deckStrip() {
     const [a0, a1] = lineSpan(A), [b0, b1] = lineSpan(B), za = Math.max(a0, b0), zb = Math.min(a1, b1), mid = z => (lineXAt(A, z) + lineXAt(B, z)) / 2, gap = z => Math.abs(lineXAt(B, z) - lineXAt(A, z)), ok = z => gap(z) > 4.1 && !isle(mid(z), z) && !(mid(z) - 3.4 < platX(PLATFORMS[1], z) && z > PLATFORMS[1].z0 - 3 && z < PLATFORMS[1].z1 + 3);
     let from = null; for (let z = za; z <= zb + 8; z += 8) { const k = z <= zb && ok(z); if (k && from === null) from = z; if (!k && from !== null) { if (z - 8 - from > 16) for (let q = from; q < z - 8; q += 240) strip(q, Math.min(z - 8, q + 240), mid, trough); from = null; } if (k && gap(z) > 6.2 && Math.abs(z * 7.3) % 40 < 8) boxes.push([mid(z) + 0.75, z]); }
   }
-  const cab = new THREE.MeshStandardMaterial({ color: 0xa8aca9, roughness: 0.55, metalness: 0.35 });
-  const cg = boxes.flatMap(([x, z], i) => { const h = 1.05 + (i % 3) * 0.2; return [new THREE.BoxGeometry(0.5, h, 0.9 + (i % 2) * 0.5).translate(x, DECK + 0.3 + h / 2, z), new THREE.BoxGeometry(0.62, 0.3, 1.1 + (i % 2) * 0.5).translate(x, DECK + 0.17, z)]; });
-  if (cg.length) { const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(cg), cab); m.castShadow = m.receiveShadow = true; scene.add(m); }
+  // a cabinet: concrete foot, steel body with two doors a side, louvres, handles, a hood that overhangs, a warning label, cable pipes going down
+  const cab = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.12 });
+  const cp = [], add = (x, z, dx, y, dz, w, h, d, c) => { const g = new THREE.BoxGeometry(w, h, d).translate(x + dx, DECK + y, z + dz), n = g.attributes.position.count, C = new Float32Array(n * 3), P = g.attributes.position; for (let i = 0; i < n; i++) { const k = 0.80 + 0.20 * Math.min(1, Math.max(0, (P.getY(i) - DECK - 0.1) / 0.7)); C.set([c[0] * k, c[1] * k, c[2] * k], i * 3); } g.setAttribute('color', new THREE.BufferAttribute(C, 3)); cp.push(g); };
+  boxes.forEach(([x, z], i) => {
+    const h = 1.05 + (i % 3) * 0.2, l = 0.9 + (i % 2) * 0.5, T = [[0.40, 0.43, 0.41], [0.47, 0.47, 0.43], [0.34, 0.38, 0.38]][i * 7 % 3], lo = T.map(v => v * 0.86), dk = [0.05, 0.055, 0.055], n = l > 1 ? 2 : 1, dw = (l - 0.08) / n;
+    add(x, z, 0, 0.15, 0, 0.66, 0.34, l + 0.2, [0.36, 0.35, 0.325]); add(x, z, 0, 0.3 + h / 2, 0, 0.5, h, l, T); add(x, z, 0, 0.32 + h, 0, 0.60, 0.05, l + 0.10, lo); add(x, z, 0, 0.36 + h, 0, 0.40, 0.04, l - 0.06, lo);
+    for (const s of [-1, 1]) for (let k = 0; k < n; k++) { const c = (k - (n - 1) / 2) * dw, X = s * 0.252;
+      add(x, z, X, 0.3 + h / 2, c, 0.012, h - 0.10, dw - 0.025, dk); add(x, z, X + s * 0.006, 0.3 + h / 2, c, 0.012, h - 0.13, dw - 0.055, T.map(v => v * 1.05));
+      for (let q = 0; q < 4; q++) add(x, z, X + s * 0.014, 0.24 + h - q * 0.045 - 0.06, c, 0.006, 0.018, dw * 0.55, dk); add(x, z, X + s * 0.022, 0.32 + h * 0.5, c + dw * 0.36, 0.028, 0.15, 0.03, [0.10, 0.10, 0.10]);
+      if (!k) { add(x, z, X + s * 0.014, 0.3 + h * 0.62, c - dw * 0.08, 0.005, 0.13, 0.11, [0.62, 0.44, 0.03]); add(x, z, X + s * 0.017, 0.3 + h * 0.62, c - dw * 0.08, 0.005, 0.07, 0.02, dk); } }
+    for (const q of [-0.18, 0, 0.18]) add(x, z, q, 0.20, l / 2 + 0.12, 0.06, 0.36, 0.06, [0.14, 0.14, 0.135]); });
+  for (let k = 0; k * 420 < cp.length; k++) { const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(cp.slice(k * 420, k * 420 + 420)), cab); m.castShadow = m.receiveShadow = true; scene.add(m); }
   parapets = bits;
 }
 // concrete soffit closing the underside of the viaduct
@@ -1541,9 +1550,10 @@ const railHeadMat = new THREE.MeshStandardMaterial({ color: 0xc2c6ca, roughness:
 const railWebMat = new THREE.MeshStandardMaterial({ color: 0x5e5048, roughness: 0.85, metalness: 0.25 });
 const tieMat = new THREE.MeshStandardMaterial({ color: 0x7b736b, roughness: 0.92, metalness: 0 });   // weathered PC sleeper
 const padMat = new THREE.MeshStandardMaterial({ color: 0x3a3b3d, roughness: 0.7, metalness: 0.2 });
-const tieGeo = (() => { const g = new THREE.BoxGeometry(2.0, 0.2, 0.24); g.translate(0, 0.26, 0); return g; })();   // top at 0.36
+const tieGeo = (() => { const g = new THREE.BoxGeometry(2.0, 0.2, 0.24), P = g.attributes.position; for (let i = 0; i < P.count; i++) if (P.getY(i) > 0) { P.setZ(i, P.getZ(i) * 0.80); P.setX(i, P.getX(i) * 0.985); } g.translate(0, 0.26, 0); g.computeVertexNormals(); return g; })();   // top at 0.36
 const padGeo = (() => { const g = new THREE.BoxGeometry(0.3, 0.06, 0.18); g.translate(0, 0.33, 0); return g; })();  // slab → rail foot
 const tieMatrices = [], padMatrices = [];
+const seatBins = new Map(), addSeat = m => { const k = Math.floor(m.elements[14] / 8); if (!seatBins.has(k)) seatBins.set(k, []); seatBins.get(k).push(m); };
 const railBits = [];      // rails + buffers, batched once everything is laid
 const _m4 = new THREE.Matrix4();
 const _eu = new THREE.Euler();
@@ -1643,9 +1653,9 @@ function railPath(xFn, z0, z1, opts = {}) {
     _m4.makeRotationFromEuler(_eu);
     if (slab) {
       for (const off of [-G, G]) {
-        const m = _m4.clone(); m.setPosition(x + off, DECK + yOff + _railY(z), z); padMatrices.push(m);
+        const m = _m4.clone(); m.setPosition(x + off, DECK + yOff + _railY(z), z); padMatrices.push(m); addSeat(m);
       }
-    } else { _m4.setPosition(x, DECK + yOff + _railY(z), z); tieMatrices.push(_m4.clone()); }
+    } else { _m4.setPosition(x, DECK + yOff + _railY(z), z); tieMatrices.push(_m4.clone()); for (const off of [-G, G]) { const m = _m4.clone(); m.elements[12] += off * m.elements[0]; m.elements[14] += off * m.elements[2]; addSeat(m); } }
   }
   _railY = () => 0;
 }
@@ -1717,6 +1727,24 @@ deckStrip(); mergeStatic(parapets, scene, 520);
   chunked(tieMatrices, tieGeo, tieMat);
   chunked(padMatrices, padGeo, padMat);
 }
+/* rail seats: rubber pad, two leaf springs on the rail foot, their bolts.
+   One pool of instances that follows the eye: only the few hundred seats
+   just ahead of a low camera exist at all */
+const seats = (() => {
+  const MAX = 620, parts = [], add = (g, c) => { const n = g.attributes.position.count, C = new Float32Array(n * 3); for (let i = 0; i < n; i++) C.set(c, i * 3); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); parts.push(g.index ? g.toNonIndexed() : g); };
+  add(new THREE.BoxGeometry(0.40, 0.016, 0.16).translate(0, 0.366, 0), [0.045, 0.045, 0.045]);
+  for (const s of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.125, 0.012, 0.085).rotateZ(-s * 0.10).translate(s * 0.108, 0.392, 0), [0.105, 0.075, 0.055]); add(new THREE.BoxGeometry(0.05, 0.03, 0.12).translate(s * 0.182, 0.380, 0), [0.085, 0.065, 0.05]);
+    add(new THREE.CylinderGeometry(0.021, 0.021, 0.026, 6, 1).translate(s * 0.118, 0.408, 0), [0.17, 0.125, 0.095]); add(new THREE.CylinderGeometry(0.010, 0.010, 0.05, 5, 1).translate(s * 0.118, 0.430, 0), [0.15, 0.12, 0.10]); }
+  const im = new THREE.InstancedMesh(BufferGeometryUtils.mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.35 }), MAX);
+  im.count = 0; im.frustumCulled = false; im.receiveShadow = true; scene.add(im);
+  const at = new THREE.Vector3(1e9, 0, 0), c = new THREE.Vector3(), d = new THREE.Vector3(), R = 14;
+  return { im, update() {
+    camera.getWorldDirection(d); d.y = 0; d.normalize(); c.copy(camera.position).addScaledVector(d, 11); if (c.distanceToSquared(at) < 6) return; at.copy(c);
+    let n = 0; if (Math.abs(c.z) < TIE_NEAR + R && camera.position.y < DECK + 12 && c.x > -70 && c.x < 90) for (let k = Math.floor((c.z - R) / 8); k <= Math.floor((c.z + R) / 8); k++) for (const m of seatBins.get(k) || []) { const e = m.elements, a = e[12] - c.x, b = e[14] - c.z; if (a * a + b * b < R * R && Math.abs(e[13] + 0.4 - camera.position.y) < 9 && n < MAX) im.setMatrixAt(n++, m); }
+    im.visible = n > 0; if (n) { im.count = n; im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, n * 16); im.instanceMatrix.needsUpdate = true; }
+  } };
+})();
 
 /* ================================================================
    Platforms — long arched roofs in mint/white like the photo
@@ -3350,8 +3378,8 @@ const CITY_MAP = `
   if (ctNn.y > .5) { ctCol = cityRoof(vMod, vB.zw, seed, fam, ctW.xz, ctRough); }
   else {
     float r1 = hsh(vec3(seed, 4.1, .7)), r2 = hsh(vec3(seed, 8.3, 2.9)), FH = 4.2, D = .06, fw = 1.6; vec4 q = vec4(.022, .978, .2, .985); vec3 wall = vec3(.42, .45, .47), sp = vec3(.10, .13, .15); float mu = 0., wm = .55;
-    if (fam == 0) { wall = r1 < .3 ? vec3(.17, .145, .12) : vec3(.44, .46, .48); fw = 1.5; }
-    else if (fam == 1) { FH = 4.; D = .38; fw = 3.2; q = vec4(.15, .85, .22, .8); wall = mix(vec3(.55, .48, .39), vec3(.45, .43, .40), r1); sp = wall; mu = 1.; wm = 0.; }
+    if (fam == 0) { wall = r1 < .3 ? vec3(.17, .145, .12) : vec3(.52, .54, .55); fw = 1.5; if (r1 > .42) sp = r1 < .72 ? vec3(.29, .35, .37) : vec3(.42, .45, .46); }
+    else if (fam == 1) { FH = 4.; D = .38; fw = 3.2; q = vB.z - vB.w > 60. ? vec4(.10, .90, .17, .86) : vec4(.15, .85, .22, .8); wall = mix(vec3(.55, .48, .39), vec3(.45, .43, .40), r1); sp = wall; mu = 1.; wm = 0.; }
     else if (fam == 2) { FH = 3.9; D = .16; q = vec4(.018, .982, .3, .82); wall = mix(vec3(.63, .62, .59), vec3(.50, .46, .40), r1 * r1); sp = wall; wm = 0.; }
     else if (fam == 3) { D = .42; q = vec4(.12, .88, .17, .97); wall = r1 < .6 ? vec3(.60, .61, .60) : vec3(.47, .42, .35); sp = wall * .42; wm = .25; }
     else if (fam == 4) { FH = 3.5; D = .2; fw = 2.7; q = vec4(.22, .78, .28, .78); wall = r1 < .22 ? vec3(.27, .19, .14) : r1 < .45 ? vec3(.38, .37, .35) : r1 < .7 ? vec3(.54, .48, .39) : r1 < .88 ? vec3(.62, .62, .60) : vec3(.33, .16, .11); sp = wall; mu = 1.; wm = 0.; }
@@ -3382,7 +3410,7 @@ const CITY_MAP = `
       // glass: tinted, coated; what it mirrors drifts from sky to the blocks opposite
       vec3 tint = r2 < .35 ? vec3(.40, .45, .46) : r2 < .65 ? vec3(.34, .42, .48) : r2 < .82 ? vec3(.36, .33, .28) : vec3(.27, .30, .32);
       float M = ctN(vec2(ctU / 34. + ctNn.x * 7. + seed, ctW.y / 26.)) * .6 + ctN(vec2(ctU / 11., ctW.y / 9. + 3.)) * .4, ph = hsh(vec3(cell, seed));
-      tint *= (.55 + .62 * M) * (.72 + .28 * smoothstep(0., 70., ctW.y)) * mix(1., .9 + .2 * ph, nf);
+      tint *= (.55 + .62 * M) * (.72 + .28 * smoothstep(0., 70., ctW.y) + .42 * smoothstep(25., 110., ctW.y)) * mix(1., .9 + .2 * ph, nf);
       // the room behind: ceiling with its light lines, floor, back wall
       vec3 room = vec3(.09, .088, .08); float li = 1.;
       if (nf > .01) { vec3 rd = vec3(sl.x, sl.y, 1.); float y = fp.y * FH, tc = rd.y > .001 ? (FH * .93 - y) / rd.y : rd.y < -.001 ? -y / rd.y : 1e3, t = min(tc, 7.);
@@ -3523,7 +3551,7 @@ const cityFar = new THREE.Group();
   function makeBuilding(x, z, w, d, h, taper, style = (rng() * 3) | 0, flatRoof = false, podium = 0) {
     // styles from the old catalogue map to a family of facades; the pick is steady per building
     placed.push([x - w / 2, x + w / 2, z - d / 2, z + d / 2]);
-    const far = this === true, r = ((x * 7.3 + z * 3.1) % 1 + 1) % 1, fam = style >= 10 ? style - 10 : h > 70 ? [[0, 3, 5], [1, 1, 3], [2, 3, 1]][style][(r * 3) | 0] : [[0, 5, 4], [4, 1, 4], [2, 4, 2]][style][(r * 3) | 0];
+    const far = this === true, r = ((x * 7.3 + z * 3.1) % 1 + 1) % 1, fam = style >= 10 ? style - 10 : h > 70 ? [[0, 3, 5], [1, 0, 3], [2, 3, 0]][style][(r * 3) | 0] : [[0, 5, 4], [4, 1, 4], [2, 4, 2]][style][(r * 3) | 0];
     const roofs = (w2, d2, seed) => { if (flatRoof) return; cityBox(x, z, w2 * 0.42, d2 * 0.42, h, 4, FAM.plant, { far, seed }); cityBox(x + w2 * 0.3, z - d2 * 0.28, w2 * 0.16, d2 * 0.2, h, 2.4, FAM.plant, { far, seed }); };
     if (podium && h > podium + 15 && w > 22 && d > 22) {
       const seed = cityBox(x, z, w, d, 0, podium, FAM.podium, { far }); cityBox(x, z, w + 0.7, d + 0.7, podium, 1.2, FAM.plant, { far, seed });
@@ -3759,7 +3787,7 @@ const cityFar = new THREE.Group();
       if (!lotOK(xa, xb, za, zb)) continue;
       let h = 18 + rng() * 38;
       if (rng() < 0.12) h = 70 + rng() * 60;
-      const x = (xa + xb) / 2, z = (za + zb) / 2, fam = [4, 2, 4, 5, 4, 1, 0, 4][(rng() * 8) | 0], seed = cityBox(x, z, xb - xa, zb - za, 0, h, fam, { far: true });
+      const x = (xa + xb) / 2, z = (za + zb) / 2, f0 = [4, 2, 4, 5, 4, 1, 0, 4][(rng() * 8) | 0], fam = h > 55 && f0 === 4 ? [0, 3, 2][Math.abs(x * 3 + z | 0) % 3] : f0, seed = cityBox(x, z, xb - xa, zb - za, 0, h, fam, { far: true });
       if (rng() < 0.7) cityBox(x + (rng() - 0.5) * 4, z + (rng() - 0.5) * 4, (xb - xa) * (0.25 + rng() * 0.2), (zb - za) * (0.25 + rng() * 0.2), h, 2 + rng() * 2.5, FAM.plant, { far: true, seed });
     }
   }
@@ -6805,14 +6833,24 @@ const gates = (() => {
       if (id) { g.strokeStyle = '#111'; g.lineWidth = 3; g.strokeRect(x + 58, y + 16, 34, 40); F(a, x + 62, y + 32, 26, 20); T('TYO', x + 75, y + 24, 'bold 11px Arial', '#111'); T(id, x + 75, y + 42, 'bold 13px Arial', '#fff'); }
     });
     // drinks machines
-    const cans = ['#d23a2a', '#f4f4f0', '#2c6fb5', '#f2b33a', '#3a8a3e', '#5a3a2a', '#e8e0c8', '#c8202a', '#1b2a4a', '#f08a2a'];
-    for (const [n, x0, body, acc] of [['vendA', 0, '#eef0f0', '#1593c4'], ['vendB', 200, '#23262a', '#c9342c']]) {
-      const [x, y, w, h] = reg(n, x0, 320, 199, 359); F(body, x, y, w, h); F('#0f1214', x + 9, y + 10, w - 18, 196);
-      for (let k = 0; k < 3; k++) { const Y = y + 14 + k * 64; F(['#2ea3d6', '#e8743a', '#e9eef0'][k], x + 11, Y, w - 22, 50); F('#f7fbff', x + 11, Y, w - 22, 5);
-        for (let i = 0; i < 10; i++) { const X = x + 15 + i * 17.2, c = cans[(r() * 10) | 0]; if (r() < 0.45) F(c, X, Y + 20, 12, 28); else { F(c, X + 1, Y + 16, 10, 32); F(c, X + 3, Y + 9, 6, 8); } F('rgba(255,255,255,.4)', X + 2, Y + 20, 2, 26); }
-        F('#e6eaec', x + 11, Y + 50, w - 22, 10); for (let i = 0; i < 10; i++) F(r() < 0.8 ? '#4fb3ff' : '#ff5a4a', x + 17 + i * 17.2, Y + 52, 8, 5); }
-      F('#1a1d20', x + 10, y + 218, w - 20, 52); F('#8fc7dd', x + 18, y + 224, 60, 38); F('#3b4046', x + 92, y + 224, 26, 38); F('#cfd4d6', x + 126, y + 226, 44, 10); F('#f2c12e', x + 128, y + 244, 12, 12);
-      F('#2c3034', x + 16, y + 286, w - 32, 44); F('#0c0e10', x + 22, y + 292, w - 44, 24); F(acc, x, y + 338, w, 21); T('DRINKS', x + w - 12, y + 349, 'bold italic 15px Arial', '#fff', 'right');
+    const cans = ['#a8342a', '#d9d8d0', '#2c5a92', '#c9953a', '#3c6e40', '#4c3327', '#cfc6ae', '#8f2029', '#1f2c48', '#b8702c', '#5c7f8c', '#22201f'];
+    for (const [n, x0, body, acc] of [['vendA', 0, '#e4e6e5', '#2f7f9e'], ['vendB', 200, '#23262a', '#a3322b']]) {
+      const [x, y, w, h] = reg(n, x0, 320, 199, 359), H = (c0, c1, X, Y, a, b) => { const q = g.createLinearGradient(0, Y, 0, Y + b); q.addColorStop(0, c0); q.addColorStop(1, c1); g.fillStyle = q; g.fillRect(X, Y, a, b); };
+      F(body, x, y, w, h); F('#15181a', x + 8, y + 8, w - 16, 202); H('#f3f5f2', '#cfd3cf', x + 11, y + 11, w - 22, 196);
+      // three shelves, bottles above, cans below: each a lit cylinder with a printed label, a price tag and its button under it
+      for (let k = 0; k < 3; k++) { const Y = y + 12 + k * 65; H('rgba(255,255,255,.85)', 'rgba(70,74,74,.38)', x + 11, Y, w - 22, 50);
+        for (let i = 0; i < 11;) { const c = cans[(r() * cans.length) | 0], c2 = cans[(r() * cans.length) | 0], pet = k < 2 ? r() < 0.75 : r() < 0.2, run = 1 + (r() * 2.4 | 0), mark = r();
+          for (let j = 0; j < run && i < 11; j++, i++) { const X = x + 14 + i * 15.7, bw = pet ? 11 : 12, t = pet ? Y + 14 : Y + 25, b = Y + 49; F('rgba(30,34,36,.30)', X + bw, t + 6, 2.5, b - t - 6);
+            if (pet) { F(mark < 0.4 ? '#e9e6da' : c, X, t + 4, bw, b - t - 4); F(mark < 0.4 ? '#d9ddd6' : c, X + 3, t - 1, bw - 6, 6); F(c2, X + 3, t - 4, bw - 6, 4); F(mark < 0.4 ? c : '#e9e7de', X, t + 12, bw, 13); F(c2, X + 2, t + 16, bw - 4, 3); }
+            else { F(c, X, t, bw, b - t); F('#b9bdbe', X + 1, t - 1.5, bw - 2, 2); F(mark < 0.5 ? '#e6e3d8' : c2, X, t + 8, bw, 7); F(mark < 0.5 ? c2 : '#e6e3d8', X + 3, t + 10, bw - 6, 2.5); }
+            const q = g.createLinearGradient(X, 0, X + bw, 0); q.addColorStop(0, 'rgba(0,0,0,.42)'); q.addColorStop(0.28, 'rgba(255,255,255,.34)'); q.addColorStop(0.55, 'rgba(0,0,0,.02)'); q.addColorStop(1, 'rgba(0,0,0,.50)'); g.fillStyle = q; g.fillRect(X, pet ? t + 4 : t, bw, b - t - (pet ? 4 : 0)); } }
+        H('#9ea3a3', '#6d7373', x + 11, Y + 50, w - 22, 14); for (let i = 0; i < 11; i++) { const X = x + 14 + i * 15.7; F('#f1f0ea', X, Y + 51, 12, 5); F('#3a3d40', X + 2, Y + 52.5, 6, 2); F(r() < 0.88 ? '#7fb4cf' : '#c0463c', X + 1, Y + 58, 10, 4); } }
+      { const q = g.createLinearGradient(x, y, x + w * 0.8, y + 200); q.addColorStop(0.30, 'rgba(255,255,255,0)'); q.addColorStop(0.36, 'rgba(255,255,255,.20)'); q.addColorStop(0.50, 'rgba(255,255,255,.12)'); q.addColorStop(0.54, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(x + 11, y + 11, w - 22, 196); }
+      // notes, coins, the card reader and the hatch
+      const dk = n === 'vendB' ? '#2e3236' : '#c3c7c7'; H(dk, body, x + 8, y + 214, w - 16, 64); F('#4a5054', x + 118, y + 220, 66, 50); F('#1a1d20', x + 124, y + 226, 34, 5); F('#c33b2e', x + 164, y + 225, 14, 7); F('#0d0f10', x + 128, y + 238, 3, 12); F('#8a9094', x + 164, y + 240, 13, 13); F('#26292c', x + 124, y + 256, 32, 9); F('#5fd08a', x + 126, y + 258, 14, 5);
+      F('#1b2a38', x + 74, y + 222, 34, 42); F('#3f6f92', x + 77, y + 226, 28, 22); T('IC', x + 91, y + 238, 'bold 13px Arial', '#dfe9ee'); F('#d8dcda', x + 16, y + 222, 48, 32); for (let k = 0; k < 5; k++) F('#6b7072', x + 20, y + 226 + k * 5, 28 + (k * 7 % 13), 1.6);
+      H('#0b0c0d', '#33383b', x + 16, y + 288, w - 32, 42); F('rgba(255,255,255,.16)', x + 18, y + 306, w - 36, 2); F('#5a6063', x + 16, y + 326, w - 32, 4); H(acc, acc, x, y + 340, w, 19); T('DRINKS', x + w - 14, y + 350, 'bold 12px Arial', '#f2f1ec', 'right'); F('rgba(0,0,0,.22)', x, y + 338, w, 3);
+      g.fillStyle = 'rgba(60,54,46,.10)'; for (let k = 0; k < 22; k++) g.fillRect(x + r() * w, y + 300 + r() * 50, 1 + r() * 14, 1 + r() * 2);
     }
     // kiosk front: lit fascia, shelves of papers, bentos and drinks, a counter
     { const [x, y, w, h] = reg('kiosk', 400, 320, 623, 359); F('#e9ece8', x, y, w, h); F('#2f7d4f', x, y, w, 52); F('#fff', x, y + 48, w, 4); T('KIOSK', x + 90, y + 26, 'bold 36px Arial', '#fff'); T('おみやげ・お弁当・お飲物', x + 390, y + 27, `bold 26px ${JP}`, '#fff');
@@ -6920,7 +6958,7 @@ const gates = (() => {
     else K.quad([x, y, z - a], [x, y, z + a], [x, y + h, z + a], [x, y + h, z - a], [-1, 0, 0], R, col);
   };
   const item = {
-    vend: make((a, b) => { for (const [s, d] of [[1, 'z'], [-1, '-z']]) for (const [k, n] of [[-0.56, 'vendA'], [0.56, 'vendB']]) { a.box(k * s, 0.96, s * 0.38, 1.02, 1.84, 0.7, n === 'vendA' ? WHITE : DARK); a.box(k * s, 0.03, s * 0.38, 0.9, 0.06, 0.6, DARK); face(b, k * s, 0.05, s * 0.735, 1.0, 1.82, d, UV[n], [0.78, 0.78, 0.78]); } a.box(0, 0.6, 0, 0.1, 1.2, 1.3, STEEL); }),
+    vend: make((a, b) => { for (const [s, d] of [[1, 'z'], [-1, '-z']]) for (const [k, n] of [[-0.56, 'vendA'], [0.56, 'vendB']]) { a.box(k * s, 0.96, s * 0.38, 1.02, 1.84, 0.7, n === 'vendA' ? WHITE : DARK); a.box(k * s, 0.03, s * 0.38, 0.9, 0.06, 0.6, DARK); face(b, k * s, 0.05, s * 0.735, 1.0, 1.82, d, UV[n], [0.70, 0.70, 0.70]); const c = n === 'vendA' ? WHITE : DARK; for (const e of [-0.485, 0.485]) a.box(k * s + e, 1.34, s * 0.745, 0.05, 1.10, 0.06, c); a.box(k * s, 1.875, s * 0.75, 1.02, 0.05, 0.09, c); a.box(k * s, 0.79, s * 0.755, 1.02, 0.03, 0.08, STEEL); a.box(k * s, 0.42, s * 0.755, 0.86, 0.03, 0.07, c); } a.box(0, 0.6, 0, 0.1, 1.2, 1.3, STEEL); }),
     bench: make(a => { for (const s of [1, -1]) for (let i = 0; i < 4; i++) { const x = (i - 1.5) * 0.52, c = C(0x3f6f9f); a.box(x, 0.43, s * 0.32, 0.46, 0.05, 0.42, c); a.box(x, 0.66, s * 0.12, 0.46, 0.42, 0.05, c); a.box(x, 0.445, s * 0.51, 0.46, 0.07, 0.04, c.map(v => v * 0.8)); } a.box(0, 0.36, 0.2, 2.1, 0.06, 0.06, STEEL); a.box(0, 0.36, -0.2, 2.1, 0.06, 0.06, STEEL); for (const x of [-0.8, 0.8]) { a.box(x, 0.18, 0, 0.07, 0.36, 0.5, STEEL); a.box(x, 0.02, 0, 0.1, 0.04, 0.7, STEEL); } }),
     bins: make(a => { a.box(0, 0.55, 0, 1.35, 1.1, 0.5, GREY, { z: UV.bins }); a.box(0, 1.12, 0, 1.4, 0.05, 0.55, STEEL); }),
     board: make((a, b) => { for (const s of [-1, 1]) a.box(s * 0.98, 1.05, 0, 0.07, 2.1, 0.12, STEEL); a.box(0, 1.35, 0, 1.9, 1.36, 0.1, DARK); for (const [z, d] of [[0.056, 'z'], [-0.056, '-z']]) { const s = d === 'z' ? 1 : -1; face(b, -0.32 * s, 0.75, z, 1.15, 1.2, d, UV.table, [0.72, 0.72, 0.72]); face(b, 0.62 * s, 0.75, z, 0.6, 1.2, d, UV['ad' + (s > 0 ? 0 : 1)], [0.72, 0.72, 0.72]); } }),
@@ -8394,20 +8432,72 @@ const freeCam = (() => {
    visor, the desk with its two handles, and a display with the speed. */
 const cab = (() => {
   const g = new THREE.Group(); g.visible = false; scene.add(g); let on = null, idx = -1, shown = -1;
-  const dark = new THREE.MeshStandardMaterial({ color: 0x23272b, roughness: 0.85 }), mid = new THREE.MeshStandardMaterial({ color: 0x4a5056, roughness: 0.6 }), metal = new THREE.MeshStandardMaterial({ color: 0xb9bdc0, roughness: 0.35, metalness: 0.6 });
-  const b = (list, w, h, d, x, y, z, rx = 0, rz = 0) => list.push(new THREE.BoxGeometry(w, h, d).rotateX(rx).rotateZ(rz).translate(x, y, z)), D = [], M = [], K = [];
-  b(D, 3.0, 0.7, 0.6, 0, -0.82, 1.15); b(D, 2.9, 0.10, 0.34, 0, -0.45, 1.36, 0.12); b(D, 3.0, 0.26, 0.7, 0, 0.66, 1.05, -0.25); for (const s of [-1, 1]) { b(D, 0.13, 1.5, 0.16, s * 1.18, 0.08, 1.28, -0.2, s * 0.10); b(D, 0.5, 1.8, 0.2, s * 1.62, -0.1, 0.95); }
-  b(M, 2.5, 0.05, 0.46, 0, -0.45, 0.92, 0.36); b(M, 1.34, 0.03, 0.05, 0.03, -0.212, 1.12); for (let i = 0; i < 7; i++) b(M, 0.05, 0.03, 0.04, -0.98 + i * 0.075, -0.43, 0.95, 0.36);
-  K.push(new THREE.CylinderGeometry(0.018, 0.022, 0.16, 8).translate(-0.72, -0.36, 0.86), new THREE.CylinderGeometry(0.022, 0.022, 0.2, 8).rotateZ(Math.PI / 2).translate(-0.72, -0.28, 0.86), new THREE.CylinderGeometry(0.018, 0.022, 0.13, 8).translate(0.82, -0.38, 0.86), new THREE.SphereGeometry(0.035, 10, 8).translate(0.82, -0.30, 0.86));
-  b(K, 0.012, 0.62, 0.012, 0.28, -0.12, 1.36, 0, 0.9);                                                    // the wiper, parked
-  for (const [l, m] of [[D, dark], [M, mid], [K, metal]]) g.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(l.map(q => q.toNonIndexed())), m));
-  const c = document.createElement('canvas'); c.width = 512; c.height = 128; const x = c.getContext('2d'), tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  for (const [u, px] of [[0, -0.30], [0.5, 0.36]]) { const p = new THREE.PlaneGeometry(0.58, 0.24), uv = p.attributes.uv; for (let i = 0; i < 4; i++) uv.setX(i, u + uv.getX(i) * 0.5); g.add(new THREE.Mesh(p.rotateY(Math.PI).rotateX(0.42).translate(px, -0.335, 1.055), new THREE.MeshBasicMaterial({ map: tex }))); }
+  const parts = [], paint = (q, c) => { const G = q.index ? q.toNonIndexed() : q, n = G.attributes.position.count, C = new Float32Array(n * 3), P = G.attributes.position; for (let i = 0; i < n; i++) C.set(typeof c === 'function' ? c(P.getX(i), P.getY(i), P.getZ(i)) : c, i * 3); G.setAttribute('color', new THREE.BufferAttribute(C, 3)); G.deleteAttribute('uv'); parts.push(G); };
+  const box = (c, w, h, d, x, y, z, rx = 0, rz = 0) => paint(new THREE.BoxGeometry(w, h, d).rotateX(rx).rotateZ(rz).translate(x, y, z), c), rod = (c, r0, r1, l, x, y, z, rx = 0, rz = 0, n = 12) => paint(new THREE.CylinderGeometry(r0, r1, l, n).rotateX(rx).rotateZ(rz).translate(x, y, z), c);
+  const grid = (c, nu, nv, f) => { const p = [], k = []; for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { p.push(...f(i / nu, j / nv)); if (i && j) { const a = (i - 1) * (nv + 1) + j - 1, b = a + nv + 1; k.push(a, b, a + 1, a + 1, b, b + 1); } } const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); q.setIndex(k); q.computeVertexNormals(); q.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(p.length / 3 * 2), 2)); paint(q, c); };
+  const BLK = [0.020, 0.021, 0.022], DRK = [0.045, 0.048, 0.050], GRY = [0.16, 0.17, 0.165], PALE = [0.33, 0.34, 0.32], STL = [0.42, 0.43, 0.43];
+  // the desk wraps round the driver: a slope towards him, a rounded lip, the kneehole below it in the dark
+  const bend = x => 0.10 * x * x, deskY = z => -0.505 + (z - 0.62) * 0.20;
+  grid(GRY, 20, 4, (u, v) => { const x = (u - 0.5) * 3.1, z = 0.60 + v * 0.62; return [x, deskY(z), z - bend(x)]; });
+  grid((x, y) => { const k = Math.max(0.12, 1 + (y + 0.52) * 3.2); return [0.11 * k, 0.115 * k, 0.112 * k]; }, 20, 5, (u, v) => { const x = (u - 0.5) * 3.1, a = v * 1.5; return [x, deskY(0.60) - 0.03 - 0.03 * Math.cos(Math.PI - a * 2) - Math.max(0, v - 0.5) * 0.7, 0.60 - bend(x) - 0.03 * Math.sin(Math.min(1, v * 2) * Math.PI) * 1.0]; });
+  // the hood over the instruments and the black shelf running out to the glass
+  const hood = x => -0.166 - 0.030 * Math.pow(Math.abs(x + 0.02) / 0.80, 4);
+  grid(BLK, 24, 6, (u, v) => { const x = -0.02 + (u - 0.5) * 1.64, z = 1.00 + v * 0.62, y = hood(x) + 0.012 * Math.sin(Math.min(1, v * 5) * Math.PI / 2) - v * v * 0.24; return [x, y, z - bend(x) * 0.7]; });
+  grid([0.030, 0.031, 0.032], 24, 1, (u, v) => { const x = -0.02 + (u - 0.5) * 1.64; return [x, hood(x) - v * 0.028, 1.00 - bend(x) * 0.7 + v * 0.012]; });
+  for (const s of [-1, 1]) grid(BLK, 4, 4, (u, v) => { const x = -0.02 + s * 0.82, z = 1.00 + u * 0.62; return [x + s * v * 0.05, (hood(x) - u * u * 0.24) * (1 - v) + -0.44 * v, z - bend(x) * 0.7]; });
+  grid(DRK, 20, 1, (u, v) => { const x = (u - 0.5) * 1.70; return [x, -0.175 + v * -0.27, 1.13 - v * 0.05 - bend(x)]; });                                // the panel the instruments sit in
+  grid(BLK, 12, 3, (u, v) => { const x = (u - 0.5) * 3.2; return [x, -0.40 - v * 0.10, 1.10 + v * 0.75 - bend(x)]; });
+  // windscreen posts, header, side sills: rounded sections swept along their run
+  const sweep = (c, A, B, w, d, sag = 0) => grid(c, 10, 10, (u, v) => { const a = v * 2 * Math.PI, e = Math.pow(Math.abs(Math.cos(a)), 0.6) * Math.sign(Math.cos(a)), f = Math.pow(Math.abs(Math.sin(a)), 0.6) * Math.sign(Math.sin(a)); return [A[0] + (B[0] - A[0]) * u + e * w, A[1] + (B[1] - A[1]) * u + sag * Math.sin(u * Math.PI), A[2] + (B[2] - A[2]) * u + f * d]; });
+  const POST = (x, y) => { const k = 0.65 + 0.35 * Math.min(1, Math.max(0, (y + 0.5) / 0.8)); return [0.20 * k, 0.205 * k, 0.195 * k]; };
+  for (const s of [-1, 1]) { sweep(POST, [s * 1.34, -0.62, 1.52], [s * 1.10, 0.86, 1.02], 0.055, 0.075); sweep(DRK, [s * 1.275, -0.62, 1.55], [s * 1.045, 0.86, 1.05], 0.018, 0.03);
+    sweep(POST, [s * 1.52, -0.50, 0.42], [s * 1.36, 0.86, 0.36], 0.05, 0.06); grid(POST, 6, 3, (u, v) => { const z = 1.50 - u * 1.9; return [s * (1.36 + 0.14 * Math.min(1, u * 1.6) + v * 0.02), -0.33 - v * 0.62, z]; }); grid(PALE.map(v => v * 0.5), 6, 1, (u, v) => { const z = 1.50 - u * 1.9; return [s * (1.36 + 0.14 * Math.min(1, u * 1.6) - v * 0.09), -0.33 - v * 0.006, z]; });
+    rod(STL, 0.014, 0.014, 0.62, s * 1.27, 0.02, 1.02, -0.30, s * 0.16); for (const y of [-0.27, 0.31]) box(DRK, 0.05, 0.03, 0.05, s * (1.32 - y * 0.16), y, 1.12 - y * 0.30); }
+  grid((x, y, z) => { const k = 0.35 + 0.65 * Math.min(1, Math.max(0, (1.1 - z) / 0.9)); return [0.20 * k, 0.20 * k, 0.19 * k]; }, 12, 5, (u, v) => { const x = (u - 0.5) * 3.0; return [x, 0.70 + v * 0.18 - 0.05 * x * x, 1.12 - v * 1.3]; });
+  grid(DRK, 12, 1, (u, v) => { const x = (u - 0.5) * 2.4; return [x, 0.70 - 0.05 * x * x - v * 0.035, 1.12 + v * 0.03]; });
+  // a sun blind half rolled down on the driver's side, on two guide wires, and the wiper parked outside
+  grid((x, y) => { const k = 0.7 + 0.3 * Math.sin(y * 260); return [0.10 * k, 0.115 * k, 0.095 * k]; }, 6, 22, (u, v) => [-0.62 + u * 0.92 - 0.16, 0.69 - v * 0.155, 1.085 + v * 0.045]); rod(STL, 0.009, 0.009, 0.94, -0.32, 0.533, 1.13, 0, Math.PI / 2, 8);
+  box(BLK, 0.016, 0.74, 0.016, 0.52, -0.16, 1.60, -0.32, 1.12); box(BLK, 0.012, 0.50, 0.02, 0.60, -0.10, 1.585, -0.32, 1.30);
+  // bezels, a row of switches with coloured caps and little lamps, the timetable clip with its lamp
+  const face = (x, y, w, h, z, ry, rx) => new THREE.PlaneGeometry(w, h).rotateY(Math.PI).rotateX(rx).rotateY(ry).translate(x, y, z), SCR = [];
+  const screen = (x, y, w, h, z, ry, R) => { const rx = 0.24; paint(new THREE.BoxGeometry(w + 0.035, h + 0.035, 0.03).rotateX(rx).rotateY(ry).translate(x, y, z + 0.018), BLK); const q = face(x, y, w, h, z, ry, rx), U = q.attributes.uv; for (let i = 0; i < 4; i++) U.setXY(i, (R[0] + U.getX(i) * R[2]) / 512, 1 - (R[1] + (1 - U.getY(i)) * R[3]) / 320); SCR.push(q); };
+  screen(-0.02, -0.315, 0.40, 0.226, 1.060, 0, [0, 0, 256, 144]); screen(0.455, -0.336, 0.36, 0.2025, 1.030, 0.20, [256, 0, 256, 144]); screen(-0.455, -0.336, 0.34, 0.170, 1.035, -0.20, [0, 144, 256, 128]);
+  { const q = new THREE.PlaneGeometry(0.17, 0.225).rotateY(Math.PI).rotateX(0.62).rotateY(-0.42).translate(-0.80, -0.395, 0.90), U = q.attributes.uv; for (let i = 0; i < 4; i++) U.setXY(i, (256 + U.getX(i) * 133) / 512, 1 - (144 + (1 - U.getY(i)) * 176) / 320); SCR.push(q); paint(new THREE.BoxGeometry(0.20, 0.255, 0.012).rotateX(0.62).rotateY(-0.42).translate(-0.803, -0.403, 0.908), STL); }
+  const CAPS = [[0.02, 0.022, 0.022], [0.22, 0.23, 0.22], [0.02, 0.022, 0.022], [0.20, 0.035, 0.025], [0.22, 0.23, 0.22], [0.035, 0.12, 0.06], [0.28, 0.19, 0.03]];
+  for (let r = 0; r < 2; r++) for (let i = 0; i < 9; i++) { const x = -0.12 - i * 0.052, z = 0.93 - r * 0.075; box(DRK, 0.040, 0.012, 0.055, x, deskY(z) + 0.006, z - bend(x), -0.2); box(CAPS[(i * 3 + r * 5) % 7], 0.024, 0.018, 0.034, x, deskY(z) + 0.016, z - bend(x), -0.2 + ((i + r) % 3 ? 0.14 : -0.14)); }
+  for (let i = 0; i < 4; i++) { const x = 0.14 + i * 0.045, z = 0.95; rod(CAPS[[3, 5, 6, 1][i]], 0.013, 0.013, 0.014, x, deskY(z) + 0.008, z, 0, 0, 12); }
+  // the master controller in its slotted quadrant on the left, the reverser on the right
+  { const x = 0.74, z = 0.80 - bend(0.74), y = deskY(0.80); box(BLK, 0.17, 0.035, 0.30, x, y + 0.012, z, -0.2); box([0.005, 0.005, 0.005], 0.022, 0.004, 0.24, x, y + 0.0315, z, -0.2); for (let k = 0; k < 9; k++) box(k === 4 ? CAPS[6] : PALE, 0.022, 0.003, 0.004, x - 0.052, y + 0.0315 + (k - 4) * 0.0052, z + (k - 4) * 0.026, -0.2);
+    rod(STL, 0.013, 0.016, 0.13, x, y + 0.085, z + 0.045, 0.25); rod(BLK, 0.021, 0.021, 0.17, x, y + 0.155, z + 0.063, 0, Math.PI / 2, 14); for (const s of [-1, 1]) paint(new THREE.SphereGeometry(0.0215, 12, 8).translate(x + s * 0.085, y + 0.155, z + 0.063), BLK); box(CAPS[3], 0.03, 0.006, 0.014, x, y + 0.177, z + 0.063); }
+  { const x = -0.62, z = 0.76 - bend(0.62), y = deskY(0.76); rod(BLK, 0.055, 0.06, 0.022, x, y + 0.012, z, 0, 0, 18); rod(STL, 0.010, 0.012, 0.08, x, y + 0.055, z + 0.012, 0.2); paint(new THREE.SphereGeometry(0.024, 14, 10).scale(1, 0.85, 1).translate(x, y + 0.10, z + 0.02), BLK); }
+  box(BLK, 0.05, 0.17, 0.045, 0.98, -0.36, 0.84, -0.3, 0.12); box(DRK, 0.09, 0.02, 0.10, 0.99, deskY(0.80) - 0.005, 0.72, -0.2);                             // the radio handset on its hook
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.05, side: THREE.DoubleSide });
+  // no sun comes in through a roof that is not drawn: daylight from the windscreen, and by night the screens' own light on the desk
+  m.onBeforeCompile = sh => { patchStation(sh); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCab;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvCab = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCab;').replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      { float open = smoothstep(-.75, .25, vCab.y) * .5 + .5, up = clamp(inverseTransformDirection(normal, viewMatrix).y * .5 + .5, 0., 1.); reflectedLight.directDiffuse *= .20; reflectedLight.directSpecular *= .25; reflectedLight.indirectDiffuse *= .55 + .55 * up * open;
+        float d = length((vCab - vec3(-.02, -.36, .98)) * vec3(.75, 1.5, 1.2)); totalEmissiveRadiance += diffuseColor.rgb * uNight * (vec3(.30, .40, .46) * exp(-d * d * 5.) * 1.5 + vec3(.030, .032, .036)); }`); };
+  m.customProgramCacheKey = () => 'driver'; g.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(parts), m));
+  const c = document.createElement('canvas'); c.width = 512; c.height = 320; const x = c.getContext('2d'), tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const lit = new THREE.MeshBasicMaterial({ map: tex }); g.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(SCR), lit));
   g.traverse(o => { if (o.isMesh) o.receiveShadow = false; o.frustumCulled = false; });
+  const JA = '"Noto Sans CJK JP","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif', txt = (s, X, Y, f, col, al = 'left', mw) => { x.font = f; x.fillStyle = col; x.textAlign = al; x.fillText(s, X, Y, mw); }, bar = (col, X, Y, w, h) => { x.fillStyle = col; x.fillRect(X, Y, w, h); };
   function draw(v, t) {
-    x.fillStyle = '#05080a'; x.fillRect(0, 0, 512, 128); x.textBaseline = 'middle'; const lim = t.type.shink ? 120 : 95;
-    x.fillStyle = '#1f6f3a'; x.fillRect(12, 96, 232, 14); x.fillStyle = '#58e07a'; x.fillRect(12, 96, 232 * Math.min(1, v / lim), 14); x.fillStyle = '#e9f6ee'; x.font = 'bold 62px Arial'; x.textAlign = 'right'; x.fillText(String(v), 150, 50); x.font = '22px Arial'; x.textAlign = 'left'; x.fillStyle = '#9fb8a8'; x.fillText('km/h', 160, 62); x.fillStyle = '#ffb02e'; x.font = 'bold 20px Arial'; x.fillText('ATC', 186, 28);
-    x.fillStyle = '#0d1a26'; x.fillRect(262, 6, 244, 116); x.fillStyle = '#cfe6ff'; x.font = 'bold 24px "Noto Sans CJK JP","Yu Gothic",sans-serif'; x.fillText(t.cards.map(q => SHORT.ja[q]).join('・'), 274, 30, 226); x.fillStyle = '#7fd0ff'; for (let i = 0; i < t.cars.length; i++) { x.fillStyle = t.doorK > 0.05 ? '#ff7a4a' : '#5fbf7a'; x.fillRect(274 + i * (220 / t.cars.length), 58, 220 / t.cars.length - 3, 20); } x.fillStyle = '#9fb8c8'; x.font = '18px "Noto Sans CJK JP","Yu Gothic",sans-serif'; x.fillText(t.doorK > 0.05 ? 'ドア 開' : 'ドア 閉', 274, 100); tex.needsUpdate = true;
+    const sk = t.type.shink, top = sk ? 320 : 120, lim = sk ? 120 : 95, a0 = Math.PI * 0.80, a1 = Math.PI * 2.20, A = q => a0 + (a1 - a0) * q / top, ms = sceneMinutes(), hm = q => `${Math.floor(q / 60) % 24}:${String(Math.floor(q) % 60).padStart(2, '0')}`; x.textBaseline = 'middle';
+    // the speedometer: a dial with the permitted speed as a green arc, the needle, the figure in the middle
+    bar('#04070a', 0, 0, 256, 144); { const X = 96, Y = 80, R = 62; x.lineCap = 'butt'; x.lineWidth = 5; x.strokeStyle = '#2fae5c'; x.beginPath(); x.arc(X, Y, R + 5, a0, A(lim)); x.stroke(); x.strokeStyle = '#a8322a'; x.beginPath(); x.arc(X, Y, R + 5, A(lim), a1); x.stroke();
+      for (let q = 0; q <= top; q += sk ? 10 : 5) { const big = q % (sk ? 40 : 20) === 0, a = A(q), r = R - (big ? 11 : 6); x.strokeStyle = '#dfe8ea'; x.lineWidth = big ? 2.4 : 1.2; x.beginPath(); x.moveTo(X + Math.cos(a) * R, Y + Math.sin(a) * R); x.lineTo(X + Math.cos(a) * r, Y + Math.sin(a) * r); x.stroke(); if (big) txt(String(q), X + Math.cos(a) * (R - 20), Y + Math.sin(a) * (R - 20), '10px Arial', '#b9c6ca', 'center'); }
+      const a = A(Math.min(top, v)); x.strokeStyle = '#ff8a2a'; x.lineWidth = 3.4; x.beginPath(); x.moveTo(X + Math.cos(a) * 24, Y + Math.sin(a) * 24); x.lineTo(X + Math.cos(a) * (R - 3), Y + Math.sin(a) * (R - 3)); x.stroke(); txt(String(v), X, Y + 1, 'bold 25px Arial', '#f1f6f4', 'center'); txt('km/h', X, Y + 19, '9px Arial', '#8fa4a8', 'center');
+      txt('ATC', 180, 20, 'bold 12px Arial', '#ffb02e'); bar('#1d5f38', 176, 32, 70, 20); txt(String(lim), 211, 43, 'bold 16px Arial', '#d6ffe2', 'center'); txt(v > 0.5 ? '力行' : '停車', 180, 68, `12px ${JA}`, '#9fd0ff'); for (let k = 0; k < 6; k++) bar(k < Math.min(6, Math.ceil(v / top * 14)) ? '#3a8fe0' : '#152431', 178 + k * 11, 80, 8, 14); txt('電圧 ' + (sk ? '25.1 kV' : '1512 V'), 178, 108, `10px ${JA}`, '#9fb0b4'); txt(hm(ms), 178, 128, 'bold 16px Arial', '#e8efee'); }
+    // the train's own screen: name, cars, doors, next stop
+    bar('#071019', 256, 0, 256, 144); bar('#12304a', 256, 0, 256, 22); txt(t.cards.map(q => SHORT.ja[q]).join('・'), 264, 12, `bold 13px ${JA}`, '#e6f2ff', 'left', 170); txt('運転情報', 504, 12, `10px ${JA}`, '#8fb4d0', 'right'); { const n = t.cars.length, w = 236 / n, op = t.doorK > 0.05; for (let i = 0; i < n; i++) { bar(op ? '#d8593a' : '#3f8f5e', 266 + i * w, 34, w - 2.5, 20); txt(String(i + 1), 266 + i * w + w / 2 - 1, 45, '10px Arial', '#eef6f2', 'center'); }
+      for (const [k, q] of [['ドア', op ? '開' : '閉'], ['空調', '自動 24℃'], ['ブレーキ', '正常'], ['車内灯', '点灯']].entries()) { const Y = 70 + (k >> 1) * 22, X = 266 + (k & 1) * 120; bar('#0d1f2d', X, Y, 114, 18); txt(q[0], X + 6, Y + 10, `10px ${JA}`, '#7fa6bf'); txt(q[1], X + 108, Y + 10, `bold 11px ${JA}`, k === 0 && op ? '#ff8f6a' : '#cfe9dc', 'right'); } bar('#0f2a1c', 266, 118, 234, 18); txt(op || v < 1 ? '東京  停車中' : leadS(t) * runSign(t) < 0 ? '次は  東京' : '進行  確認', 383, 128, `bold 11px ${JA}`, '#a9f0c4', 'center'); }
+    // two pressure gauges, black on white
+    bar('#1c1f21', 0, 144, 256, 128); for (const [X, k1, k2, s] of [[66, 0.62, 0.70, 'MR'], [190, v > 0.5 ? 0.06 : 0.42, 0.55, 'BC']]) { const Y = 208, R = 54; x.fillStyle = '#5b6064'; x.beginPath(); x.arc(X, Y, R + 5, 0, 7); x.fill(); x.fillStyle = '#e4e3da'; x.beginPath(); x.arc(X, Y, R, 0, 7); x.fill(); for (let q = 0; q <= 20; q++) { const a = Math.PI * (0.75 + 1.5 * q / 20), r = R - (q % 4 ? 7 : 12); x.strokeStyle = '#22262a'; x.lineWidth = q % 4 ? 1 : 2.2; x.beginPath(); x.moveTo(X + Math.cos(a) * (R - 2), Y + Math.sin(a) * (R - 2)); x.lineTo(X + Math.cos(a) * r, Y + Math.sin(a) * r); x.stroke(); if (q % 4 === 0) txt(String(q * 50), X + Math.cos(a) * (R - 20), Y + Math.sin(a) * (R - 20), '9px Arial', '#30353a', 'center'); }
+      for (const [k, col] of [[k2, '#b8281e'], [k1, '#15181a']]) { const a = Math.PI * (0.75 + 1.5 * k); x.strokeStyle = col; x.lineWidth = 2.6; x.beginPath(); x.moveTo(X - Math.cos(a) * 9, Y - Math.sin(a) * 9); x.lineTo(X + Math.cos(a) * (R - 12), Y + Math.sin(a) * (R - 12)); x.stroke(); } x.fillStyle = '#15181a'; x.beginPath(); x.arc(X, Y, 4.5, 0, 7); x.fill(); txt(s, X, Y + 20, 'bold 10px Arial', '#30353a', 'center'); }
+    // the paper timetable
+    const list = /^TKS/.test(t.line) ? ['東京', '品川', '新横浜', '名古屋', '京都', '新大阪'] : sk ? ['東京', '上野', '大宮', '仙台', '盛岡', '新青森'] : t.typeKey === 'chuo' ? ['東京', '神田', '御茶ノ水', '四ツ谷', '新宿', '中野'] : /ueno|tokaido/.test(t.typeKey) ? ['尾久', '上野', '東京', '新橋', '品川', '川崎'] : ['上野', '御徒町', '秋葉原', '神田', '東京', '有楽町'], here = list.indexOf('東京'), dim = 1 - 0.55 * stationU.uNight.value, pc = q => `rgb(${q.map(n => n * dim | 0)})`; bar(pc([214, 211, 196]), 256, 144, 133, 176); txt('運転士時刻表', 322, 155, `bold 11px ${JA}`, pc([40, 42, 44]), 'center'); bar(pc([60, 62, 64]), 262, 164, 121, 1); list.forEach((n, i) => { const Y = 178 + i * 22; txt(n, 266, Y, `12px ${JA}`, pc([34, 36, 40])); txt(hm(ms + (i - here) * (sk ? 18 : /ueno|tokaido|chuo/.test(t.typeKey) ? 4 : 2)), 378, Y, '12px Arial', pc([34, 36, 40]), 'right'); bar(pc([150, 148, 138]), 262, Y + 10, 121, 1); }); bar(pc([176, 52, 44]), 262, 178 + here * 22 - 9, 2.5, 18);
+    tex.needsUpdate = true;
   }
   return {
     // t: the train we are driving, or null; P: the driver's eye
@@ -9637,7 +9727,7 @@ function step(dt) {
   { const inCab = rig.cur === 'cab' && followTrain && !rig.trans && !rig.manual && !rig.free; cab.set(inCab ? followTrain : null, rig.eye); if (inCab) setNear(0.2); }
   camera.updateMatrixWorld();
   updateCut(dt);                  // after the camera and world matrices are final
-  cullFar(); spill();
+  cullFar(); seats.update(); spill();
   updateCameo(dt);
   updateFlashes(dt);
   crowd.update(dt); gates.update();
