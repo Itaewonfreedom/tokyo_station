@@ -178,7 +178,7 @@
   /* left alone, the film crew's pictures get a wide-screen frame */
   .bar { position: fixed; left: 0; right: 0; height: clamp(0px, calc((100vh - 100vw / 2.25) / 2), 13vh); background: #000; z-index: 9; pointer-events: none; transition: transform 1.6s cubic-bezier(.3,0,.2,1); }
   #bar-t { top: 0; transform: translateY(-101%); } #bar-b { bottom: 0; transform: translateY(101%); }
-  body.idle.film .bar { transform: none; } body.idle.film #dock, body.idle.film #shots, body.idle.film .corner { opacity: 0; } body.idle.film #actions { opacity: .3; }
+  body.idle.film #bar-t, body.idle.film #bar-b { transform: none; } body.idle.film #dock, body.idle.film #shots, body.idle.film .corner { opacity: 0; } body.idle.film #actions { opacity: .3; }
   @media (orientation: portrait) { .bar { display: none; } }
   @media (prefers-reduced-motion: reduce) {
     #play, .depart[data-st=ready], #b-back.show, .card .st { animation: none !important; }
@@ -266,10 +266,10 @@ const lightK = () => Math.max(nightBlend, 0.32 * duskBlend);
 let trainProbe = null;          // station reflection probe for the trains (built at boot)
 const TRAIN_GLOW = 0.5;        // lit car windows: warm, never blown out
 const HEMI_DAY = 0.42, HEMI_NIGHT = 0.62;
-const SUN_DAY = new THREE.Color(0xfff2dd), SUN_MOON = new THREE.Color(0x9ab4f0);
+const SUN_DAY = new THREE.Color(0xfff7ec), SUN_MOON = new THREE.Color(0x9ab4f0);
 // the hemisphere fill goes cool-sky over warm-city-ground at night
 const HEMI_SKY_D = new THREE.Color(0xdde2e8), HEMI_SKY_N = new THREE.Color(0x7d93cc);
-const HEMI_GND_D = new THREE.Color(0x6b6257), HEMI_GND_N = new THREE.Color(0x5a4638);
+const HEMI_GND_D = new THREE.Color(0x6a665f), HEMI_GND_N = new THREE.Color(0x5a4638);
 let composer = null, bloomPass = null;   // night bloom (created on demand)
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 1600);
 camera.position.set(-50, 46, 150);
@@ -713,7 +713,7 @@ const envMaps = (() => {
         c += vec3(1.,.95,.85) * sunK * pow(max(dot(d, sunDir), 0.), 180.);
         gl_FragColor = vec4(c, 1.); }`,
   })));
-  const D = { top: new THREE.Color(0x98abc0), bottom: new THREE.Color(0xe2e8ee), ground: new THREE.Color(0x6a6258), sun: 40 };
+  const D = { top: new THREE.Color(0x98abc0), bottom: new THREE.Color(0xe2e8ee), ground: new THREE.Color(0x6a665f), sun: 40 };
   const N = { top: new THREE.Color(0x13214a), bottom: new THREE.Color(0x5a5670), ground: new THREE.Color(0x2a2522), sun: 0 };
   const K = { top: new THREE.Color(0x7c7f9c), bottom: new THREE.Color(0xe2d6c6), ground: new THREE.Color(0x5e5852), sun: 34 };
   const cubeRT = new THREE.WebGLCubeRenderTarget(64, { type: THREE.HalfFloatType });
@@ -4257,7 +4257,7 @@ const SHINK = {
       [13.6, {}],
     ],
     glass: { s: 7.2, a: 1.2, b: 0.93, flare: -0.10, n: 3.6, rim: 1.12, pillars: [0.66] },
-    lamps: [], housing: { axis: 'y', pts: [[5.65, 1.98], [6.7, 2.28], [7.05, 2.78], [6.4, 2.72], [5.8, 2.34]], lens: [[6.6, 2.57, 0.17, 0.10, 1], [6.2, 2.28, 0.17, 0.095, 1], [5.9, 2.12, 0.09, 0.045, 0.5]] },
+    lamps: [], housing: { axis: 'y', clear: true, pts: [[5.65, 1.98], [6.7, 2.28], [7.05, 2.78], [6.4, 2.72], [5.8, 2.34]], lens: [[6.6, 2.57, 0.17, 0.10, 1], [6.2, 2.28, 0.17, 0.095, 1], [5.9, 2.12, 0.09, 0.045, 0.5]] },
     crew: { s: 11.0, w0: 2.7, w1: 3.2 },
   },
   e8: {
@@ -4274,7 +4274,7 @@ const SHINK = {
       [9.8,  {}],
     ],
     glass: { s: 4.75, a: 1.12, b: 0.96, flare: -0.08, n: 3.4, rim: 1.11, pillars: [0.7] },
-    lamps: [], housing: { axis: 'y', pts: [[5.15, 2.26], [5.65, 2.32], [6.2, 2.88], [5.7, 2.88], [5.2, 2.56]], lens: [[5.83, 2.73, 0.15, 0.09, 1], [5.48, 2.48, 0.15, 0.09, 1], [5.3, 2.34, 0.08, 0.04, 0.5]] },
+    lamps: [], housing: { axis: 'y', clear: true, pts: [[5.15, 2.26], [5.65, 2.32], [6.2, 2.88], [5.7, 2.88], [5.2, 2.56]], lens: [[5.83, 2.73, 0.15, 0.09, 1], [5.48, 2.48, 0.15, 0.09, 1], [5.3, 2.34, 0.08, 0.04, 0.5]] },
     crew: { s: 9.2, w0: 2.7, w1: 3.2 },
   },
   e7: {
@@ -4314,29 +4314,30 @@ const SHINK = {
     lead: 27.35, noseLen: 10.7, bogies: [6.2, 27.35 - 3.75], cabEye: [6.2, 3.3], cap: 0.86, tipY: 1.50, cover: [1.0, 1.35], joint: 7.4,
     body: { zb: 0.80, wBot: 1.10, yW: 2.30, wMax: 1.68, nB: 2.4, zt: 4.13, nT: 2.7, mT: 2.6, can: 0, cw: 0.8, wing: 0 },
     keys: [
-      [0.86, { zb: 0.80, wBot: 0.96, yW: 1.40, wMax: 1.24, nB: 2.7, zt: 2.20, nT: 2.4, mT: 2.0, can: 0, cw: 0.8, wing: 0.10 }],
-      [1.8,  { zb: 0.75, wBot: 1.06, yW: 1.46, wMax: 1.48, nB: 2.7, zt: 2.38, nT: 2.4, mT: 2.0, wing: 0.18 }],
-      [3.0,  { zb: 0.74, wBot: 1.10, yW: 1.56, wMax: 1.60, zt: 2.58, nT: 2.5, mT: 2.0, wing: 0.22 }],
-      [4.0,  { yW: 1.66, wMax: 1.64, zt: 2.76, mT: 2.05, wing: 0.20, can: 0.03, cw: 0.92 }],
-      [5.0,  { yW: 1.76, wMax: 1.665, zt: 3.00, mT: 2.1, wing: 0.13, can: 0.34, cw: 0.98 }],
-      [6.0,  { yW: 1.86, wMax: 1.675, zt: 3.27, mT: 2.2, wing: 0.05, can: 0.40, cw: 1.02 }],
-      [7.8,  { yW: 2.02, wMax: 1.68, zt: 3.64, mT: 2.4, wing: 0, can: 0.20, cw: 1.1 }],
-      [9.4,  { yW: 2.18, zt: 3.96, can: 0.04 }],
-      [10.8, {}],
+      [0.86, { zb: 0.80, wBot: 0.96, yW: 1.38, wMax: 1.24, nB: 2.7, zt: 2.14, nT: 2.4, mT: 2.0, can: 0, cw: 0.8, wing: 0.05 }],
+      [1.8,  { zb: 0.75, wBot: 1.06, yW: 1.44, wMax: 1.48, nB: 2.7, zt: 2.31, nT: 2.4, mT: 2.0, wing: 0.09 }],
+      [3.0,  { zb: 0.74, wBot: 1.10, yW: 1.54, wMax: 1.60, zt: 2.53, nT: 2.5, mT: 2.0, wing: 0.12 }],
+      [4.0,  { yW: 1.64, wMax: 1.64, zt: 2.76, mT: 2.05, wing: 0.11, can: 0.07, cw: 0.92 }],
+      [5.0,  { yW: 1.74, wMax: 1.665, zt: 2.95, mT: 2.1, wing: 0.07, can: 0.32, cw: 0.98 }],
+      [6.05, { yW: 1.86, wMax: 1.675, zt: 3.28, mT: 2.2, wing: 0.02, can: 0.43, cw: 1.02 }],
+      [7.2,  { yW: 1.98, wMax: 1.68, zt: 3.56, mT: 2.4, wing: 0, can: 0.27, cw: 1.1 }],
+      [8.3,  { yW: 2.10, zt: 3.78, can: 0.16 }],
+      [9.4,  { yW: 2.22, zt: 3.98, can: 0.07 }],
+      [10.4, {}],
     ],
-    glass: { s: 5.05, a: 1.06, b: 1.10, flare: -0.10, n: 2.8, rim: 1.09, pillars: [0.68] },
-    lamps: [], housing: { axis: 'x', s0: 0.70, s1: 1.66, x0: 0.94, x1: 1.28, w: 0.09, lens: [[0.98, 0, 0.055, 0.10, 1], [1.24, 0, 0.055, 0.10, 1], [1.47, 0, 0.04, 0.07, 0.5]] },
-    crew: { s: 8.2, w0: 2.62, w1: 3.2 }, door: 9.25, noseSkirt: true,
+    glass: { s: 5.10, a: 0.94, b: 1.02, flare: -0.10, n: 2.7, rim: 1.08, pillars: [0.66] }, fill: 1,
+    lamps: [], housing: { axis: 'x', s0: 0.72, s1: 1.62, x0: 0.96, x1: 1.27, w: 0.066, lens: [[1.02, 0, 0.04, 0.10, 1], [1.26, 0, 0.04, 0.10, 1], [1.46, 0, 0.03, 0.06, 0.5]] },
+    crew: { s: 8.2, w0: 2.62, w1: 3.2 }, door: 9.18, noseSkirt: true,
   },
 };
 // N700S: the same platform with a sharper "dual supreme wing" and larger lamps
 SHINK.n700s = { ...SHINK.n700, keys: SHINK.n700.keys.map(([s, k]) => [s, k.wing > 0.05 ? { ...k, wing: k.wing * 1.45, zt: k.zt - 0.04 } : k]),
-  housing: { ...SHINK.n700.housing, s0: 0.78, s1: 1.86, w: 0.125, x0: 0.94, lens: [[1.08, 0, 0.07, 0.11, 1], [1.38, 0, 0.07, 0.11, 1], [1.64, 0, 0.045, 0.07, 0.5]] } };
+  housing: { ...SHINK.n700.housing, clear: true, tear: true, s0: 0.70, s1: 1.80, w: 0.150, x0: 0.92, lens: [[1.36, -0.045, 0.045, 0.075, 1], [1.52, 0.035, 0.045, 0.075, 1], [1.18, 0, 0.03, 0.05, 0.5]] } };
 // fill each key with its predecessor's values (missing → carried on),
 // the last key defaults to the body section
 for (const S of Object.values(SHINK)) {
   // behind the windscreen the shell fills out to the full car section quickly
-  { const g = S.glass.s + S.glass.a * 0.6; S.keys = S.keys.map(([s, k]) => [s > g ? g + (s - g) * 0.66 : s, k]); }
+  { const g = S.glass.s + S.glass.a * 0.6; S.keys = S.keys.map(([s, k]) => [s > g ? g + (s - g) * (S.fill || 0.66) : s, k]); }
   const base = { can: 0, cw: 0.7, wing: 0, ...S.body };
   let prev = base;
   const filled = S.keys.map(([s, k]) => [s, prev = { ...prev, ...k }]);
@@ -4720,7 +4721,7 @@ function cabSheet(key) {
       if (pk === 'e235') for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) {                                // LED cells
         const cx = s * hx + (i - 1) * 0.078, cy = hy + (j - 0.5) * 0.07;
         rr(cx - 0.032, cy - 0.029, cx + 0.032, cy + 0.029, 0.012, '#f2f5f4', D(1, 0.1, 0));
-      } else for (const [g, c] of [[a, '#eef1ef'], [d, D(1, 0.1, 0)]]) { g.fillStyle = c; g.beginPath(); g.arc(X(s * hx), Y(hy), 0.062 * S, 0, 7); g.fill(); }
+      } else for (const [g, c] of [[a, '#eef1ef'], [d, D(1, 0.1, 0)]]) { g.fillStyle = c; g.beginPath(); g.roundRect(X(s * hx) - 0.085 * S, Y(hy) - 0.055 * S, 0.17 * S, 0.11 * S, 0.02 * S); g.fill(); }
       rr(s * tx - tw, ty - th, s * tx + tw, ty + th, 0.015, '#5e1210', D(1, 0.15, 0));
     }
   };
@@ -4849,18 +4850,17 @@ function cabGearFor(pk) {
     v.forEach((p, i) => { const q = v[(i + 1) % v.length], dx = q.x - p.x, dy = q.y - p.y, l = Math.hypot(dx, dy) || 1, n = [dy / l, -dx / l, 0], cc = n[1] < -0.3 ? c.map(k => k * 0.55) : c;
       const A = [p.x, p.y, z], B = [q.x, q.y, z], C2 = [q.x, q.y, z - th], D2 = [p.x, p.y, z - th]; K.tri(A, D2, B, n, n, n, uv, uv, uv, cc); K.tri(B, D2, C2, n, n, n, uv, uv, uv, cc); });
   };
-  if (e233) for (const s of [-1, 1]) {                         // two white halves with the coupler gap between
-    plate([[s * 0.52, R + 0.62], [s * 0.72, R + 0.84], [s * 1.32, R + 0.84], [s * 1.36, R + 0.62], [s * 1.24, R + 0.22], [s * 0.62, R + 0.2]], f - 0.04, 0.05, col);
-    K.box(s * 1.3, R + 0.53, f - 0.5, 0.05, 0.6, 0.85, col);
+  if (e233) {                                                   // white wings either side of a dark middle, right across the bottom
+    for (const s of [-1, 1]) { plate([[s * 0.74, R + 0.76], [s * 1.36, R + 0.80], [s * 1.38, R + 0.62], [s * 1.20, R + 0.26], [s * 0.44, R + 0.24], [s * 0.44, R + 0.46]], f, 0.05, col); K.box(s * 1.35, R + 0.60, f - 0.46, 0.05, 0.42, 0.88, col); for (const y of [0.66, 0.60]) K.box(s * 1.06, R + y, f + 0.004, 0.17, 0.022, 0.012, PAINT.black); }
+    plate([[-0.45, R + 0.44], [0.45, R + 0.44], [0.45, R + 0.24], [-0.45, R + 0.24]], f - 0.02, 0.05, lin(0x4b4f55));
   } else {
     plate([[-1.36, R + 0.78], [-1.3, R + 0.3], [-1.12, R + 0.17], [1.12, R + 0.17], [1.3, R + 0.3], [1.36, R + 0.78], [0.62, R + 0.78], [0.46, R + 0.5], [-0.46, R + 0.5], [-0.62, R + 0.78]], f - 0.03, 0.05, col);
     for (const s of [-1, 1]) K.box(s * 1.32, R + 0.5, f - 0.5, 0.05, 0.56, 0.85, col);
   }
-  if (e233) K.box(0, R + 0.32, f - 0.12, 1.2, 0.2, 0.05, PAINT.dark);
   // tight-lock coupler with its square face, cone and guide, hoses, cable sockets
   K.box(0, R + 0.66, f - 0.55, 0.2, 0.2, 1.2, PAINT.dark); K.box(0, R + 0.66, f + 0.06, 0.36, 0.34, 0.16, PAINT.axle);
   K.rev(2, -0.07, R + 0.66, f + 0.14, [[0, 0.085], [0.14, 0.035], [0.14, 0]], 10, PAINT.steel); K.box(0.09, R + 0.66, f + 0.142, 0.13, 0.16, 0.01, PAINT.black);
-  K.box(0, R + 0.42, f, 0.42, 0.1, 0.14, PAINT.frame);
+  K.box(0, R + 0.52, f - 0.12, 0.42, 0.06, 0.14, PAINT.frame);
   for (const s of [-1, 1]) { K.box(s * 0.36, R + 0.72, f - 0.12, 0.12, 0.16, 0.12, PAINT.frame); K.rev(1, s * 0.36, R + 0.4, f - 0.08, [[0, 0.025], [0.28, 0.025]], 6, PAINT.rubber); K.box(s * 0.62, R + 0.92, f - 0.1, 0.2, 0.1, 0.1, PAINT.dark); }
   K.box(0, R + 0.98, f - 0.34, 2.3, 0.3, 0.3, PAINT.black);
   // rail guards just ahead of the first wheels
@@ -4901,24 +4901,25 @@ const smst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))
 const SHINK_WIN = { first: 2.9, pitch: 1.0, ww: 0.46, y0: 2.62, y1: 3.10, r: 0.1, door: 0.85, skirtY: 1.38 };
 const SHINK_LIV = {
   e5: {
-    low: '#eef0f1', top: '#17a0a3', split: 2.40, lines: [[2.27, 2.40, '#ef4f9e']], skirt: '#b9bcbc', roof: '#168f93', roofEdge: null, led: 'はやぶさ　新青森', mark: 'falcon', gasket: '#0d5f63',
+    low: '#eef0f1', top: '#17a0a3', split: 2.40, lines: [[2.27, 2.40, '#ef4f9e']], skirt: '#c3c7c8', roof: '#168f93', roofEdge: null, led: 'はやぶさ　新青森', mark: 'falcon', gasket: '#0d5f63',
     nose(p, set, cov) { const yb = mixn(1.60, 2.40, smst(4.2, 9.6, p.s)), th = 0.13 * smst(6.6, 10.5, p.s); set('#17a0a3', cov(yb, 9)); if (th > 0.004) set('#ef4f9e', cov(yb - th, yb)); },
   },
   e6: {
-    low: '#e6e9eb', top: '#c01f49', split: 3.66, lines: [[2.30, 2.40, '#7c848b'], [3.50, 3.66, '#8f969c']], skirt: '#b4b6b4', roof: '#b32046', led: 'こまち　秋田', mark: 'komachi', gasket: '#8a9298', w: { first: 2.75, pitch: 0.98, ww: 0.42, y0: 2.52, y1: 3.12 },
+    low: '#e6e9eb', top: '#c01f49', split: 3.66, lines: [[2.30, 2.40, '#7c848b'], [3.50, 3.66, '#8f969c']], skirt: '#bfc3c4', roof: '#b32046', led: 'こまち　秋田', mark: 'komachi', gasket: '#8a9298', w: { first: 2.75, pitch: 0.98, ww: 0.42, y0: 2.52, y1: 3.12 },
     nose(p, set, cov) {
-      const s = p.s, R = '#c01f49', G = '#969da3', yl = mixn(1.58, 2.36, smst(4.0, 9.9, s)), g0 = mixn(2.10, 3.50, smst(5.2, 10.6, s)), yu = mixn(2.02, 2.38, smst(5.2, 9.9, s));
-      if (s < 5.6) set(R, cov(yl, 9)); else { if (s < 9.9) set(R, cov(yl, Math.max(yl, yu))); const w = 0.17 + 0.12 * smst(6, 8, s) * (1 - smst(9.6, 11, s)); set(G, cov(g0, g0 + w)); set(R, cov(g0 + w, 9)); }
+      const s = p.s, R = '#c01f49', G = '#969da3', yl = mixn(1.58, 2.36, smst(4.0, 9.9, s)), k = Math.min(1, Math.max(0, (s - 5.9) / 4.6));   // k: from the foot of the lamp back to the shoulder
+      const g0 = mixn(2.02, 3.50, 1 - (1 - k) ** 2.1), w = mixn(0.10, 0.22, smst(0, 0.35, k)) + mixn(0, -0.06, smst(0.7, 1, k)), yu = mixn(2.04, 2.38, Math.min(1, k * 1.15));   // white wedge between the grey sweep and the red horn
+      set(R, cov(yl, 9)); if (k > 0) { set('#e6e9eb', cov(yu, g0)); if (s < 9.9) set(G, cov(yu - 0.05 * (1 - k), yu + 0.03) * smst(0, 0.05, k)); set(G, cov(g0, g0 + w) * smst(0, 0.04, k)); if (s >= 9.9) set('#e6e9eb', cov(-9, Math.max(yu, 2.4))); }
       if (s < 9.9) set(G, cov(yl - 0.035, yl) * 0.8);
       if (s > 11.4) set('#7c848b', cov(2.35 - 0.05 * smst(11.4, 12.4, s), 2.35 + 0.05 * smst(11.4, 12.4, s)));
     },
   },
   e8: {
-    low: '#f1f0ea', top: '#221a86', split: 3.70, lines: [[3.44, 3.70, '#f0943a']], skirt: '#bdbbb4', roof: '#241c7c', led: 'つばさ　山形・新庄', mark: null, gasket: '#8f9296', w: { first: 2.75, pitch: 0.98, ww: 0.40, y0: 2.52, y1: 3.14 },
+    low: '#f1f0ea', top: '#221a86', split: 3.70, lines: [[3.44, 3.70, '#f0943a']], skirt: '#c4c4c0', roof: '#241c7c', led: 'つばさ　山形・新庄', mark: null, gasket: '#8f9296', w: { first: 2.75, pitch: 0.98, ww: 0.40, y0: 2.52, y1: 3.14 },
     nose(p, set, cov) { const yb = mixn(1.60, 3.70, smst(2.7, 8.4, p.s)), th = mixn(0.085, 0.26, smst(3.4, 7.4, p.s)); set('#221a86', cov(yb, 9)); set('#f0943a', cov(yb - th, yb)); },
   },
   e7: {
-    low: '#f0eee6', top: '#2a62cc', split: 3.74, lines: [[2.26, 2.35, '#2a55bd'], [2.40, 2.47, '#b57a4e'], [3.56, 3.74, '#b57a4e']], skirt: '#b7b4ab', roof: '#3a62a8', led: 'かがやき　金沢・敦賀', mark: 'e7', gasket: '#9a9a94', w: { y0: 2.60, y1: 3.12 },
+    low: '#f0eee6', top: '#2a62cc', split: 3.74, lines: [[2.26, 2.35, '#2a55bd'], [2.40, 2.47, '#b57a4e'], [3.56, 3.74, '#b57a4e']], skirt: '#c2c1bc', roof: '#3a62a8', led: 'かがやき　金沢・敦賀', mark: 'e7', gasket: '#9a9a94', w: { y0: 2.60, y1: 3.12 },
     nose(p, set, cov) {
       const s = p.s, ax = p.ax, B = '#2560dc', C = '#b57a4e', lip = 1.30, wb = mixn(1.02, 1.32, smst(5.2, 8.6, s)) - 0.06 * smst(0.3, 3, s) * (1 - smst(4, 6, s)), up = cov(lip, 9) * smst(mixn(1.2, p.Q.yW, 0.5), mixn(1.2, p.Q.yW, 0.5) + 0.05, p.y);
       const e = x => Math.max(0, Math.min(1, (x - ax) / 0.02 + 0.5));
@@ -4929,16 +4930,16 @@ const SHINK_LIV = {
     },
   },
   e2: {
-    low: '#2a2870', top: '#f1f2f3', split: 2.34, lines: [[2.24, 2.34, '#cf2f86']], skirt: '#34324f', roof: '#d9dbdc', led: 'やまびこ　仙台', mark: 'e2', gasket: '#9aa0a5', w: { y0: 2.60, y1: 3.10, ww: 0.50 },
+    low: '#322f8a', top: '#f1f2f3', split: 2.34, lines: [[2.24, 2.34, '#cf2f86']], skirt: '#34324f', roof: '#d9dbdc', led: 'やまびこ　仙台', mark: 'e2', gasket: '#9aa0a5', w: { y0: 2.60, y1: 3.10, ww: 0.50 },
     nose(p, set, cov) { const yb = mixn(1.40, 2.34, smst(1.4, 9.0, p.s)), th = mixn(0.075, 0.10, smst(2, 8, p.s)); set('#f1f2f3', cov(yb, 9)); set('#cf2f86', cov(yb - th, yb)); },
   },
   n700: {
-    low: '#f2f3f4', top: '#f2f3f4', split: 3.7, lines: [[2.34, 2.62, '#1c3f86'], [2.21, 2.29, '#1c3f86']], skirt: '#8d9296', roof: '#dcdedf', led: 'ひかり　岡山', mark: 'N700A', gasket: '#7f868c', w: { first: 2.74, pitch: 1.063, ww: 0.50, y0: 2.72, y1: 3.20, door: 0.62, skirtY: 1.48 },
-    nose(p, set, cov) { const s = p.s, B = '#1c3f86'; if (s > 5.6) set(B, cov(2.60 - 0.26 * Math.min(1, (s - 5.6) / 3.2), 2.62)); if (s > 8.6) set(B, cov(2.25 - 0.04 * Math.min(1, (s - 8.6) / 1.2), 2.25 + 0.04 * Math.min(1, (s - 8.6) / 1.2))); },
+    low: '#f2f3f4', top: '#f2f3f4', split: 3.7, lines: [[2.34, 2.62, '#22469a'], [2.21, 2.29, '#22469a']], skirt: '#9da3a8', roof: '#dcdedf', led: 'ひかり　岡山', mark: 'N700A', gasket: '#7f868c', w: { first: 2.74, pitch: 1.063, ww: 0.50, y0: 2.72, y1: 3.20, door: 0.62, skirtY: 1.48 },
+    nose(p, set, cov) { const s = p.s, B = '#22469a'; if (s > 5.6) set(B, cov(2.60 - 0.26 * Math.min(1, (s - 5.6) / 3.2), 2.62)); if (s > 8.6) set(B, cov(2.25 - 0.04 * Math.min(1, (s - 8.6) / 1.2), 2.25 + 0.04 * Math.min(1, (s - 8.6) / 1.2))); },
   },
 };
 SHINK_LIV.n700s = { ...SHINK_LIV.n700, led: 'のぞみ　博多', mark: 'N700S', nose(p, set, cov) {
-  const s = p.s, B = '#1c3f86';                 // the "S": a rising stroke hands over to the band at the crew door
+  const s = p.s, B = '#22469a';                 // the "S": a rising stroke hands over to the band at the crew door
   if (s > 5.4 && s < 8.9) { const k = (s - 5.4) / 3.5, yc = mixn(2.14, 2.62, k ** 1.15), t = 0.085 * Math.sin(Math.PI * Math.min(1, k * 1.02)) ** 0.7; set(B, cov(yc - t, yc + t)); }
   if (s > 7.4) set(B, cov(2.34, 2.34 + 0.28 * Math.min(1, (s - 7.4) / 2.0))); if (s > 8.6) set(B, cov(2.21, 2.21 + 0.08 * Math.min(1, (s - 8.6) / 1.0)));
 } };
@@ -4979,14 +4980,27 @@ const CAP_ARC = 1.3;
 const skinRow = (S, s) => (s < S.cap ? S.cap * CAP_ARC * Math.acos(1 - s / S.cap) / (Math.PI / 2) : S.cap * (CAP_ARC - 1) + s) / (S.cabin + S.cap * (CAP_ARC - 1));
 const skinS = (S, v) => { const p = v * (S.cabin + S.cap * (CAP_ARC - 1)), e = S.cap * CAP_ARC; return p < e ? S.cap * (1 - Math.cos(p / e * Math.PI / 2)) : p - e + S.cap; };
 const leadGeoCache = {};
-function leadGeo(type) {
-  if (leadGeoCache[type]) return leadGeoCache[type];
-  const S = SHINK[type], L = S.lead, st = [];
+function noseStations(S) {
+  const st = [];
   for (let i = 0; i <= 8; i++) st.push(S.cap * (1 - Math.cos(i / 8 * Math.PI / 2)));
   for (let s = S.cap + 0.2; s < S.cabin - 0.1; s += 0.24) st.push(s);
-  st.push(S.cabin);
+  st.push(S.cabin); return st;
+}
+// how the skin's width is shared out round the ring: by the real length of each facet, so no part of the side gets coarse paint
+const noseUCache = {};
+function noseU(type, rings) {
+  if (noseUCache[type]) return noseUCache[type];
+  const N = rings[0].length, w = new Float64Array(N);
+  for (const R of rings) for (let k = 1; k < N; k++) w[k] += Math.hypot(R[k][0] - R[k - 1][0], R[k][1] - R[k - 1][1]);
+  for (let k = 1; k < N; k++) w[k] = w[k - 1] + Math.max(w[k] / rings.length, 0.012);
+  return (noseUCache[type] = w.map(v => v / w[N - 1]));
+}
+function leadGeo(type) {
+  if (leadGeoCache[type]) return leadGeoCache[type];
+  const S = SHINK[type], L = S.lead, st = noseStations(S);
   const pos = [], uv = [], idx = []; let N = 0;
-  for (const s of st) { const { ring } = noseSection(type, s); N = ring.length; ring.forEach(([x, y], k) => { pos.push(x, y, L / 2 - s); uv.push(k / (N - 1), 1 - skinRow(S, s)); }); }
+  const rings = st.map(s => noseSection(type, s).ring), U = noseU(type, rings); N = U.length;
+  st.forEach((s, i) => rings[i].forEach(([x, y], k) => { pos.push(x, y, L / 2 - s); uv.push(U[k], 1 - skinRow(S, s)); }));
   for (let i = 0; i < st.length - 1; i++) for (let k = 0; k < N - 1; k++) { const a = i * N + k, b = a + N; idx.push(a, b, a + 1, a + 1, b, b + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
   { // the seam under the belly and the join with the plain body: true normals
@@ -5015,6 +5029,9 @@ function endCap(ring, z, face, col) {
    painted there, so lines follow the real surface. Second map (half
    size): R = lamp (0.5 tail, 1 head), G = roughness, B = metal. */
 const inPoly = (pts, u, v) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [a, b] = pts[i], [p, q] = pts[j]; if ((b > v) !== (q > v) && u < (p - a) * (v - b) / (q - b) + a) c = !c; } return c; };
+// signed distance to a convex outline (positive inside) and the soft edge made from one
+const polyD = (pts, u, v) => { let d = 9; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [a, b] = pts[j], [p, q] = pts[i], ex = p - a, ey = q - b, l = Math.hypot(ex, ey), t = Math.min(1, Math.max(0, ((u - a) * ex + (v - b) * ey) / (l * l))); d = Math.min(d, Math.hypot(u - a - ex * t, v - b - ey * t)); } return inPoly(pts, u, v) ? d : -d; };
+const soft = d => Math.min(1, Math.max(0, d / 0.015 + 0.5));
 const leadSkinCache = {};
 function leadSkin(type) {
   if (leadSkinCache[type]) return leadSkinCache[type];
@@ -5027,25 +5044,29 @@ function leadSkin(type) {
   const crown = q => { const Q = sectionAt(type, q); return Q.zt + Q.can; }, gy0 = crown(S.glass.s - S.glass.a), gy1 = crown(S.glass.s + S.glass.a);
   const G = S.glass, C = S.crew, HO = S.housing, sk0 = w_.skirtY, p = { s: 0, x: 0, y: 0, ax: 0, Q: null };
   let y = 0; const cov = (lo, hi) => Math.max(0, Math.min(1, (y - lo) / 0.014 + 0.5)) * Math.max(0, Math.min(1, (hi - y) / 0.014 + 0.5));
+  const st = noseStations(S), rings = st.map(s => noseSection(type, s).ring), U = noseU(type, rings); let sti = 0;
+  const colK = new Uint16Array(W), colF = new Float32Array(W); for (let c = 0, k = 0; c < W; c++) { const u = (c + 0.5) / W; while (k < U.length - 2 && U[k + 1] < u) k++; colK[c] = k; colF[c] = (u - U[k]) / (U[k + 1] - U[k]); }   // the loft as it is built: paint the facets, not the ideal surface
   for (let row = 0; row < H; row++) {
     const s = skinS(S, (row + 0.5) / H), { Q, ring } = noseSection(type, s), N = ring.length, aaS = S.cabin / H, back = smst(S.cabin - 1.6, S.cabin, s);
     const roofY = ring[NB + 1 + BL + 12][1], hasSkirt = S.noseSkirt || s > S.noseLen - 1.2, sk = S.noseSkirt ? mixn(1.34, sk0, smst(1, 7, s)) : sk0;
     p.s = s; p.Q = Q;
+    while (sti < st.length - 2 && st[sti + 1] < s) sti++;
+    const v0 = skinRow(S, st[sti]), v1 = skinRow(S, st[sti + 1]), tt = ((row + 0.5) / H - v0) / (v1 - v0), RA = rings[sti], RB = rings[sti + 1];
     for (let col = 0; col < W; col++) {
-      const fi = (col + 0.5) / W * (N - 1), k = Math.min(N - 2, fi | 0), fr = fi - k, a = ring[k], q = ring[k + 1], x = a[0] + (q[0] - a[0]) * fr, ax = Math.abs(x), ph = a[2] < 0 || q[2] < 0 ? 0 : a[2] + (q[2] - a[2]) * fr;
-      y = a[1] + (q[1] - a[1]) * fr; p.x = x; p.y = y; p.ax = ax;
+      const k = colK[col], fr = colF[col], a = ring[k], q = ring[k + 1], A0 = RA[k], A1 = RA[k + 1], B0 = RB[k], B1 = RB[k + 1], near = fr + tt < 1, on = i => (near ? A0[i] + (A1[i] - A0[i]) * fr + (B0[i] - A0[i]) * tt : B1[i] + (B0[i] - B1[i]) * (1 - fr) + (A1[i] - B1[i]) * (1 - tt)), x = on(0), ax = Math.abs(x), ph = a[2] < 0 || q[2] < 0 ? 0 : a[2] + (q[2] - a[2]) * fr;
+      y = on(1); p.x = x; p.y = y; p.ax = ax;
       let rough = 0.18, metal = 0.08, lamp = 0; const lw = hx(V.low); c3[0] = lw[0]; c3[1] = lw[1]; c3[2] = lw[2];
       V.nose(p, set, cov);
       if (y > roofY) set(V.roof, back);
       if (hasSkirt) { const k = cov(-9, sk); set(V.skirt, k); if (k > 0.5) rough = 0.55; if (k > 0.5 && s > S.noseLen - 1.2 && Math.abs((s - 1.6) % 1.2 - 0.6) < aaS) set(INK, 0.6); set(INK, 0.55 * cov(sk - 0.012, sk + 0.012)); }
       if (!S.noseSkirt && y < sk && Math.abs(s - (S.noseLen - 1.2)) < aaS) set(INK, 0.7);
-      set([84, 76, 66], (1 - smst(Q.zb, 1.6, y)) * 0.3);
+      set([92, 87, 80], (1 - smst(Q.zb, 1.6, y)) * 0.2);
       // chin: the notch the coupler looks out of, bolts either side
       if (!S.noseSkirt && s < S.cap + 0.4 && ax < 0.62 && y < Q.zb + 0.17 * Math.sqrt(1 - (ax / 0.62) ** 2)) set([16, 18, 20], 1);
       if (ax < 0.9 && y < Q.zb + 0.015) set(INK, 0.8);
       // coupler cover seam round the tip, split down the middle; body joint
-      const cc = S.cover, cd = s > cc[1] + 0.05 ? 9 : Math.hypot(ax / cc[0], y > S.tipY ? s / cc[1] : (S.tipY - y) / 0.56); if (Math.abs(cd - 1) < 0.016) set(INK, 0.5 * (1 - Math.abs(cd - 1) / 0.016));
-      if (cd < 1 && ax < 0.006 && !S.noseSkirt) set(INK, 0.45);
+      const cc = S.cover, cd = s > cc[1] + 0.05 ? 9 : Math.hypot(ax / cc[0], s / cc[1], Math.max(0, S.tipY - y) / 0.56); if (Math.abs(cd - 1) < 0.016) set(INK, 0.5 * (1 - Math.abs(cd - 1) / 0.016));
+      if (cd < 1 && ax < 0.006 && !S.noseSkirt) set(INK, 0.24);
       if (Math.abs(s - S.joint) < aaS) set(INK, 0.3);
       // crew door (and the passenger door next to it on the N700)
       for (const [ds, dw, ww] of [[C ? C.s : -9, 0.33, 0.11], [S.door || -9, 0.42, 0.15]]) if (ds > 0 && ax > 1 && y > 1.58 && y < 3.64) {
@@ -5056,18 +5077,31 @@ function leadSkin(type) {
       if (ph > 0.06 && s > G.s - G.a * 1.4 && s < G.s + G.a * 1.4) {
         const uy = 2 * (y - gy0) / (gy1 - gy0) - 1;
         const u = Math.max(-1.6, Math.min(1.6, uy)), U = Math.max(Math.abs(u), s > G.s ? (s - G.s) / G.a : 0), wid = G.b * (1 + G.flare * u), e = U ** G.n + (ax / wid) ** G.n;
-        if (e < G.rim) { set(FRAME); rough = 0.3; metal = 0; }
-        if (e < 1) {
-          const sky = 0.5 - u * 0.5; set(GLASS); c3[0] += 12 * sky; c3[1] += 18 * sky; c3[2] += 22 * sky; rough = 0.05;
+        const er = e ** (1 / G.n), kr = soft((G.rim ** (1 / G.n) - er) * G.b), kg = soft((1 - er) * G.b); if (kr > 0) { set(FRAME, kr); if (kr > 0.5) { rough = 0.3; metal = 0; } }
+        if (kg > 0) {
+          const sky = 0.5 - u * 0.5; set([GLASS[0] + 12 * sky, GLASS[1] + 18 * sky, GLASS[2] + 22 * sky], kg); rough = 0.05;
           if (u < -0.55) set([24, 28, 30], 0.6);                                    // the desk behind the lower edge
           for (const px of G.pillars) if (Math.abs(ax - px * (1 + G.flare * u) + 0.05 * u) < 0.026) { set(FRAME); rough = 0.35; }
           if (Math.abs(ax * 0.9 + (u + 0.78) * 0.45 - 0.42) < 0.008 && u < -0.15 && u > -0.82) set([44, 48, 50]);   // wipers
         }
-        for (const [ls, lx, ra, rs, code] of S.lamps) { const r2 = Math.hypot((ax - lx) / ra, (s - ls) / rs); if (r2 < 1.25) { set([70, 76, 80]); rough = 0.2; metal = 0.7; } if (r2 < 1) { set(code < 1 ? [120, 24, 20] : LENS); rough = 0.08; metal = 0; lamp = code; } }
+        for (const [ls, lx, ra, rs, code] of S.lamps) { const r2 = Math.hypot((ax - lx) / ra, (s - ls) / rs), m = Math.min(ra, rs), k1 = soft((1.25 - r2) * m), k0 = soft((1 - r2) * m); if (k1 > 0) { set([70, 76, 80], k1); if (k1 > 0.5) { rough = 0.2; metal = 0.7; } } if (k0 > 0) { set(code < 1 ? [120, 24, 20] : LENS, k0); if (k0 > 0.5) { rough = 0.08; metal = 0; lamp = code; } } }
       }
       if (HO && ph > 0.02) {
-        if (HO.axis === 'x') { const u = (s - HO.s0) / (HO.s1 - HO.s0), m = HO.x0 + (HO.x1 - HO.x0) * u, w = HO.w * Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 4)); if (u > 0 && u < 1 && Math.abs(ax - m) < w) { const e = Math.abs(ax - m) / w; set(e > 0.86 ? [120, 128, 134] : [70, 76, 82]); rough = 0.06; metal = 0.55; for (const [ls, , ra, rs, code] of HO.lens) { const mm = HO.x0 + (HO.x1 - HO.x0) * ((ls - HO.s0) / (HO.s1 - HO.s0)); if (Math.hypot((ax - mm) / ra, (s - ls) / rs) < 1) { set(code < 1 ? [120, 24, 20] : LENS); lamp = code; } } } }
-        else if (ax > 0.4 && s > HO.pts[0][0] - 0.1 && s < HO.pts[2][0] + 0.6 && inPoly(HO.pts, s, y)) { set([66, 72, 78]); rough = 0.06; metal = 0.55; for (const [ls, ly, rs, ry, code] of HO.lens) { const r2 = Math.hypot((s - ls) / rs, (y - ly) / ry); if (r2 < 1.3) { set([150, 156, 160]); metal = 0.8; } if (r2 < 1) { set(code < 1 ? [120, 24, 20] : LENS); metal = 0; lamp = code; } } }
+        if (HO.axis === 'x') {
+          const u = (s - HO.s0) / (HO.s1 - HO.s0), m = HO.x0 + (HO.x1 - HO.x0) * u, w = HO.w * (HO.tear ? Math.sin(Math.PI * Math.min(1, Math.max(0, u)) ** 0.62) ** 0.8 : Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 4)));
+          if (u > 0 && u < 1) {
+            const d = w - Math.abs(ax - m), kh = soft(d); if (kh > 0) {
+              set(HO.clear ? [58, 64, 70] : [150, 156, 160], kh); set(HO.clear ? [168, 178, 186] : [82, 90, 97], soft(d - w * 0.18)); if (kh > 0.5) { rough = 0.06; metal = HO.clear ? 0.12 : 0.4; }
+              for (const [ls, dx = 0, ra, rs, code] of HO.lens) { const mm = HO.x0 + (HO.x1 - HO.x0) * ((ls - HO.s0) / (HO.s1 - HO.s0)), r2 = Math.hypot((ax - mm - dx) / ra, (s - ls) / rs), q = Math.min(ra, rs), k0 = soft((1 - r2) * q); if (HO.clear) set([96, 104, 110], soft((1.35 - r2) * q)); if (k0 > 0) { set(code < 1 ? [120, 24, 20] : LENS, k0); if (k0 > 0.5) lamp = code; } }
+            }
+          }
+        }
+        else if (ax > 0.4 && s > HO.pts[0][0] - 0.1 && s < HO.pts[2][0] + 0.6) {
+          const d = polyD(HO.pts, s, y), kh = soft(d); if (kh > 0) {
+            set(HO.clear ? [54, 60, 66] : [48, 54, 60], kh); if (HO.clear) set([172, 181, 188], soft(d - 0.03)); if (kh > 0.5) { rough = 0.06; metal = HO.clear ? 0.12 : 0.45; }
+            for (const [ls, ly, rs, ry, code] of HO.lens) { const r2 = Math.hypot((s - ls) / rs, (y - ly) / ry), m = Math.min(rs, ry), k1 = soft((1.3 - r2) * m) * kh, k0 = soft((1 - r2) * m) * kh; if (k1 > 0) { set([150, 156, 160], k1); if (k1 > 0.5) metal = 0.8; } if (k0 > 0) { set(code < 1 ? [120, 24, 20] : LENS, k0); if (k0 > 0.5) { metal = 0; lamp = code; } } }
+          }
+        }
       }
       const o = (row * W + col) * 4; A[o] = c3[0]; A[o + 1] = c3[1]; A[o + 2] = c3[2]; A[o + 3] = 255;
       if (!(row & 1) && !(col & 1)) { const o2 = ((row >> 1) * DW + (col >> 1)) * 4; D[o2] = lamp * 255; D[o2 + 1] = rough * 255; D[o2 + 2] = metal * 255; D[o2 + 3] = 255; }
@@ -5264,8 +5298,8 @@ const GLASS_BODY = `
   float seat = smoothstep(0.08, 0.16, sx) * (1. - smoothstep(0.55, 0.63, sx)) * (1. - smoothstep(uWin.z + 0.38 * bh, uWin.z + 0.5 * bh, us.y));
   float farWin = smoothstep(uWin.z + 0.1 * bh, uWin.z + 0.25 * bh, uw.y) * (1. - smoothstep(uWin.w - 0.15 * bh, uWin.w, uw.y));
   float ceil = smoothstep(uWin.w - 0.25 * bh, uWin.w + 0.1 * bh, uw.y);
-  vec3 interior = mix(vec3(0.04, 0.045, 0.05), vec3(0.11, 0.13, 0.15), farWin * (1. - uNight));
-  interior = mix(interior, vec3(0.2, 0.2, 0.19), ceil * 0.5);
+  vec3 interior = mix(vec3(0.030, 0.034, 0.038), vec3(0.085, 0.105, 0.125), farWin * (1. - uNight));
+  interior = mix(interior, vec3(0.13, 0.135, 0.14), ceil * 0.45);
   interior = mix(interior, vec3(0.02, 0.022, 0.026), seat * 0.8);
   diffuseColor.rgb = mix(diffuseColor.rgb, interior, winM);
   // lit from the ceiling: brighter toward the top, seat backs a little
@@ -5275,7 +5309,7 @@ const GLASS_BODY = `
 const sideFilm = steel => { let sd = steel ? 31 : 77; const rnd = () => (sd = sd * 16807 % 2147483647) / 2147483647;
   const c = document.createElement('canvas'); c.width = 1024; c.height = 256; const g = c.getContext('2d'), W = 1024, H = 256;
   if (steel) for (let y = 0; y < H; y++) for (let k = 0; k < 4; k++) { const v = rnd(); g.fillStyle = v > 0.5 ? `rgba(255,255,255,${v * 0.07})` : `rgba(50,54,62,${v * 0.13})`; g.fillRect(rnd() * W, y, 60 + rnd() * 380, 1); }
-  const q = g.createLinearGradient(0, H * 0.55, 0, H); const d = steel ? '78,76,74' : '92,81,68'; q.addColorStop(0, `rgba(${d},0)`); q.addColorStop(0.55, `rgba(${d},.10)`); q.addColorStop(1, `rgba(${steel ? '62,58,54' : '74,63,52'},${steel ? 0.30 : 0.46})`); g.fillStyle = q; g.fillRect(0, H * 0.55, W, H);
+  const q = g.createLinearGradient(0, H * 0.55, 0, H); const d = steel ? '78,77,76' : '98,93,86'; q.addColorStop(0, `rgba(${d},0)`); q.addColorStop(0.55, `rgba(${d},.10)`); q.addColorStop(1, `rgba(${steel ? '62,59,56' : '82,75,67'},${steel ? 0.28 : 0.30})`); g.fillStyle = q; g.fillRect(0, H * 0.55, W, H);
   for (let k = 0; k < 110; k++) { const x = rnd() * W, y = H * (0.42 + rnd() * 0.25), h = 12 + rnd() * 60, z = g.createLinearGradient(0, y, 0, y + h); z.addColorStop(0, `rgba(80,74,66,${0.04 + rnd() * 0.08})`); z.addColorStop(1, 'rgba(80,74,66,0)'); g.fillStyle = z; g.fillRect(x, y, 0.6 + rnd() * 1.4, h); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.premultiplyAlpha = true; t.anisotropy = 8; t.wrapS = THREE.RepeatWrapping; return once(t); };
 const films = {}, film = steel => films[steel ? 's' : 'p'] || (films[steel ? 's' : 'p'] = sideFilm(steel));
@@ -5286,7 +5320,7 @@ const JPF = '"Noto Sans CJK JP","Yu Gothic","Hiragino Kaku Gothic ProN",sans-ser
 function sideMarks(o) {
   const c = document.createElement('canvas'); c.width = 512; c.height = 192; const g = c.getContext('2d'); g.textBaseline = 'middle'; g.textAlign = 'center';
   g.fillStyle = '#07090a'; g.beginPath(); g.roundRect(4, 4, 248, 58, 5); g.fill(); g.fillStyle = '#ffae42'; g.font = `bold 34px ${JPF}`; g.fillText(o.led, 128, 34, 236); g.fillStyle = 'rgba(0,0,0,.28)'; for (let y = 6; y < 62; y += 3) g.fillRect(4, y, 248, 1); for (let x = 6; x < 252; x += 3) g.fillRect(x, 4, 1, 58);
-  if (o.car) { g.fillStyle = o.ink; g.font = 'bold 40px Arial'; g.fillText(o.car, 104, 96); g.font = `bold 20px ${JPF}`; g.fillText('号車', 146, 100); }
+  if (o.car) { g.fillStyle = o.top; g.font = 'bold 40px Arial'; g.fillText(o.car, 104, 96); g.font = `bold 20px ${JPF}`; g.fillText('号車', 146, 100); }
   g.save(); g.translate(384, 64); if (o.mark) o.mark(g); g.restore();
   g.fillStyle = o.ink; g.font = 'bold 46px Arial'; if (o.jr !== false) g.fillText('JR', 64, 162); g.font = `30px Arial, ${JPF}`; g.textAlign = 'left'; g.fillText(o.no || '', 140, 162);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.premultiplyAlpha = true; t.anisotropy = 8; return once(t);
@@ -5318,7 +5352,7 @@ const SIDE_SHINK = `
     float k = (M.x - .6) / 1.15, id = floor(k), fx = fract(k) * 1.15, h = sHash(id), yy = uA[0].y - y, bd = min(abs(M.x - L * .5 - uA[3].z), abs(M.x - L * .5 + uA[3].z)); vec3 s = uC[2]; bool bog = bd < 2.0;
     s *= 1. - .55 * cLn(fx - .002, .005); s *= 1. - .10 * smoothstep(.04, 0., yy);
     if (!bog) { if (h > .45) { float lv = cIn(sBox(vec2(fx - .56, yy - .22), vec2(.31, .105), .02)); s *= 1. - lv * (.35 + .5 * smoothstep(.35, .5, abs(fract(yy / .035) - .5)) * (1. - smoothstep(.01, .03, fwidth(yy)))); } else { s *= 1. - .6 * max(cIn(sBox(vec2(fx - .16, yy - .09), vec2(.022, .014), .006)), cIn(sBox(vec2(fx - 1.0, yy - .09), vec2(.022, .014), .006))); } }
-    if (uA[3].w > .5) { float hole = cIn(max(.22 - yy, bd - 1.5 - (yy - .22) * .6)); s = mix(s, vec3(.010, .011, .013), hole); float cv = cIn(max(max(.25 - yy, yy - .41), bd - 1.62 + (.41 - yy) * 2.2)); s = mix(s, uC[2] * 1.9, cv * hole); }
+    if (uA[3].w > .2) { float hole = cIn(max(.22 - yy, bd - 1.5 - (yy - .22) * .6)); s = mix(s, vec3(.010, .011, .013), hole); if (uA[3].w > .5) { float cv = cIn(max(max(.25 - yy, yy - .41), bd - 1.62 + (.41 - yy) * 2.2)); s = mix(s, uC[2] * 1.6, cv * hole); } }
     sc = mix(sc, s, sk); sR = mix(sR, .6, sk); }
   sc *= 1. - .85 * cLn(y - uA[0].y, .009);
   // the row of windows
@@ -5358,9 +5392,9 @@ function sideMaterial(key, prof, shink) {
   let A, K, marks, mk, win;
   if (shink) {
     const V = SHINK_LIV[prof], w = shinkWin(prof), ln = V.lines, dark = prof === 'e5' || prof === 'e2';
-    A = [V4(at(V.split), at(w.skirtY), at(w.y0), at(w.y1)), V4(w.first, w.pitch, w.ww / 2, w.r), V4(w.door, 0.42, at(1.62), at(3.6)), V4(at(2.64), at(3.22), p.P.bogie, prof.startsWith('n700') ? 1 : 0), ...[0, 1, 2].map(i => ln[i] ? V4(at(ln[i][0]), at(ln[i][1]), 0, 0) : none)];
+    A = [V4(at(V.split), at(w.skirtY), at(w.y0), at(w.y1)), V4(w.first, w.pitch, w.ww / 2, w.r), V4(w.door, 0.42, at(1.62), at(3.6)), V4(at(2.64), at(3.22), p.P.bogie, prof.startsWith('n700') ? 1 : prof === 'e2' || prof === 'e7' ? 0.4 : 0), ...[0, 1, 2].map(i => ln[i] ? V4(at(ln[i][0]), at(ln[i][1]), 0, 0) : none)];
     K = [C(V.low), C(V.top), C(V.skirt), C(V.gasket), ...[0, 1, 2].map(i => C(ln[i] ? ln[i][2] : 0))]; win = [at(w.y0), at(w.y1)];
-    marks = sideMarks({ led: V.led, ink: dark ? '#dfe4e6' : '#4a525b', car: '5', no: { e5: 'E525-5', e6: 'E625-5', e8: 'E825-5', e7: 'E726-505', e2: 'E226-1105', n700: '785-1005', n700s: '745-5' }[prof], mark: typeof TYPE_MARK[V.mark] === 'function' ? TYPE_MARK[V.mark] : g => { g.fillStyle = V.mark === 'N700S' ? '#a58a4c' : '#2a5db0'; g.font = 'italic bold 58px Arial'; if (V.mark) g.fillText(V.mark, 0, 0, 190); } });
+    marks = sideMarks({ led: V.led, ink: prof === 'e2' ? '#dfe4e6' : '#4a525b', top: dark && prof !== 'e2' ? '#eef3f4' : '#4a525b', car: '5', no: { e5: 'E525-5', e6: 'E625-5', e8: 'E825-5', e7: 'E726-505', e2: 'E226-1105', n700: '785-1005', n700s: '745-5' }[prof], mark: typeof TYPE_MARK[V.mark] === 'function' ? TYPE_MARK[V.mark] : g => { g.fillStyle = V.mark === 'N700S' ? '#a58a4c' : '#2a5db0'; g.font = 'italic bold 58px Arial'; if (V.mark) g.fillText(V.mark, 0, 0, 190); } });
     mk = [V4(w.door + 0.95, at(3.30), 0.72, 0.36), V4(L - w.door - 0.95, at(2.95), 1.1, 0.55), V4(L - 3.2, at(1.92), 0.44, 0.22), V4(3.2, at(1.92), 1.32, 0.22)];
   } else {
     const c = COMMUTER[key], b = c.bands;
@@ -5825,7 +5859,7 @@ const gates = (() => {
     const T = (t, x, y, f, c, a = 'center', mw) => { g.font = f; g.fillStyle = c; g.textAlign = a; g.textBaseline = 'middle'; g.fillText(t, x, y, mw); };
     F('#fff', 0, 0, W, W); reg('plain', 1000, 1000, 20, 20);
     // station name boards: name, reading, the line's colour with this stop marked, neighbours
-    [['JK', '#00a7db', '#80c342', '神田', 'Kanda', '有楽町', 'Yūrakuchō'], ['JC', '#f15a22', '#f15a22', '', '', '神田', 'Kanda'], ['JT', '#f68b1e', '#1b9c6b', '上野', 'Ueno', '新橋', 'Shimbashi'], ['', '#2e8b2e', '#2e8b2e', '', '', '上野', 'Ueno'], ['', '#f07a1a', '#1c3f86', '', '', '品川', 'Shinagawa']].forEach(([id, a, b, n0, e0, n1, e1], i) => {
+    [['JK', '#00a7db', '#80c342', '神田', 'Kanda', '有楽町', 'Yūrakuchō'], ['JC', '#f15a22', '#f15a22', '', '', '神田', 'Kanda'], ['JT', '#f68b1e', '#1b9c6b', '上野', 'Ueno', '新橋', 'Shimbashi'], ['', '#2e8b2e', '#2e8b2e', '', '', '上野', 'Ueno'], ['', '#f07a1a', '#22469a', '', '', '品川', 'Shinagawa']].forEach(([id, a, b, n0, e0, n1, e1], i) => {
       const [x, y, w, h] = reg('name' + i, (i % 3) * 341, i < 3 ? 0 : 160, 340, 159); F('#fbfbf8', x, y, w, h);
       T('東京', x + w / 2, y + 40, `bold 46px ${JP}`, '#16181a'); T('とうきょう', x + w / 2, y + 77, `bold 17px ${JP}`, '#16181a'); T('Tokyo', x + w / 2, y + 136, 'bold 19px Arial', '#16181a');
       F(a, x, y + 92, w / 2, 26); F(b, x + w / 2, y + 92, w / 2, 26); F('#fbfbf8', x + w / 2 - 14, y + 90, 28, 30); F('#2b2f33', x + w / 2 - 9, y + 96, 18, 18);
@@ -7469,7 +7503,7 @@ const cine = (() => {
     },
     // a helicopter on a long lens
     heli(t) {
-      const sg = runSign(t), r = R(75, 150), alt = R(34, 80), az = R(0, 6.28), da = R(0.6, 2.4) * RAD * sgn(), f = R(13, 25), back = R(0, t.len * 0.35), lag = R(-2, 3); let ax = 0, az0 = 0, ay = 0, init = false;
+      const sg = runSign(t), r = R(75, 150), alt = R(24, 62), az = R(0, 6.28), da = R(0.6, 2.4) * RAD * sgn(), f = R(9, 17), back = R(0, t.len * 0.35), lag = R(-2, 3); let ax = 0, az0 = 0, ay = 0, init = false;
       return { dur: R(6, 10), stiff: 2.2, hand: 0.35, sway: 1, pos: (k, s, P) => { frameAt(t, s - sg * back, G); if (!init) { ax = G.x; az0 = G.z; ay = G.y; init = true; } P.set(G.x + Math.cos(az + da * k) * r + G.fx * lag * k, G.y + alt, G.z + Math.sin(az + da * k) * r + G.fz * lag * k); void ax; void ay; void az0; }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
     },
     // someone waiting on the platform
