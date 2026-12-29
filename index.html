@@ -8991,6 +8991,21 @@ scene.traverse(o => {
   for (const m of ms) if (m.isMeshStandardMaterial && m.roughness >= 0.85 && m.metalness < 0.2) m.envMapIntensity = 0.55;
 });
 scene.traverse(o => { if (o.isMesh && [].concat(o.material).every(m => m.isMeshStandardMaterial)) o.receiveShadow = true; });     // (one shader variant instead of two)
+/* what stands still is packed before it goes to the GPU: normals in 4 bytes instead of
+   12, colours in 8, and no texture coordinates on plain materials.
+   Glossy skins (train bodies, noses, glass) keep full normals. */
+{
+  const use = new Map(); scene.traverse(o => { if (o.geometry && o.material) { if (!use.has(o.geometry)) use.set(o.geometry, new Set()); for (const m of [].concat(o.material)) use.get(o.geometry).add(m); } });
+  const plain = m => (m.onBeforeCompile === patchStation || /^wire/.test(m.customProgramCacheKey())) && !Object.values(m).some(v => v && v.isTexture);
+  for (const [g, ms] of use) {
+    const A = g.attributes, N = A.normal, U = A.uv, C = A.color, list = [...ms]; if (!A.position || A.position.count < 200) continue;
+    if (N && N.array instanceof Float32Array && !N.isInterleavedBufferAttribute && list.every(m => !m.isMeshStandardMaterial || m.roughness >= 0.4 && !/^(side|lead|cab)/.test(m.customProgramCacheKey()))) {
+      const n = N.count, a = N.array, b = new Int8Array(n * 4); for (let i = 0, j = 0, k = 0; i < n; i++, j += 3, k += 4) { b[k] = Math.round(a[j] * 127); b[k + 1] = Math.round(a[j + 1] * 127); b[k + 2] = Math.round(a[j + 2] * 127); } g.setAttribute('normal', new THREE.BufferAttribute(b, 4, true)); }
+    if (U && U.array instanceof Float32Array && list.every(plain)) g.deleteAttribute('uv');
+    if (C && C.array instanceof Float32Array && C.itemSize === 3 && !C.isInstancedBufferAttribute) { const a = C.array; let hi = 0; for (let i = 0; i < a.length; i++) if (a[i] > hi) hi = a[i];
+      if (hi <= 1) { const n = C.count, b = new Uint16Array(n * 4); for (let i = 0, j = 0, k = 0; i < n; i++, j += 3, k += 4) { b[k] = Math.round(a[j] * 65535); b[k + 1] = Math.round(a[j + 1] * 65535); b[k + 2] = Math.round(a[j + 2] * 65535); b[k + 3] = 65535; } g.setAttribute('color', new THREE.BufferAttribute(b, 4, true)); } }
+  }
+}
 applyQuality(currentQuality, true);
 
 let targetsWarm = false;
