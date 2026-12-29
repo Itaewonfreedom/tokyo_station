@@ -1100,10 +1100,12 @@ function nearKey(o) {
 }
 const sortNear = (a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || nearKey(a.object) - nearKey(b.object) || a.material.id - b.material.id || a.id - b.id;
 renderer.setOpaqueSort(sortNear);
+const lodList = [];             // [instanced chunk, full geometry, reduced geometry]
 let farList = null, farTick = 0; const farAt = new THREE.Vector3(1e6, 0, 0);
 function cullFar() {
   if (!farList) { farList = []; const skip = new Set(trains.map(t => t.group)); const walk = o => { if (skip.has(o) || o === skyGroup) return; if (o.isMesh && o.frustumCulled && o.geometry.attributes.position && o.geometry.attributes.position.count > 60) { if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); } else if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const s = (o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere).clone().applyMatrix4(o.matrixWorld); if (s.radius > 0 && s.radius < 700) farList.push([o, s]); } o.children.forEach(walk); }; walk(scene); }
   if (farTick-- > 0 && farAt.distanceToSquared(camera.position) < 144) return; farTick = 14; farAt.copy(camera.position); const far = scene.fog.far + 15;      // (at once after a cut)
+  for (const [im, near, low] of lodList) { const s = im.boundingSphere, d = camera.position.distanceTo(s.center) - s.radius; im.layers.mask = d < far ? 1 : 0; im.geometry = d < 24 ? near : low; }
   for (const [o, s] of farList) o.layers.mask = camera.position.distanceTo(s.center) - s.radius < far ? 1 : 0;
 }
 function updateCut(dt) {
@@ -1658,8 +1660,10 @@ for (const B of bedChunks.values()) {
 deckStrip(); mergeStatic(parapets, scene, 520);
 // sleepers & pads: instanced, split into z-chunks so off-screen ones cull
 {
-  const chunked = (list, geo, mat) => {
-    const by = new Map();
+  // they lie in the ballast: no underside, and from some way off only the top is worth drawing
+  const faces = (g, ...keep) => { const o = new THREE.BufferGeometry(); for (const n of ['position', 'normal', 'uv']) o.setAttribute(n, g.attributes[n]); o.setIndex(keep.flatMap(f => Array.from(g.index.array.slice(f * 6, f * 6 + 6)))); return o; };
+  const chunked = (list, box, mat) => {
+    const geo = faces(box, 0, 1, 2, 4, 5), top = faces(box, 2), by = new Map();
     for (const m of list) { const k = Math.floor(m.elements[14] / 110); if (!by.has(k)) by.set(k, []); by.get(k).push(m); }
     const col = new THREE.Color(), rnd = seeded(99);
     for (const ms of by.values()) {
@@ -1671,7 +1675,7 @@ deckStrip(); mergeStatic(parapets, scene, 520);
       im.instanceMatrix.needsUpdate = true;
       im.receiveShadow = true;
       im.computeBoundingSphere();
-      scene.add(im);
+      scene.add(im); lodList.push([im, geo, top]);
     }
   };
   chunked(tieMatrices, tieGeo, tieMat);
@@ -2768,14 +2772,14 @@ function makePeople(N, parent) {
     const at = { top: A('iTop', 3), bot: A('iBot', 3), look: A('iLook', 4), walk: A('iWalk', 2) }, im = new THREE.InstancedMesh(g, personMat, n);
     im.frustumCulled = false; im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; parent.add(im); return { im, at, M: im.instanceMatrix.array, n: 0, max: n };
   };
-  const near = mk(personGeos[0], Math.min(N, 100)), mid = mk(personGeos[1], Math.min(N, 260)), far = mk(personGeos[2], N), blob = new THREE.InstancedMesh(personBlobGeo, personBlobMat, N), B = blob.instanceMatrix.array, c = new THREE.Color();
+  const near = mk(personGeos[0], Math.min(N, 72)), mid = mk(personGeos[1], Math.min(N, 260)), far = mk(personGeos[2], N), blob = new THREE.InstancedMesh(personBlobGeo, personBlobMat, N), B = blob.instanceMatrix.array, c = new THREE.Color();
   blob.frustumCulled = false; blob.renderOrder = 1; blob.userData.noFade = blob.userData.noOcclude = true; parent.add(blob);
   let nb = 0, reach = 72900, kn = 0, km = 0, fn = 1, fm = 1; const cp = new THREE.Vector3();
   const flush = (a, n) => { a.clearUpdateRanges && a.clearUpdateRanges(); a.addUpdateRange && a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; };
   return {
     near: near.im, mid: mid.im, far: far.im,
     begin() { fn = near.n >= near.max ? fn * 0.75 : near.n < near.max * 0.6 ? Math.min(1, fn * 1.08) : fn; fm = mid.n >= mid.max ? fm * 0.8 : mid.n < mid.max * 0.6 ? Math.min(1, fm * 1.08) : fm;      // in a dense crowd the full figures go to whoever stands nearest
-      near.n = mid.n = far.n = nb = 0; reach = crowdReach; sight.aim(); cp.copy(camera.position); kn = 430 * sight.zoom * fn; km = 2600 * sight.zoom * fm; },
+      near.n = mid.n = far.n = nb = 0; reach = crowdReach; sight.aim(); cp.copy(camera.position); kn = 330 * sight.zoom * fn; km = 2600 * sight.zoom * fm; },
     // ground position, heading, stride phase, 0 standing … 1 walking
     put(x, y, z, yaw, ph, amp, L) {
       const dx = x - cp.x, dy = y - cp.y, dz = z - cp.z, d2 = dx * dx + dy * dy + dz * dz;
@@ -9199,6 +9203,7 @@ function waveCameo(bb) {
 }
 function updateCameo(dt) {
   for (const bb of billboards) {
+    bb.material.color.setScalar(1 - 0.45 * nightBlend - 0.12 * duskBlend);              // under the lamps like everybody else, not a light box
     bb.rotation.y = Math.atan2(camera.position.x - bb.userData.cx, camera.position.z - bb.userData.cz);
     const w = bb.userData.wave;
     if (w > 0) {
