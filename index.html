@@ -6004,13 +6004,38 @@ function doorGapMat(shink) {
   const m = doorGapMats[shink] = new THREE.MeshBasicMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   m.customProgramCacheKey = () => 'door' + shink;
   m.onBeforeCompile = s => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDq, vDd;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDq, vDd; varying vec2 vDk;')
       .replace('#include <project_vertex>', `#include <project_vertex>
   { mat4 M = modelMatrix * instanceMatrix; float w = length(M[0].xyz); vec3 e = (M * vec4(position, 1.)).xyz - cameraPosition;
-    vDd = vec3(dot(e, M[0].xyz) / w, dot(e, normalize(M[1].xyz)), dot(e, normalize(M[2].xyz))); vDq = vec3(position.x * w, uv.y, w); }`);
+    vDd = vec3(dot(e, M[0].xyz) / w, dot(e, normalize(M[1].xyz)), dot(e, normalize(M[2].xyz))); vDq = vec3(position.x * w, uv.y, w); vDk = vec2(uv.x, dot(instanceMatrix[3].xyz, vec3(.31, 0., .173))); }`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vDq, vDd;
+varying vec3 vDq, vDd; varying vec2 vDk;
 float dBox(vec2 p, vec2 c, vec2 h, float r) { vec2 q = abs(p - c) - h + r; return smoothstep(.012, -.012, length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r); }
+${shink ? '' : GLASS_GLSL.slice(GLASS_GLSL.indexOf('float cHash'), GLASS_GLSL.indexOf('// the car as seen')) + `
+// a commuter car through its open door: long benches with end panels, straps and poles, passengers, the doors and windows opposite
+vec3 commuterRoom(vec3 d, vec2 q, float wd, float dep, float id, float px) {
+  const float H = ${DOOR_H.toFixed(2)}, D = 2.62, C = 2.17, S = .52; float iz = 1. / max(-d.z, 1e-3), hw = wd * .5; vec2 j = q + d.xy * iz * .12;
+  if (abs(j.x) > hw) return sqrt(mix(vec3(.17, .175, .18), vec3(.012), abs(q.x + d.x * iz * .02) > hw ? 1. : 0.) * (.7 + .3 * q.y / H)); if (j.y > H - .03) return vec3(.30);
+  d += vec3(abs(d.x) < 1e-3 ? 2e-3 : 0., abs(d.y) < 1e-3 ? 2e-3 : 0., 0.); vec3 o = vec3(q.x, q.y, -dep), c;
+  float tz = (D - dep) * iz, ty = ((d.y > 0. ? C : 0.) - o.y) / d.y, tx = ((d.x > 0. ? 9. : -9.) - o.x) / d.x, t = min(tz, min(tx, ty)), w = px * (1. + .6 * t) + .003, a; vec3 h = o + d * t; float u = abs((fract(h.x / 4.94 + .5) - .5) * 4.94);
+  if (t == ty && d.y < 0.) { c = vec3(.15, .15, .145) * (.9 + .2 * cHash(floor(h.xz * 9.))); c = mix(c, vec3(.52, .32, .03), cSoft(abs(h.z + .15) - .03, w)); c += .10 * exp(-pow((h.z + 1.3) * 2.2, 2.)); }
+  else if (t == ty) { c = vec3(.50, .50, .48); c = mix(c, vec3(2.2, 2.15, 2.), cSoft(abs(abs(h.z + D * .5) - .55) - .07, w)); }
+  else if (t == tx) c = vec3(.35);
+  else { c = vec3(.40, .40, .39); a = cSoft(max(.94 - u, h.y - .95), w); c = mix(c, vec3(.035, .16, .085) * (.85 + .3 * step(.5, fract(h.x / .47))), a);
+    a = cSoft(max(abs(u - 2.47) - 1.08, abs(h.y - 1.38) - .40), w); c = mix(c, uDay * uDay * .62, a); a = cSoft(max(u - .65, h.y - 1.86), w); c = mix(c, vec3(.42, .43, .44), a); c = mix(c, uDay * uDay * .60, cSoft(max(abs(u - .325) - .21, abs(h.y - 1.32) - .39), w)); c = mix(c, vec3(.02), cSoft(max(u - .006, h.y - 1.86), w)); c = mix(c, vec3(.05), cSoft(abs(max(u - .65, h.y - 1.86)) - .008, w));
+    a = cSoft(max(abs(h.y - 1.95) - .10, abs(fract(h.x / .55) - .5) * .55 - .24), w) * step(.94, u); float hh = cHash(vec2(floor(h.x / .55), id)); c = mix(c, .5 * (.62 + .26 * cos(6.28 * (hh + vec3(0., .33, .67)))), a); }
+  float tb = t, k; vec3 g;
+  // the bench opposite: front panel, cushion
+  k = (D - S - dep) * iz; if (k < tb) { g = o + d * k; u = abs((fract(g.x / 4.94 + .5) - .5) * 4.94); a = cSoft(max(.94 - u, abs(g.y - .28) - .17), w); c = mix(c, g.y > .34 ? vec3(.03, .13, .07) : vec3(.10), a); if (a > .5) tb = k; }
+  k = (.45 - o.y) / d.y; if (k > 0. && k < tb) { g = o + d * k; u = abs((fract(g.x / 4.94 + .5) - .5) * 4.94); if (u > .94 && (g.z < -(D - S) || g.z > -S)) { c = vec3(.045, .20, .105) * (.85 + .3 * step(.5, fract(g.x / .47))); tb = k; } }
+  for (int i = 0; i < 4; i++) { float sx = i < 2 ? .92 : 4.02; if (mod(float(i), 2.) > .5) sx = -sx; k = (sx - o.x) / d.x; if (k > 0. && k < tb) { g = o + d * k; float m = max(abs(g.y - .78) - .70, min(abs(g.z + D - .27) - .28, abs(g.z + .30) - .26)); a = cSoft(m, w); c = mix(c, vec3(.46, .47, .47), a * .82); if (a > .5) tb = k; } }
+  // passengers: along the benches, a few standing further in
+  float sg = d.x < 0. ? -1. : 1.; for (int i = 0; i < 3; i++) { float pz = -(D - .32), hx = o.x + d.x * (-pz - dep) * iz, n = floor(hx / .47) + float(i - 1), x = (n + .5) * .47, uu = abs((fract(x / 4.94 + .5) - .5) * 4.94), h1 = cHash(vec2(n, id)); if (uu > 1.12 && h1 > .40) cBody(c, tb, o, d, vec3(x, 1.18 + .06 * h1, pz), fract(h1 * 57.), w, .9, vec2(0., 1.), .72); }
+  for (int i = 0; i < 3; i++) { float n = float(i) + 1., h1 = cHash(vec2(n * sg, id + 3.)); if (h1 > .45) cBody(c, tb, o, d, vec3(sg * (.75 + .62 * n), 1.52 + .14 * h1, -1.05 - .5 * fract(h1 * 9.)), fract(h1 * 83.), w, .82, normalize(vec2(h1 - .7, h1 > .7 ? 1. : -1.)), 1.6); }
+  for (int i = 0; i < 2; i++) { float zz = i == 0 ? -(D - .62) : -.62; k = (-zz - dep) * iz; if (k > 0. && k < tb) { g = o + d * k; u = abs((fract(g.x / 4.94 + .5) - .5) * 4.94); float sx = (fract(g.x / .23) - .5) * .23; a = max(cSoft(abs(length(vec2(sx, g.y - 1.60)) - .042) - .008, w), cSoft(max(abs(sx) - .009, abs(g.y - 1.76) - .12), w)) * step(1.0, u); a = max(a, cSoft(abs(g.y - 1.90) - .013, w)); a = max(a, cSoft(abs(u - .93) - .016, w)); c = mix(c, vec3(.60, .61, .60), min(a, 1.)); } }
+  return sqrt(c * (.48 + .38 * smoothstep(0., .5, -h.z)));
+}
+`}
 vec3 doorRoom(vec3 d, vec2 q, float w) {
   const float H = ${DOOR_H.toFixed(2)}, W = ${shink ? '.84' : '1.30'}, D = ${shink ? '2.75' : '2.55'}, B = ${shink ? '.95' : '2.10'}, C = H + ${shink ? '.10' : '.22'};
   float iz = 1. / max(-d.z, 1e-3), hw = w * .5;
@@ -6042,8 +6067,8 @@ vec3 doorRoom(vec3 d, vec2 q, float w) {
   for (int k = 0; k < 2; k++) { vec2 a = vec2(k == 0 ? -.72 : .72, -.34), f = a - o.xz, dd = normalize(d.xz); float al = dot(f, dd), off = abs(f.x * dd.y - f.y * dd.x); if (al > 0. && al < length(h.xz - o.xz)) c = mix(c, vec3(.75, .77, .78) * (.55 + .45 * smoothstep(.018, .004, off)), smoothstep(.018, .013, off)); }`}
   return c;
 }
-uniform vec3 uDay;`.replace('uniform vec3 uDay;', '').replace('varying vec3 vDq, vDd;', 'varying vec3 vDq, vDd;\nuniform vec3 uDay;'))
-      .replace('#include <map_fragment>', 'diffuseColor.rgb = pow(doorRoom(normalize(vDd), vDq.xy, vDq.z), vec3(2.0)) * .95;');
+uniform vec3 uDay;`.replace('uniform vec3 uDay;', '').replace('varying vec3 vDq, vDd; varying vec2 vDk;', 'varying vec3 vDq, vDd; varying vec2 vDk;\nuniform vec3 uDay;'))
+      .replace('#include <map_fragment>', shink ? 'diffuseColor.rgb = pow(doorRoom(normalize(vDd), vDq.xy, vDq.z), vec3(2.0)) * .95;' : 'diffuseColor.rgb = pow(commuterRoom(normalize(vDd), vDq.xy, vDq.z, vDk.x, floor(vDk.y * 7.), max(fwidth(vDq.x), fwidth(vDq.y))), vec3(2.)) * .95;');
     s.uniforms.uDay = doorDay;
   };
   return m;
@@ -6052,7 +6077,8 @@ const doorDay = { value: new THREE.Color(0.80, 0.90, 1.0) };
 function doorGapGeo(key) {
   if (doorGapGeos[key]) return doorGapGeos[key];
   const { P, side, halfWAt } = profileOf(key), y0 = P.kind === 's' ? 1.63 : P.sillY + 0.1, ys = [y0, ...side.map(q => q[1]).filter(y => y > y0 + 0.03 && y < y0 + DOOR_H - 0.03), y0 + DOOR_H].sort((a, b) => a - b), pos = [], uv = [], idx = [];
-  ys.forEach((y, i) => { const x = halfWAt(y) + 0.012; pos.push(-0.5, y, x, 0.5, y, x); uv.push(0, y - y0, 1, y - y0); if (i) { const a = i * 2 - 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); } });
+  const xm = Math.max(...ys.map(halfWAt)) + 0.012;                 // u: how far the skin has curved in at this height
+  ys.forEach((y, i) => { const x = halfWAt(y) + 0.012; pos.push(-0.5, y, x, 0.5, y, x); uv.push(xm - x, y - y0, xm - x, y - y0); if (i) { const a = i * 2 - 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); } });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
   return (doorGapGeos[key] = g);
 }
