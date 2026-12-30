@@ -986,6 +986,13 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('smooths
    move. Bake them into one mesh per (material, shadow flags, z-chunk):
    the chunks keep frustum culling useful along the 1.5km corridor.
 ================================================================ */
+// Memory: once everything is built, the lists of loose pieces that went into merged meshes are emptied (closures would
+// keep them for ever), and what only the GPU still needs, normals, UVs and colours, leaves the JavaScript side as soon
+// as it is uploaded. Positions stay: the free camera's taps and the see-through test read them. (A lost context reloads the page.)
+let scrap = [];
+function mergeGeos(list, groups) { const g = BufferGeometryUtils.mergeGeometries(list, groups); if (scrap) scrap.push(list); return g; }
+const GONE = new Float32Array(0), dropArray = function () { this.array = GONE; };
+function lean(g) { for (const k in g.attributes) { const a = g.attributes[k]; if (k !== 'position' && a.usage === THREE.StaticDrawUsage && !a.isInstancedBufferAttribute && !a.isInterleavedBufferAttribute) a.onUpload(dropArray); } return g; }
 function mergeStatic(meshes, root, chunk = 0) {
   root.updateMatrixWorld(true);
   const inv = root.matrixWorld.clone().invert();
@@ -1006,11 +1013,12 @@ function mergeStatic(meshes, root, chunk = 0) {
   }
   const out = [];
   for (const b of buckets.values()) {
-    const mesh = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(b.geos), b.mat);
+    const mesh = new THREE.Mesh(mergeGeos(b.geos), b.mat);
     mesh.castShadow = b.cast; mesh.receiveShadow = b.recv;
     mesh.matrixAutoUpdate = false;
     root.add(mesh); out.push(mesh);
   }
+  if (scrap && Array.isArray(meshes)) scrap.push(meshes);
   return out;
 }
 
@@ -1283,7 +1291,7 @@ function deckStrip() {
       for (let q = 0; q < 4; q++) add(x, z, X + s * 0.014, 0.24 + h - q * 0.045 - 0.06, c, 0.006, 0.018, dw * 0.55, dk); add(x, z, X + s * 0.022, 0.32 + h * 0.5, c + dw * 0.36, 0.028, 0.15, 0.03, [0.10, 0.10, 0.10]);
       if (!k) { add(x, z, X + s * 0.014, 0.3 + h * 0.62, c - dw * 0.08, 0.005, 0.13, 0.11, [0.62, 0.44, 0.03]); add(x, z, X + s * 0.017, 0.3 + h * 0.62, c - dw * 0.08, 0.005, 0.07, 0.02, dk); } }
     for (const q of [-0.18, 0, 0.18]) add(x, z, q, 0.20, l / 2 + 0.12, 0.06, 0.36, 0.06, [0.14, 0.14, 0.135]); });
-  for (let k = 0; k * 420 < cp.length; k++) { const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(cp.slice(k * 420, k * 420 + 420)), cab); m.castShadow = m.receiveShadow = true; scene.add(m); }
+  for (let k = 0; k * 420 < cp.length; k++) { const m = new THREE.Mesh(mergeGeos(cp.slice(k * 420, k * 420 + 420)), cab); m.castShadow = m.receiveShadow = true; scene.add(m); }
   parapets = bits;
 }
 // concrete soffit closing the underside of the viaduct
@@ -1546,7 +1554,9 @@ float bnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f
   bc = mix(bc, uMean, smoothstep(14., 70., vd) * 0.85);
   // macro variation: breaks the 1.6m tile, reads as a calm grey far away
   float mv = bnoise(vWP.xz * 0.09) * 0.6 + bnoise(vWP.xz * 0.41 + 7.3) * 0.4;
-  bc *= 0.68 + 0.27 * mv;
+  bc *= 0.62 + 0.38 * mv;
+  float ls = bnoise(vec2(vWP.x * .29 + 3., vWP.z * .010)) * .65 + bnoise(vec2(vWP.x * .29 + 40., vWP.z * .047)) * .35;       // stretches laid, tamped and soiled in different years
+  bc *= 0.80 + 0.40 * ls;
   float a = abs(vTrack.x), onTrack = vTrack.z;
   // sleepers: contact shading around them; painted-in beyond the 3D ones
   float ph = (fract((vTrack.y - ${(TIE_PITCH / 2).toFixed(2)}) / ${TIE_PITCH.toFixed(2)} + 0.5) - 0.5) * ${TIE_PITCH.toFixed(2)};
@@ -1564,7 +1574,7 @@ float bnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f
   bc *= mix(1., 0.9, (1. - smoothstep(0.4, 0.62, a)) * onTrack);
   // years of brake dust: every running line lies in its own brown band
   float dust = (1. - smoothstep(.95 + .5 * mv, 2.5, a)) * onTrack;
-  bc = mix(bc, dot(bc, vec3(.3, .5, .2)) * vec3(.92, .70, .60), dust * (.62 + .3 * mv));
+  bc = mix(bc, dot(bc, vec3(.3, .5, .2)) * vec3(.92, .70, .60), dust * (.50 + .25 * mv + .30 * ls));
   diffuseColor *= vec4(bc, 1.);`)
     .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps
       .replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale * (1. - smoothstep(5., 26., length(vViewPosition)));'));
@@ -1643,7 +1653,7 @@ function railStrips(xFn, z0, z1, off, prof, segLen) {
     (top ? head : web).push(g);
   }
   for (const [list, mat] of [[head, railHeadMat], [web, railWebMat]]) {
-    const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(list), mat);
+    const m = new THREE.Mesh(mergeGeos(list), mat);
     m.receiveShadow = true; scene.add(m); railBits.push(m);
   }
 }
@@ -1761,7 +1771,7 @@ const seats = (() => {
   for (const s of [-1, 1]) {
     add(new THREE.BoxGeometry(0.125, 0.012, 0.085).rotateZ(-s * 0.10).translate(s * 0.108, 0.392, 0), [0.105, 0.075, 0.055]); add(new THREE.BoxGeometry(0.05, 0.03, 0.12).translate(s * 0.182, 0.380, 0), [0.085, 0.065, 0.05]);
     add(new THREE.CylinderGeometry(0.021, 0.021, 0.026, 6, 1).translate(s * 0.118, 0.408, 0), [0.17, 0.125, 0.095]); add(new THREE.CylinderGeometry(0.010, 0.010, 0.05, 5, 1).translate(s * 0.118, 0.430, 0), [0.15, 0.12, 0.10]); }
-  const im = new THREE.InstancedMesh(BufferGeometryUtils.mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.35 }), MAX);
+  const im = new THREE.InstancedMesh(mergeGeos(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.35 }), MAX);
   im.count = 0; im.frustumCulled = false; im.receiveShadow = true; scene.add(im);
   const at = new THREE.Vector3(1e9, 0, 0), c = new THREE.Vector3(), d = new THREE.Vector3(), R = 14;
   return { im, update() {
@@ -2032,7 +2042,7 @@ const STAIRS = PLATFORMS.map(p => {
       [at(B(0.42, 0.025, 0.04), 0.62, y - 0.015), at(B(0.02, 0.62, 0.02), 0.62, y + 0.32), at(B(0.52, 0.025, 0.04), -0.66, y - 0.045), at(B(0.02, 0.62, 0.02), -0.66, y + 0.28)],
       [-1, 1].flatMap(s => [at(B(0.14, 0.20, 0.30), s * 1.30, PLAT_Y + 3.34), at(B(0.02, 0.5, 0.02), s * 1.30, PLAT_Y + 3.66)]),
       [at(new THREE.CylinderGeometry(0.075, 0.085, 0.07, 10), 0.1, PLAT_Y + 3.26), at(new THREE.SphereGeometry(0.06, 8, 5), 0.1, PLAT_Y + 3.22), at(B(0.03, 0.7, 0.03), 0.1, PLAT_Y + 3.62)]];
-    G.forEach((l, i) => { const q = new THREE.InstancedMesh(BufferGeometryUtils.mergeGeometries(l), i === 1 ? tubeMat : pipeMat, hung[i].length); hung[i].forEach((m, j) => q.setMatrixAt(j, m)); q.receiveShadow = true; scene.add(q); }); }
+    G.forEach((l, i) => { const q = new THREE.InstancedMesh(mergeGeos(l), i === 1 ? tubeMat : pipeMat, hung[i].length); hung[i].forEach((m, j) => q.setMatrixAt(j, m)); q.receiveShadow = true; scene.add(q); }); }
   // stairwells: a dark stepped opening with glass-and-steel balustrades
   {
     // granite panels with a dark coping, as round every stairwell of the older platforms
@@ -2049,7 +2059,7 @@ const STAIRS = PLATFORMS.map(p => {
       }
     });
     for (const [list, mat, cast] of [[rails, railMat, true], [caps, capMat, true]]) {
-      const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(list), mat);
+      const m = new THREE.Mesh(mergeGeos(list), mat);
       m.castShadow = cast; m.receiveShadow = true; scene.add(m); platBits.push(m);
     }
   }
@@ -2063,7 +2073,7 @@ const STAIRS = PLATFORMS.map(p => {
     for (const s of [-1, 1]) { for (let k = -2; k <= 2; k++) { B(dark, s * W / 2, 0.95, k * 4.2, 0.05, 0.9, 3.1); for (let j = 0; j < 6; j++) B(wall, s * (W / 2 + 0.03), 0.58 + j * 0.15, k * 4.2, 0.07, 0.045, 3.1); }
       for (let z = -L / 2 + 0.2; z <= L / 2; z += 2.16) B(dark, s * (W / 2 - 0.1), H + 0.55, z, 0.045, 1, 0.045); for (const y of [0.6, 1.05]) B(dark, s * (W / 2 - 0.1), H + y, 0, 0.04, 0.04, L - 0.3); }
     for (const [x, z] of [[-1.6, -6], [-1.6, -3.6], [1.8, 2], [1.8, 4.4], [1.8, 6.8]]) { B(wall, x, H + 0.75, z, 1.5, 1.15, 1.7); B(dark, x + 0.77, H + 0.8, z, 0.03, 0.8, 1.3); dark.push(new THREE.CylinderGeometry(0.52, 0.52, 0.05, 14).translate(X + x, Y0 + H + 1.35, z - 4)); }
-    for (const [l, c, m] of [[wall, 0x9ba19e, 0.25], [dark, 0x3b4043, 0.3]]) { const q = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(l), new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: m })); q.castShadow = q.receiveShadow = true; scene.add(q); platBits.push(q); }
+    for (const [l, c, m] of [[wall, 0x9ba19e, 0.25], [dark, 0x3b4043, 0.3]]) { const q = new THREE.Mesh(mergeGeos(l), new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: m })); q.castShadow = q.receiveShadow = true; scene.add(q); platBits.push(q); }
   }
   /* the Chuo Line's upper deck: a concrete slab carrying the 1・2 island
      and its two tracks over 3・4, on hammerhead piers that stand on the
@@ -2093,7 +2103,7 @@ const STAIRS = PLATFORMS.map(p => {
       const g2 = new THREE.ExtrudeGeometry(sh, { depth: 0.84, bevelEnabled: false }).translate(x, DECK + h, z - 0.42);
       piers.push(g1.toNonIndexed(), g2);
     }
-    const pm = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(piers), new THREE.MeshStandardMaterial({ color: 0xddd8ca, roughness: 0.75 }));      // painted, like every column down there
+    const pm = new THREE.Mesh(mergeGeos(piers), new THREE.MeshStandardMaterial({ color: 0xddd8ca, roughness: 0.75 }));      // painted, like every column down there
     pm.castShadow = pm.receiveShadow = true; scene.add(pm); platBits.push(pm);
     markOccluder(pm);
   }
@@ -2144,7 +2154,7 @@ const boardMats = [];                       // the overhead signs and departure 
     const info = PLAT_INFO[i];
     const mat = new THREE.MeshBasicMaterial({ map: signTex(info) }); boardMats.push(mat);
     // two single-sided faces back to back, so the text reads correctly from both ends
-    const boardGeo = BufferGeometryUtils.mergeGeometries([new THREE.PlaneGeometry(3.0, 0.8).translate(0, 0, 0.01),
+    const boardGeo = mergeGeos([new THREE.PlaneGeometry(3.0, 0.8).translate(0, 0, 0.01),
       new THREE.PlaneGeometry(3.0, 0.8).translate(0, 0, 0.01).rotateY(Math.PI)]);
     for (const dz of [-55, 55]) {
       let z = p.off + dz; for (const st of STAIRS[i]) { const b = boardZ(p, st); if (Math.abs(b - z) < 11) z = b + (z < b ? -11 : 11); }
@@ -2207,7 +2217,7 @@ const boardMats = [];                       // the overhead signs and departure 
       }
     }
   });
-  if (faces.length) scene.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(faces), boardMats[boardMats.length] = new THREE.MeshBasicMaterial({ map: atlas })));
+  if (faces.length) scene.add(new THREE.Mesh(mergeGeos(faces), boardMats[boardMats.length] = new THREE.MeshBasicMaterial({ map: atlas })));
   mergeStatic(depBits, scene);
 }
 
@@ -2242,8 +2252,8 @@ function treeGeo({ rx, ry, cy, n, size, flat = 0, seed = 7, trunk = 0.16, plain 
   // trunk with three limbs reaching into the crown (bark patch of the leaf sheet)
   const T = [new THREE.CylinderGeometry(trunk * 0.7, trunk * 1.15, cy - ry * 0.35, 6, 1, true).translate(0, (cy - ry * 0.35) / 2, 0)];
   if (!plain) for (let k = 0; k < 3; k++) { const a = k * 2.1 + 0.4, L = ry * 1.1; T.push(new THREE.CylinderGeometry(trunk * 0.22, trunk * 0.5, L, 4, 1, true).translate(0, L / 2, 0).rotateZ(0.5 + 0.12 * k).rotateY(a).translate(0, cy - ry * 0.55, 0)); }
-  const t = BufferGeometryUtils.mergeGeometries(T), nt = t.attributes.position.count; t.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(nt * 2).map((v, i) => (i % 2 ? 0.975 : 0.025)), 2)); t.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nt * 3).map((v, i) => [1.05, 0.72, 0.85][i % 3]), 3));
-  return BufferGeometryUtils.mergeGeometries([g, t]);
+  const t = mergeGeos(T), nt = t.attributes.position.count; t.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(nt * 2).map((v, i) => (i % 2 ? 0.975 : 0.025)), 2)); t.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nt * 3).map((v, i) => [1.05, 0.72, 0.85][i % 3]), 3));
+  return mergeGeos([g, t]);
 }
 function plantTrees(kind, list, parent, hue, rnd = Math.random) {       // list: [x, y, z, scale]
   const geo = treeGeo({ ...kind, n: Math.round(kind.n * 2.4), size: kind.size * 0.64 }), low = treeGeo(kind), far = treeGeo({ ...kind, n: Math.round(kind.n * 0.46), size: kind.size * 1.36, plain: true }), m = new THREE.Matrix4(), S = new THREE.Vector3(), c = new THREE.Color(), blocks = new Map();
@@ -2488,7 +2498,7 @@ const plazaRects = TPLAZAS.map(P => [P.x0, P.x1, P.z0, P.z1]), lawnRects = [-1, 
       for (let i = 0; i < 4; i++) { const [ax, az] = c[i], [bx, bz] = c[(i + 1) % 4], L = Math.hypot(bx - ax, bz - az), n = Math.round(L / 2.5), yaw = Math.atan2(bx - ax, bz - az);
         for (let k = 0; k < n; k++) { const px = ax + (bx - ax) * k / n, pz = az + (bz - az) * k / n; bits.push(new THREE.CylinderGeometry(0.03, 0.04, 0.75, 6).translate(px, 0.42, pz).toNonIndexed(), new THREE.SphereGeometry(0.055, 6, 5).translate(px, 0.82, pz).toNonIndexed());
           const h = L / n; for (const q of [-1, 1]) bits.push(new THREE.BoxGeometry(0.025, 0.025, h / 2 + 0.02).rotateX(q * 0.22).translate(0, 0.62, q * h / 4 + h / 2).rotateY(yaw).translate(px, 0, pz).toNonIndexed()); } } }
-    const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(bits), iron); m.castShadow = true; park.add(m); }
+    const m = new THREE.Mesh(mergeGeos(bits), iron); m.castShadow = true; park.add(m); }
   const paint = new THREE.MeshStandardMaterial({ color: 0xeeeee8, roughness: 0.8 });
   const kerbMat = worldMat(paverTex, 2.4, { color: 0xffffff, roughness: 0.9 });
   const rrShape = (x0, x1, z0, z1, r) => {            // rounded rect in shape space (x, -z)
@@ -2542,7 +2552,7 @@ const plazaRects = TPLAZAS.map(P => [P.x0, P.x1, P.z0, P.z1]), lawnRects = [-1, 
       gl.position.set(cw, 1.9, cd); const bl = new THREE.Mesh(new THREE.BoxGeometry(a1 - a0, 0.35, b1 - b0), new THREE.MeshStandardMaterial({ color: 0xc9cbc9, roughness: 0.6 })); bl.position.set(cw, 3.75, cd);
       const pg = []; for (let x = a0 + 1; x <= a1 - 0.9; x += (a1 - a0 - 2) / 5) for (const z of [b0 + 0.8, b1 - 0.8]) pg.push(new THREE.CylinderGeometry(0.11, 0.11, 3.5, 8).translate(x, 1.9, z));
       for (let x = a0 + 2.5; x <= a1 - 2.4; x += 1.5) for (const z of [b0 + 1.98, b1 - 1.98]) pg.push(new THREE.BoxGeometry(0.06, 3.4, 0.06).translate(x, 1.9, z));
-      const pp = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(pg.map(q => q.toNonIndexed())), canopyMat); for (const q of [gl, bl, pp]) { q.castShadow = q.receiveShadow = true; park.add(q); }
+      const pp = new THREE.Mesh(mergeGeos(pg.map(q => q.toNonIndexed())), canopyMat); for (const q of [gl, bl, pp]) { q.castShadow = q.receiveShadow = true; park.add(q); }
     }
     if (P.parking) {
       const [a0, a1, b0, b1] = P.parking;
@@ -2573,7 +2583,7 @@ const plazaRects = TPLAZAS.map(P => [P.x0, P.x1, P.z0, P.z1]), lawnRects = [-1, 
   zebraAcross(-137, -104, 10, true);           // across the north stub
   zebraAcross(-145, 98, 12, false);            // across the street to the south plaza
   zebraAcross(-137, -121 + 9, 10, true);
-  if (marks.length) { const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(marks), paint); m.receiveShadow = true; park.add(m); }
+  if (marks.length) { const m = new THREE.Mesh(mergeGeos(marks), paint); m.receiveShadow = true; park.add(m); }
   // tree lines along the plaza edges and the axis
   const rng = (() => { let s = 424242; return () => (s = s * 16807 % 2147483647) / 2147483647; })();
   const spots = [];
@@ -2671,7 +2681,7 @@ const WIRE_CONTACT = DECK + 6.0; // contact wire (what the pantograph touches)
     latticeLeg(list, xL, z, DECK, WIRE_TOP + 1.4, 0.45);
     latticeLeg(list, xR, z, DECK, WIRE_TOP + 1.4, 0.45);
     trussBeam(list, xL, xR, WIRE_TOP + 1.4, z, 0.9);
-    const merged = BufferGeometryUtils.mergeGeometries(list);
+    const merged = mergeGeos(list);
     const gantry = new THREE.Mesh(merged, steelMat);
     if (Math.abs(z) < 260) gantry.castShadow = true;
     detailGroup.add(gantry);
@@ -2720,7 +2730,7 @@ const WIRE_CONTACT = DECK + 6.0; // contact wire (what the pantograph touches)
       g.translate(x, (top + WIRE_CONTACT) / 2 + lineY(line, z) - DECK, z);
       drops.push(g);
     }
-    if (drops.length) detailGroup.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(drops), dropMat));
+    if (drops.length) detailGroup.add(new THREE.Mesh(mergeGeos(drops), dropMat));
   }
   for (const l of Object.keys(LINES)) { const [z0, z1] = lineSpan(l); catenary(l, z0, z1); }
   mergeStatic([...detailGroup.children], detailGroup, 400);
@@ -3324,7 +3334,7 @@ const station = new THREE.Group();
   // drum and a low eight-sided slate dome with round copper lucarnes ----
   const domeProf = [[10.9, 0], [10.95, 0.3], [10.6, 0.7], [10.1, 2.0], [9.0, 3.7], [7.3, 5.2], [5.0, 6.3], [2.6, 6.9], [1.5, 7.1]];
   const domeGeo = new THREE.LatheGeometry(domeProf.map(([r, y]) => new THREE.Vector2(r, y)), 8).toNonIndexed(); domeGeo.computeVertexNormals(); domeGeo.rotateY(Math.PI / 8);
-  const ribGeo = BufferGeometryUtils.mergeGeometries([...Array(8).keys()].map(i => { const a = i / 8 * Math.PI * 2 + Math.PI / 8; return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(domeProf.slice(1).map(([r, y]) => new THREE.Vector3(Math.sin(a) * (r + 0.05), y, Math.cos(a) * (r + 0.05)))), 12, 0.2, 5); }));
+  const ribGeo = mergeGeos([...Array(8).keys()].map(i => { const a = i / 8 * Math.PI * 2 + Math.PI / 8; return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(domeProf.slice(1).map(([r, y]) => new THREE.Vector3(Math.sin(a) * (r + 0.05), y, Math.cos(a) * (r + 0.05)))), 12, 0.2, 5); }));
   const canopyMat = new THREE.MeshStandardMaterial({ color: 0x6f665f, roughness: 0.5, metalness: 0.4, side: THREE.DoubleSide });
   for (const s of [-1, 1]) {
     const zc = s * 25 * P, x0 = -13.8, H = 17.2, xc = -2.4, hw = 7.2, ch = 6.0;
@@ -3916,7 +3926,7 @@ const cityFar = new THREE.Group();
     for (let i = 1; i < n; i++) { const z = zs[i], P = k => { const u = k / m * 2 - 1; return new THREE.Vector3(FORUM.xc(z) + u * (FORUM.hw(z) + 0.3), FORUM.h + 0.25 + rise(z) * (1 - u * u), z); }; for (let k = 0; k < m; k++) bar(P(k), P(k + 1), 0.45); for (const s of [-1, 1]) bits.push(new THREE.BoxGeometry(0.4, FORUM.h, 0.5).translate(FORUM.xc(z) + s * (FORUM.hw(z) + 0.15), FORUM.h / 2, z)); }
     for (const s of [-1, 1]) for (let i = 0; i < n; i++) bar(new THREE.Vector3(FORUM.xc(zs[i]) + s * (FORUM.hw(zs[i]) + 0.2), FORUM.h + 0.2, zs[i]), new THREE.Vector3(FORUM.xc(zs[i + 1]) + s * (FORUM.hw(zs[i + 1]) + 0.2), FORUM.h + 0.2, zs[i + 1]), 0.7);
     for (let y = 6; y < FORUM.h; y += 6) for (const s of [-1, 1]) for (let i = 0; i < n; i++) bar(new THREE.Vector3(FORUM.xc(zs[i]) + s * (FORUM.hw(zs[i]) + 0.08), y, zs[i]), new THREE.Vector3(FORUM.xc(zs[i + 1]) + s * (FORUM.hw(zs[i + 1]) + 0.08), y, zs[i + 1]), 0.22);
-    const ribs = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(bits), white); ribs.castShadow = ribs.receiveShadow = true; cityNear.add(ribs);
+    const ribs = new THREE.Mesh(mergeGeos(bits), white); ribs.castShadow = ribs.receiveShadow = true; cityNear.add(ribs);
     // halls A – D
     for (const [z0, z1, h] of [[375, 420, 56], [424, 462, 34], [466, 500, 30], [504, 553, 40]]) { const x1 = Math.min(FORUM.xc(z0) - FORUM.hw(z0), FORUM.xc(z1) - FORUM.hw(z1), FORUM.xc((z0 + z1) / 2) - FORUM.hw((z0 + z1) / 2)) - 7; if (x1 - FORUM.x0 > 9) { const seed = cityBox((FORUM.x0 + x1) / 2, (z0 + z1) / 2, x1 - FORUM.x0, z1 - z0, 0, h, FAM.stone); cityBox((FORUM.x0 + x1) / 2, (z0 + z1) / 2, (x1 - FORUM.x0) * 0.6, (z1 - z0) * 0.5, h, 3, FAM.plant, { seed }); } }
     blockPave.push([FORUM.x0 - 2, corridorEdges(FORUM.z0).left - 9, FORUM.z0 - 2, FORUM.z0 + 60], [FORUM.x0 - 2, corridorEdges(FORUM.z0 + 120).left - 9, FORUM.z0 + 60, FORUM.z0 + 120], [FORUM.x0 - 2, corridorEdges(FORUM.z1).left - 9, FORUM.z0 + 120, FORUM.z1 + 2]);
@@ -3933,7 +3943,7 @@ const cityFar = new THREE.Group();
     }
     const walk = []; for (const s of [-1, 1]) { const A = riverBank(s, RIVER_HW + 0.4), B = riverBank(s, RIVER_HW + 11), p = [], ix = []; A.forEach((a, i) => { p.push(a[0], 0, a[1], B[i][0], 0, B[i][1]); if (i) { const k = i * 2 - 2; ix.push(...(s > 0 ? [k, k + 2, k + 1, k + 1, k + 2, k + 3] : [k, k + 1, k + 2, k + 1, k + 3, k + 2])); } }); const w = new THREE.BufferGeometry(); w.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); w.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(p.length / 3 * 2), 2)); w.setIndex(ix); w.computeVertexNormals(); walk.push(w.toNonIndexed().translate(0, -0.032, 0)); }
     const geos = blockPave.map(([x0, x1, z0, z1, tl = 0, tr = 0], i) => { const g = new THREE.BoxGeometry(x1 - x0, 0.16, z1 - z0), P = g.attributes.position; for (let k = 0; k < P.count; k++) P.setX(k, P.getX(k) + P.getZ(k) * (P.getX(k) < 0 ? tl : tr)); return g.translate((x0 + x1) / 2, 0.08 + (i % 5) * 0.006, (z0 + z1) / 2); });
-    const pave = new THREE.Mesh(BufferGeometryUtils.mergeGeometries([...geos.map(g => g.toNonIndexed()), ...walk]), worldMat(paverTex, 2.4, { color: 0xd8d4cc, roughness: 0.92, side: THREE.DoubleSide }));
+    const pave = new THREE.Mesh(mergeGeos([...geos.map(g => g.toNonIndexed()), ...walk]), worldMat(paverTex, 2.4, { color: 0xd8d4cc, roughness: 0.92, side: THREE.DoubleSide }));
     pave.receiveShadow = true; pave.userData.noFade = true;
     cityFar.add(pave);
   }
@@ -3951,7 +3961,7 @@ const cityFar = new THREE.Group();
     gr.push(new THREE.BoxGeometry(460, 0.12, 2 * Z_END + 400).translate(-625, 0.06, 0));      // palace grounds
     gr.push(new THREE.BoxGeometry(80, 0.12, 32).translate(-352, 0.06, -8));        // the Gyoko-dori crossing
     for (const [list, mat] of [[g, water], [s2, stone], [gr, green]]) {
-      const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(list), mat);
+      const m = new THREE.Mesh(mergeGeos(list), mat);
       m.receiveShadow = true; m.userData.noFade = true; cityFar.add(m);
     }
     // pine clusters on the palace side
@@ -3990,9 +4000,9 @@ const cityFar = new THREE.Group();
       const [ax, az] = KKL[i], [bx, bz] = KKL[i + 1], len = Math.hypot(bx - ax, bz - az), ang = Math.atan2(bx - ax, bz - az); deckRun(ax, az, bx, bz, 20, 21, 4);
       for (let k = 17; k < len; k += 34) { const x = ax + (bx - ax) * k / len, z = az + (bz - az) * k / len, e = corridorEdges(z); if (x > e.left - 4 && x < e.right + 4) continue; rg.push(new THREE.BoxGeometry(2.4, 18.6, 2.4).translate(x, 9.3, z), new THREE.BoxGeometry(15, 1.6, 2.2).rotateY(ang).translate(x, 18.6, z)); }
     }
-    road.color.setHex(0x9b9a95); for (const [list, mat] of [[top, worldMat(asphaltTex, 5, { color: 0xb4b2ad, roughness: 0.95 })], [line, new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.8 })], [girder, new THREE.MeshStandardMaterial({ color: 0x6f8178, roughness: 0.6, metalness: 0.15 })]]) { const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(list), mat); m.receiveShadow = true; m.castShadow = list === girder; m.userData.noFade = true; cityFar.add(m); }
-    const wm = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(wg), water);
-    const rm = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(rg), road);
+    road.color.setHex(0x9b9a95); for (const [list, mat] of [[top, worldMat(asphaltTex, 5, { color: 0xb4b2ad, roughness: 0.95 })], [line, new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.8 })], [girder, new THREE.MeshStandardMaterial({ color: 0x6f8178, roughness: 0.6, metalness: 0.15 })]]) { const m = new THREE.Mesh(mergeGeos(list), mat); m.receiveShadow = true; m.castShadow = list === girder; m.userData.noFade = true; cityFar.add(m); }
+    const wm = new THREE.Mesh(mergeGeos(wg), water);
+    const rm = new THREE.Mesh(mergeGeos(rg), road);
     rm.castShadow = true; rm.receiveShadow = wm.receiveShadow = true;
     wm.userData.noFade = rm.userData.noFade = true;
     cityFar.add(wm, rm);
@@ -4040,14 +4050,14 @@ const cityFar = new THREE.Group();
       if (i % 2 === 0) for (const dx of [2, GR.w - 2])
         { mastGeo.push(new THREE.CylinderGeometry(0.35, 0.35, 27, 8).translate(hugX(zc) + dx, 13.5, zc)); POSTS.push([hugX(zc) + dx, zc, 0.35, 0, 27]); }
     }
-    const membrane = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(folds), new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.55, side: THREE.DoubleSide }));
+    const membrane = new THREE.Mesh(mergeGeos(folds), new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.55, side: THREE.DoubleSide }));
     // after dark it is lit from below: brightest in the valleys, by the floodlights on the masts
     membrane.material.customProgramCacheKey = () => 'membrane'; membrane.material.onBeforeCompile = sh => { patchStation(sh);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvUp = smoothstep(.2, -.6, normal.y) * (.62 + .38 * smoothstep(29.2, 27., position.y)) + .10;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUp;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += vec3(1., .93, .82) * vUp * .36 * uNight;'); };
     membrane.castShadow = membrane.receiveShadow = true;
     cityNear.add(membrane);
-    cityNear.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(mastGeo), new THREE.MeshStandardMaterial({ color: 0xd8d8d4, roughness: 0.5, metalness: 0.3 })));
+    cityNear.add(new THREE.Mesh(mergeGeos(mastGeo), new THREE.MeshStandardMaterial({ color: 0xd8d8d4, roughness: 0.5, metalness: 0.3 })));
   }
   // blocks the city left bare: small ones become coin car parks, larger ones pocket parks (trees round a lawn, a path, benches)
   { const G = 3, tar = [], line = [], sign = [], post = [], lawn = [], wood = [], wall = [], trees = []; let nth = 0;
@@ -4072,8 +4082,8 @@ const cityFar = new THREE.Group();
     const flatGeo = P => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(P.length).map((v, i) => (i % 3 === 1 ? 1 : 0)), 3)); return g; };
     const face = once(canvasTex(64, 96, (g, w, h) => { g.fillStyle = '#f2c21a'; g.fillRect(0, 0, w, h); g.fillStyle = '#16243c'; g.fillRect(5, 5, w - 10, 50); g.fillStyle = '#fff'; g.font = 'bold 46px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('P', w / 2, 31); g.fillStyle = '#16243c'; g.font = `bold 17px "Noto Sans CJK JP","Yu Gothic",sans-serif`; g.fillText('空車', w / 2, 74); }));
     for (const [g, mat] of [[tar.length && flatGeo(tar), worldMat(asphaltTex, 5, { color: 0x9a978f, roughness: 0.95 })], [line.length && flatGeo(line), new THREE.MeshStandardMaterial({ color: 0xe8e7e0, roughness: 0.85 })], [lawn.length && flatGeo(lawn), worldMat(grassTex, 2.4, { color: 0xb2bd98, roughness: 1 })],
-      [post.length && BufferGeometryUtils.mergeGeometries(post.map(q => q.toNonIndexed())), new THREE.MeshStandardMaterial({ color: 0xc8ccca, roughness: 0.5, metalness: 0.3 })], [wall.length && BufferGeometryUtils.mergeGeometries(wall), new THREE.MeshStandardMaterial({ color: 0xaaa59a, roughness: 0.85 })], [wood.length && BufferGeometryUtils.mergeGeometries(wood), new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.75 })],
-      [sign.length && BufferGeometryUtils.mergeGeometries(sign.map(([x, y, z]) => new THREE.BoxGeometry(0.9, 1.35, 0.16).translate(x, y, z))), new THREE.MeshStandardMaterial({ map: face, roughness: 0.4 })]]) if (g) { const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.userData.noFade = m.userData.noOcclude = true; cityFar.add(m); }
+      [post.length && mergeGeos(post.map(q => q.toNonIndexed())), new THREE.MeshStandardMaterial({ color: 0xc8ccca, roughness: 0.5, metalness: 0.3 })], [wall.length && mergeGeos(wall), new THREE.MeshStandardMaterial({ color: 0xaaa59a, roughness: 0.85 })], [wood.length && mergeGeos(wood), new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.75 })],
+      [sign.length && mergeGeos(sign.map(([x, y, z]) => new THREE.BoxGeometry(0.9, 1.35, 0.16).translate(x, y, z))), new THREE.MeshStandardMaterial({ map: face, roughness: 0.4 })]]) if (g) { const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.userData.noFade = m.userData.noOcclude = true; cityFar.add(m); }
     if (trees.length) plantTrees(TREE.street, trees, cityFar, 0.25);
   }
   // the Yaesu forecourt: a broad pavement under the GranRoof with the taxi rank along its kerb, a planted median,
@@ -4111,10 +4121,10 @@ const cityFar = new THREE.Group();
     // the words, in the direction of travel
     const words = once(canvasTex(256, 256, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#efeee8'; g.font = '700 100px "Noto Sans JP","Hiragino Sans",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; [...'タクシー'].forEach((c, i) => g.fillText(c === 'ー' ? '｜' : c, 64, 32 + i * 64)); [...'バス'].forEach((c, i) => g.fillText(c, 192, 64 + i * 128)); }));
     const word = (u, z, col, up) => { const g = new THREE.PlaneGeometry(2, 7).rotateX(-Math.PI / 2); if (!up) g.rotateY(Math.PI); const U = g.attributes.uv; for (let i = 0; i < U.count; i++) U.setX(i, (U.getX(i) + col) / 2); return g.translate(YF.x(u, z), -0.03, z); };
-    const wm = new THREE.Mesh(BufferGeometryUtils.mergeGeometries([word(YF.taxi, YF.zS - 8, 0, true), word(YF.taxi, YF.zS - 34, 0, true), word(YF.bay, YF.zN + 4, 1, false), word(YF.bay, YF.zS - 52, 1, false)]), new THREE.MeshStandardMaterial({ map: words, transparent: true, depthWrite: false, roughness: 0.9 })); wm.receiveShadow = true; wm.renderOrder = 1; cityNear.add(wm);
+    const wm = new THREE.Mesh(mergeGeos([word(YF.taxi, YF.zS - 8, 0, true), word(YF.taxi, YF.zS - 34, 0, true), word(YF.bay, YF.zN + 4, 1, false), word(YF.bay, YF.zS - 52, 1, false)]), new THREE.MeshStandardMaterial({ map: words, transparent: true, depthWrite: false, roughness: 0.9 })); wm.receiveShadow = true; wm.renderOrder = 1; cityNear.add(wm);
     const M = (c, ro, me = 0, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: ro, metalness: me, ...o });
     for (const [list, mat, cast] of [[slab, worldMat(paverTex, 2.4, { color: 0xe2ded4, roughness: 0.9 }), false], [kerb, worldMat(paverTex, 1.2, { color: 0xbdb9b0, roughness: 0.9 }), false], [stone, M(0x9d998f, 0.85), true], [dark, M(0x55585a, 0.7), true], [steel, M(0xc9cbc9, 0.45, 0.35), true], [wood, M(0x8a6a48, 0.7), false], [glass, M(0x9fb4bc, 0.1, 0.2, { transparent: true, opacity: 0.35, depthWrite: false }), false], [paint, M(0xe6e5de, 0.85), false], [yellow, M(0xd9b13a, 0.85), false], [near, M(0x2f7d46, 0.5), true]]) {
-      const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(list), mat); m.castShadow = cast; m.receiveShadow = true; m.userData.noFade = m.userData.noOcclude = true; cityNear.add(m); }
+      const m = new THREE.Mesh(mergeGeos(list), mat); m.castShadow = cast; m.receiveShadow = true; m.userData.noFade = m.userData.noOcclude = true; cityNear.add(m); }
   }
 
   cityBuild(cityNear, cityFar);
@@ -4128,8 +4138,8 @@ const cityFar = new THREE.Group();
         new THREE.BoxGeometry(s * 0.08, 0.1, s * 0.5).translate(x + s * 0.16, y + 0.35, z),
         new THREE.BoxGeometry(s * 0.32, 0.1, s * 0.08).translate(x, y + 0.35, z));
     }
-    const pm = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(pads), new THREE.MeshStandardMaterial({ color: 0x4f8f6a, roughness: 0.9 }));
-    const mm = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(marks), new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.8 }));
+    const pm = new THREE.Mesh(mergeGeos(pads), new THREE.MeshStandardMaterial({ color: 0x4f8f6a, roughness: 0.9 }));
+    const mm = new THREE.Mesh(mergeGeos(marks), new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.8 }));
     pm.receiveShadow = true;
     pm.userData.noFade = mm.userData.noFade = true;   // spread over the whole city
     cityNear.add(pm, mm);
@@ -4137,7 +4147,7 @@ const cityFar = new THREE.Group();
 
   // Yaesu redevelopment site: bare ground, site huts, two tower cranes
   {
-    const X0 = SITE.x0, X1 = SITE.x1, Z0 = SITE.z0, Z1 = SITE.z1, BX = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z), M = (list, mat) => { const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(list), mat); m.castShadow = m.receiveShadow = true; m.userData.noFade = true; cityNear.add(m); return m; };
+    const X0 = SITE.x0, X1 = SITE.x1, Z0 = SITE.z0, Z1 = SITE.z1, BX = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z), M = (list, mat) => { const m = new THREE.Mesh(mergeGeos(list), mat); m.castShadow = m.receiveShadow = true; m.userData.noFade = true; cityNear.add(m); return m; };
     M([BX(X1 - X0, 0.08, Z1 - Z0, (X0 + X1) / 2, 0.04, (Z0 + Z1) / 2)], worldMat(asphaltTex, 9, { color: 0xc4ad88, roughness: 1 })).castShadow = false;
     // white hoarding all round, a gate on the street side
     const fence = [], post = [];
@@ -4250,7 +4260,7 @@ const cityFar = new THREE.Group();
     // a bridge wherever a street meets the river
     { const deck = [], para = []; for (const e of edges) { let s0 = -1; for (let s = 0; s <= e.len + 2; s += 2) { const x = e.a.x + e.dx * Math.min(s, e.len), z = e.a.z + e.dz * Math.min(s, e.len), wet = s <= e.len && riverDist(x, z) < RIVER_HW + e.w * 0.5 + 2; if (wet && s0 < 0) s0 = s; if (!wet && s0 >= 0) { const l = s - s0 + 8, m = (s + s0) / 2, ang = Math.atan2(e.dx, e.dz), cx = e.a.x + e.dx * m, cz = e.a.z + e.dz * m; deck.push(new THREE.BoxGeometry(e.w + 5, 0.9, l).rotateY(ang).translate(cx, -0.47, cz)); const nb = [...new Set([...e.a.e, ...e.b.e])].filter(q => q !== e && Math.abs(q.dx * e.dx + q.dz * e.dz) < 0.8);
         for (const k of [-1, 1]) for (let q = -l / 2 + 1; q < l / 2; q += 2) { const px = cx + e.dx * q + e.dz * k * (e.w / 2 + 2.4), pz = cz + e.dz * q - e.dx * k * (e.w / 2 + 2.4); if (riverDist(px, pz) > RIVER_HW + 1 || nb.some(o => { const u = (px - o.a.x) * o.dx + (pz - o.a.z) * o.dz; return u > -o.w && u < o.len + o.w && Math.abs((px - o.a.x) * o.dz - (pz - o.a.z) * o.dx) < o.w / 2 + 2.6; })) continue; para.push(new THREE.BoxGeometry(0.36, 1.1, 2.02).rotateY(ang).translate(px, 0.5, pz)); } s0 = -1; } } }
-      if (deck.length) { const d = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(deck), worldMat(asphaltTex, 5, { roughness: 0.95 })), q = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(para.length ? para : [new THREE.BoxGeometry(0.1, 0.1, 0.1)]), new THREE.MeshStandardMaterial({ color: 0xa8a294, roughness: 0.9 })); for (const m of [d, q]) { m.castShadow = m.receiveShadow = true; m.userData.noFade = true; cityFar.add(m); } } }
+      if (deck.length) { const d = new THREE.Mesh(mergeGeos(deck), worldMat(asphaltTex, 5, { roughness: 0.95 })), q = new THREE.Mesh(mergeGeos(para.length ? para : [new THREE.BoxGeometry(0.1, 0.1, 0.1)]), new THREE.MeshStandardMaterial({ color: 0xa8a294, roughness: 0.9 })); for (const m of [d, q]) { m.castShadow = m.receiveShadow = true; m.userData.noFade = true; cityFar.add(m); } } }
     const live = edges.filter(e => e.a.e.length + e.b.e.length > 2);
     edges.forEach((e, i) => { e.id = i; });
 
@@ -4545,7 +4555,7 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
       }
       const paint = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.8 });
       for (const list of [dash, zebra]) if (list.length) {
-        const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(list), paint);
+        const m = new THREE.Mesh(mergeGeos(list), paint);
         m.receiveShadow = true; m.userData.noFade = m.userData.noOcclude = true; cityFar.add(m);
       }
       /* traffic signals (Japanese, horizontal: blue · yellow · red) on the far
@@ -4632,7 +4642,7 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
         }
         if (pipe.length) {
           const tex = canvasTex(256, 110, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = 'rgba(232,232,228,0)'; g.fillRect(0, 0, w, h); const bar = (y, k) => { const q = g.createLinearGradient(0, y, 0, y + k); q.addColorStop(0, '#f4f4f0'); q.addColorStop(0.45, '#dddcd6'); q.addColorStop(1, '#8f8f8a'); g.fillStyle = q; g.fillRect(0, y, w, k); }; bar(8, 9); bar(44, 8); const q = g.createLinearGradient(118, 0, 134, 0); q.addColorStop(0, '#a5a5a0'); q.addColorStop(0.4, '#f6f6f2'); q.addColorStop(1, '#8b8b86'); g.fillStyle = q; g.fillRect(118, 3, 15, h - 3); });
-          const mP = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(pipe), new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.5 })), mB = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(bed), new THREE.MeshStandardMaterial({ color: 0xa9a59b, roughness: 0.85 }));
+          const mP = new THREE.Mesh(mergeGeos(pipe), new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.5 })), mB = new THREE.Mesh(mergeGeos(bed), new THREE.MeshStandardMaterial({ color: 0xa9a59b, roughness: 0.85 }));
           { // the azaleas: leaves near by, plain blocks of the same green further off
             const near = hedgeGeo(-0.40, 0.40, 0, 0.44, -3.95, 3.95, 23), low = hedgeGeo(-0.38, 0.38, 0, 0.43, -3.93, 3.93, 23, true), by = new Map(), c = new THREE.Color();
             for (const m of leafy) { const k = Math.floor(m.elements[12] / 70) + ',' + Math.floor(m.elements[14] / 70); (by.get(k) || by.set(k, []).get(k)).push(m); }
@@ -4649,7 +4659,7 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
           asp.push(new THREE.PlaneGeometry(e.w, e.len + e.w * 0.6).rotateX(-Math.PI / 2).rotateY(yaw).translate((e.a.x + e.b.x) / 2, 0.2, (e.a.z + e.b.z) / 2));
         }
         if (asp.length) {
-          const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(asp), worldMat(asphaltTex, 5, { color: 0xc6c1b8, roughness: 0.95 }));
+          const m = new THREE.Mesh(mergeGeos(asp), worldMat(asphaltTex, 5, { color: 0xc6c1b8, roughness: 0.95 }));
           m.receiveShadow = true; m.userData.noFade = m.userData.noOcclude = true; cityFar.add(m);
         }
       }
@@ -4666,7 +4676,7 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
           for (let d = 4; d < e.len - 2; d += 9) treeP.push([e.a.x + e.dx * d + nx * (e.w / 2 + 2.2), e.a.z + e.dz * d + nz * (e.w / 2 + 2.2)]);
         }
         if (slabs.length) {
-          const m = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(slabs), worldMat(paverTex, 2.4, { color: 0xe4e0d8, roughness: 0.92 }));
+          const m = new THREE.Mesh(mergeGeos(slabs), worldMat(paverTex, 2.4, { color: 0xe4e0d8, roughness: 0.92 }));
           m.receiveShadow = true; m.userData.noFade = m.userData.noOcclude = true; cityFar.add(m);
           plantTrees(TREE.zelkova, treeP.map(([x, z]) => [x, 0.16, z, 0.8 + Math.random() * 0.35]), cityFar, 0.25);
         }
@@ -6081,8 +6091,8 @@ function bakeSlots(parts) {
     }
   }
   const slots = [...buckets.keys()].sort((a, b) => a - b);
-  const geos = slots.map(s => BufferGeometryUtils.mergeGeometries(buckets.get(s)));
-  return { geo: BufferGeometryUtils.mergeGeometries(geos, true), slots };
+  const geos = slots.map(s => mergeGeos(buckets.get(s)));
+  return { geo: mergeGeos(geos, true), slots };
 }
 // car material slots
 const S_SIDE_A = 0, S_ROOF = 1, S_PARTS = 2;
@@ -6156,7 +6166,7 @@ function pantoBake(profKey) {
 const glowGeoCache = {};
 function glowGeo(pts, r) {
   const k = pts.join() + r;
-  return glowGeoCache[k] || (glowGeoCache[k] = BufferGeometryUtils.mergeGeometries(pts.map(([x, y, z]) => new THREE.PlaneGeometry(2 * r, 2 * r).translate(x, y, z))));
+  return glowGeoCache[k] || (glowGeoCache[k] = mergeGeos(pts.map(([x, y, z]) => new THREE.PlaneGeometry(2 * r, 2 * r).translate(x, y, z))));
 }
 // Shinkansen full-width outer diaphragm: the cabin section, a touch
 // inset, bridging the gap between cars (no box poking out)
@@ -7181,7 +7191,7 @@ const gates = (() => {
   const one = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3();
   const setRow = (R, k) => { R.k = k; R.at.forEach(([x, y, z, yaw, s, hw], i) => { const d = s * (hw * 0.5 + k * hw * 0.94); E.set(0, yaw, 0); one.set(1, 1, hw); leaf.setMatrixAt(R.i0 + i, M.compose(pv.set(x + Math.sin(yaw) * d, y, z + Math.cos(yaw) * d), Q.setFromEuler(E), one)); }); leaf.instanceMatrix.needsUpdate = true; };
   for (const n in rows) setRow(rows[n], 0);
-  const solid = S.mesh(mat), lit = L.mesh(glow); solid.castShadow = solid.receiveShadow = true;
+  const solid = S.mesh(mat), lit = L.mesh(glow); for (const k of [S, L]) k.p = k.n = k.u = k.c = null; solid.castShadow = solid.receiveShadow = true;
   for (const o of [solid, lit]) { o.matrixAutoUpdate = false; props.add(o); }
   markOccluder(solid); occluderMeshes.push(lit);                    // (the glazed fronts block a view too)
   const want = {};
@@ -8403,9 +8413,9 @@ const cab = (() => {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCab;').replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       { float open = smoothstep(-.75, .25, vCab.y) * .5 + .5, up = clamp(inverseTransformDirection(normal, viewMatrix).y * .5 + .5, 0., 1.); reflectedLight.directDiffuse *= .20; reflectedLight.directSpecular *= .25; reflectedLight.indirectDiffuse *= .55 + .55 * up * open;
         float d = length((vCab - vec3(-.02, -.36, .98)) * vec3(.75, 1.5, 1.2)); totalEmissiveRadiance += diffuseColor.rgb * uNight * (vec3(.30, .40, .46) * exp(-d * d * 5.) * 1.5 + vec3(.030, .032, .036)); }`); };
-  m.customProgramCacheKey = () => 'driver'; g.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(parts), m));
+  m.customProgramCacheKey = () => 'driver'; g.add(new THREE.Mesh(mergeGeos(parts), m));
   const c = document.createElement('canvas'); c.width = 512; c.height = 320; const x = c.getContext('2d'), tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  const lit = new THREE.MeshBasicMaterial({ map: tex }); g.add(new THREE.Mesh(BufferGeometryUtils.mergeGeometries(SCR), lit));
+  const lit = new THREE.MeshBasicMaterial({ map: tex }); g.add(new THREE.Mesh(mergeGeos(SCR), lit));
   g.traverse(o => { if (o.isMesh) o.receiveShadow = false; o.frustumCulled = false; });
   const JA = '"Noto Sans CJK JP","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif', txt = (s, X, Y, f, col, al = 'left', mw) => { x.font = f; x.fillStyle = col; x.textAlign = al; x.fillText(s, X, Y, mw); }, bar = (col, X, Y, w, h) => { x.fillStyle = col; x.fillRect(X, Y, w, h); };
   function draw(v, t) {
@@ -9738,6 +9748,8 @@ function present(dt) {
   renderer.domElement.addEventListener('webglcontextrestored', again);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => { if (renderer.getContext().isContextLost()) again(); }, 2000); });
 }
+for (const l of scrap) l.length = 0; scrap = null;
+{ const big = new Map(); scene.traverse(o => { const g = o.geometry; if (g && g.attributes.position && g.attributes.position.count > 1500 && !o.isPoints) big.set(g, o); }); for (const g of big.keys()) lean(g); }
 animate();
 if (/[?&]debug\b/.test(location.search)) window.__sim = { occluderMeshes, station, sortNear, furniture, legs: GANTRY_LEGS, posts: POSTS, animate, present, signals, buffers, lineXAt, lineY,
   renderer, scene, camera, controls, trains, THREE, corridorEdges, placeCars, setTravel, cutU, lineBlocked, LINES, lineSpan, lineXAt, trunkOf, crowd, get traffic() { return traffic; }, PLATFORMS, platX, platTaper, platformOf,
