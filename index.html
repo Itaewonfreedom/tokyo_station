@@ -2701,7 +2701,7 @@ const WIRE_CONTACT = DECK + 6.0; // contact wire (what the pantograph touches)
   const wire = (color, r) => { const m = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false });
     m.onBeforeCompile = sh => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vThin;').replace('#include <begin_vertex>', `vec3 transformed = position; float wd = distance(cameraPosition, (modelMatrix * vec4(position, 1.)).xyz), wr = max(${r.toFixed(4)}, wd * .00055); transformed += normal * (wr - ${r.toFixed(4)}); vThin = ${r.toFixed(4)} / wr;`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vThin;').replace('#include <opaque_fragment>', 'diffuseColor.a *= clamp(vThin * 1.5 + .12, 0., 1.);\n#include <opaque_fragment>'); };
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vThin;').replace('#include <opaque_fragment>', 'diffuseColor.a *= clamp(vThin * 1.5 + .12, 0., 1.) * smoothstep(1.2, 4., 1. / gl_FragCoord.w);        // (a wire right at the lens would hang across the picture like a banner)\n#include <opaque_fragment>'); };
     m.customProgramCacheKey = () => 'wire' + r; return m; };
   const wireMat = wire(0x2b2e30, 0.016), dropMat = wire(0x3a3e41, 0.008);
   function catenary(line, zFrom, zTo) {
@@ -4330,7 +4330,7 @@ const cityFar = new THREE.Group();
       for (let x = C.x0 + 2.25; x < C.x1 - 1; x += 2.5) { spots.push([x, C.z0 + 3, Math.PI]); spots.push([x, C.z1 - 3, 0]); }
       const I = TPLAZAS[1].parking;
       if (I) for (let z = I[2] + 1.25; z < I[3]; z += 2.5) spots.push([I[0] + 2.6, z, Math.PI / 2]);
-      for (const p of PARKED) spots.push(p);
+      for (const p of PARKED) if (live.every(e => { const u = (p[0] - e.a.x) * e.dx + (p[1] - e.a.z) * e.dz, v = Math.abs((p[0] - e.a.x) * e.dz - (p[1] - e.a.z) * e.dx); return u < -6 || u > e.len + 6 || v > e.w / 2 + 1.5; }) && !spots.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < (Math.abs(p[1]) > 330 ? 5.4 : 2))) spots.push(p);          // (never on a street that is driven on)
       for (const [x, z, yaw] of spots) if (Math.random() < 0.72)
         cars.push(mk(Math.random() < 0.85 ? 'car' : 'van', { mode: 'park', px0: x, pz0: z, pyaw: yaw, vmax: 0 }));
     }
@@ -7853,7 +7853,7 @@ const dayFog = new THREE.Color(0xcfe4f7), nightFog = new THREE.Color(0x24232d);
 // late afternoon: warm only where the sun actually falls; the sky fill,
 // the haze and the shade stay neutral-to-cool (no orange cast)
 const duskTop = new THREE.Color(0x44639f), duskBot = new THREE.Color(0xe9c9a6), duskFog = new THREE.Color(0xcbbdb4);
-const SUN_DUSKC = new THREE.Color(0xff9a52), HEMI_SKY_K = new THREE.Color(0x8c9ab6), HEMI_GND_K = new THREE.Color(0x565252);
+const SUN_DUSKC = new THREE.Color(0xff9a52), HEMI_SKY_K = new THREE.Color(0x9ba0b0), HEMI_GND_K = new THREE.Color(0x565252);
 let baseExpo = 1;
 const _cloudK = new THREE.Vector3(1.0, 0.72, 0.52), _cloudN = new THREE.Vector3(0.05, 0.06, 0.09);
 function updateDayNight(dt) {
@@ -7876,7 +7876,7 @@ function updateDayNight(dt) {
   // sky does the rest, and the shadow map is not drawn at all
   sun.intensity = (3.1 + 0.7 * d) * (1 - b);
   sun.color.copy(SUN_DAY).lerp(SUN_DUSKC, d).lerp(SUN_MOON, b);
-  hemiLight.intensity = (HEMI_DAY + 0.6 * d) * (1 - b) + HEMI_NIGHT * b;
+  hemiLight.intensity = (HEMI_DAY + 0.95 * d) * (1 - b) + HEMI_NIGHT * b;
   hemiLight.color.copy(HEMI_SKY_D).lerp(HEMI_SKY_K, d).lerp(HEMI_SKY_N, b);
   hemiLight.groundColor.copy(HEMI_GND_D).lerp(HEMI_GND_K, d).lerp(HEMI_GND_N, b);
   skyUniforms.sunGlow.value = (1 + 0.7 * d) * (1 - b);
@@ -8497,7 +8497,7 @@ const cine = (() => {
     if (p.z > 164 && p.z < 252 && p.y < DECK + 4) { const o = p.x - depotX(p.z); if (o > -8 && o < 6.4) return false; }         // the depot
     if (p.y < DECK + 2.2 && Math.abs(p.z) > 190 && (p.x < e.left + 1.5 || p.x > e.right - 1.5)) return false;// parapet and cable trough
     if (p.y < DECK + 9.6) for (const [x, z] of GANTRY_LEGS) if (Math.abs(p.z - z) < 1.7 && (Math.abs(p.x - x) < 1.9 || (p.y > DECK + 7.2 && Math.abs(p.x - x) < 60))) return false;        // a mast, or the beam it carries
-    for (const l in LINES) { const [a, b] = lineSpan(l); if (p.z < a || p.z > b) continue; const y = lineY(l, p.z); if (p.y > y - 1.3 && p.y < y + 5.4 && Math.abs(p.x - lineXAt(l, p.z)) < 1.78) return false; }
+    for (const l in LINES) { const [a, b] = lineSpan(l); if (p.z < a || p.z > b) continue; const y = lineY(l, p.z); if (p.y > y - 1.3 && p.y < y + 5.4 && Math.abs(p.x - lineXAt(l, p.z)) < 1.78 || p.y > y && p.y < y + 7.4 && Math.abs(p.x - lineXAt(l, p.z)) < 0.7) return false; }
     for (const q of PLATFORMS) { if (p.z < q.z0 - 1 || p.z > q.z1 + 1) continue; const d = Math.abs(p.x - platX(q, p.z)), y = p.y - platY(q) - PLAT_Y; if (d < 2.75 * platTaper(q, p.z) && y > -2 && y < 0.35) return false; if ((q.c < 2 && !q.up || q.c >= 6) && d > 1.5 && d < 3.1 && y > -0.5 && y < 1.9) return false;        // nor inside the platform doors
       if (!q.roofless && Math.abs(d - 1.62) < 1.0 && y > 2.5 && y < 4.4) return false;                     // the lamp trays hang there
        if (d < 7.6 && y > 4.6 && y < 7.1) return false; if (d < 2.5 && y > 2.4 && y < 4.3) return false; }
@@ -8709,6 +8709,7 @@ const cine = (() => {
       for (const u of us) {
         const k = u * c.dur, s = t && t.group.visible ? ahead(t, k + 0.6) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p);
         if (!c.any && !free(_p) || inBrick(_p)) { bad = true; break; }
+        if (!c.away && c.kind === 'vantage' && (frameAt(t, s, G), _h.set(G.x, G.y + 2, G.z), roofed(_p, _h))) { bad = true; break; }
         if (c.away) { ok++; continue; }
         { const fv = c.fov(k, _t.distanceTo(_p)); if (gated(_p) || !c.ride && (walled(_p, _t, c.kind === 'bird' ? 0 : fv) || c.kind !== 'bird' && roofed(_p, _t) || screened(_p, _t, fv)) || (!c.ride || u > 0.8) && pillar(_p, _t, fv)) { bad = true; break; } if ((c.kind === 'bird' || c.kind === 'heli') && (crammed(_p, _t, fv, frameAt(t, s, G)) || (_h.set(G.x, G.y + 2, G.z), veiled(_p, _h, fv, 0.3) || roofed(_p, _h)))) { bad = true; break; } }
         if (!c.ride && noseBlocked(t, [_p.x, _p.y, _p.z], _t.x, _t.y, _t.z)) { if (u < 0.1) { bad = true; break; } continue; }
@@ -8785,7 +8786,7 @@ function startTransition(fromPos, fromTgt) {
   rig.trans = { p0: fromPos.clone(), t0: fromTgt.clone(), k: 0, dur: 1, first: true };
 }
 // from the air the operator opens up: the yard is far darker than the platforms
-function openUp() { const q = rig.key === 'cine' && !rig.manual && !rig.free ? cine.take : null, up = q && (q.kind === 'bird' || q.kind === 'heli') ? 1 : 0; renderer.toneMappingExposure = baseExpo * (1 + up * (0.75 * nightBlend + 0.3 * duskBlend)); }
+function openUp() { const q = rig.key === 'cine' && !rig.manual && !rig.free ? cine.take : null, up = q && (q.kind === 'bird' || q.kind === 'heli') ? 1 : 0; renderer.toneMappingExposure = baseExpo * (1 + up * (0.75 * nightBlend + 0.4 * duskBlend)); }
 function updateRig(dt, now) {
   // 1. who / what are we watching?
   if (!rig.selType) director(now);
