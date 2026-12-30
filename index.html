@@ -2110,7 +2110,7 @@ const STAIRS = PLATFORMS.map(p => {
       const g2 = new THREE.ExtrudeGeometry(sh, { depth: 0.84, bevelEnabled: false }).translate(x, DECK + h, z - 0.42);
       piers.push(g1.toNonIndexed(), g2);
     }
-    const pm = new THREE.Mesh(mergeGeos(piers), new THREE.MeshStandardMaterial({ color: 0xddd8ca, roughness: 0.75 }));      // painted, like every column down there
+    const pm = new THREE.Mesh(mergeGeos(piers), new THREE.MeshStandardMaterial({ map: concreteTex, color: 0xc9c6bc, roughness: 0.85 }));      // painted once, and a railway's age since
     pm.castShadow = pm.receiveShadow = true; scene.add(pm); platBits.push(pm);
     markOccluder(pm);
   }
@@ -3458,10 +3458,10 @@ vec3 cityRoof(vec2 q, vec2 hs, float s, int fam, vec2 W, inout float rough) {
   c *= 1. - .5 * (1. - smoothstep(.5, 1.3, e)); return mix(c, vec3(.36, .36, .34), clamp(.5 - (e - .42) / w, 0., 1.));
 }
 vec3 cityLamp(vec2 cell, float s, float face) {
-  float kind = hsh(vec3(s, 1.7, 3.1)), pF = kind < .24 ? .3 : kind < .5 ? .45 : kind < .82 ? .72 : .35, pZ = kind < .24 ? .35 : kind < .5 ? .8 : kind < .82 ? .55 : .5;
+  float kind = hsh(vec3(s, 1.7, 3.1)), pF = kind < .24 ? .5 : kind < .5 ? .58 : kind < .82 ? .78 : .52, pZ = kind < .24 ? .5 : kind < .5 ? .8 : kind < .82 ? .6 : .58;
   float band = floor(cell.y / (1. + floor(hsh(vec3(s, face, 5.3)) * 3.)));
   float zw = 3. + floor(hsh(vec3(s, face, cell.y + .5)) * 4.), zone = floor((cell.x + floor(hsh(vec3(s, cell.y, 9.1)) * zw)) / zw);
-  float on = step(hsh(vec3(s, face + 11., band)), pF) * step(hsh(vec3(s + face * 7., cell.y, zone)), pZ) * step(.08, hsh(vec3(cell, s + face)));
+  float on = step(fract(hsh(vec3(s, face + 11., 2.7)) + band * .618), pF) * step(hsh(vec3(s + face * 7., cell.y, zone)), pZ) * step(.08, hsh(vec3(cell, s + face)));
   float temp = clamp(hsh(vec3(s, 2.2, 7.7)) * .8 + (hsh(vec3(s, zone, cell.y * .37)) - .5) * .25, 0., 1.);
   vec3 c = temp < .5 ? mix(vec3(1., .72, .42), vec3(1., .88, .70), temp * 2.) : mix(vec3(1., .88, .70), vec3(.90, .94, .92), temp * 2. - 1.);
   return c * on * (.5 + .5 * hsh(vec3(zone, s, cell.y + face)));
@@ -7899,7 +7899,7 @@ const dayFog = new THREE.Color(0xcfe4f7), nightFog = new THREE.Color(0x24232d);
 // late afternoon: warm only where the sun actually falls; the sky fill,
 // the haze and the shade stay neutral-to-cool (no orange cast)
 const duskTop = new THREE.Color(0x44639f), duskBot = new THREE.Color(0xe9c9a6), duskFog = new THREE.Color(0xcbbdb4);
-const SUN_DUSKC = new THREE.Color(0xff9a52), HEMI_SKY_K = new THREE.Color(0x9ba0b0), HEMI_GND_K = new THREE.Color(0x565252);
+const SUN_DUSKC = new THREE.Color(0xffb27c), HEMI_SKY_K = new THREE.Color(0x9ba0b0), HEMI_GND_K = new THREE.Color(0x565252);
 let baseExpo = 1;
 const _cloudK = new THREE.Vector3(1.0, 0.72, 0.52), _cloudN = new THREE.Vector3(0.05, 0.06, 0.09);
 function updateDayNight(dt) {
@@ -8560,8 +8560,14 @@ const cine = (() => {
       const o = Math.abs(Math.atan2(((x - P.x) * dz - (z - P.z) * dx) / L, a)) / hf, w = 2 * rad / a / hf; return w > 0.16 ? o < 0.5 * (0.5 + soft * 0.5) + w / 2 : w > 0.05 ? o < 0.24 * soft + w / 2 : o < 0.05 * soft + w / 2; };
     for (const [x, z, rad, y0, y1] of POSTS) if (Math.abs(x - P.x) < 80 && Math.abs(z - P.z) < 80 && hit(x, z, rad, y0, y1)) return true;
     for (const [x, z] of GANTRY_LEGS) if (Math.abs(z - P.z) < 80 && hit(x, z, 0.4, DECK, DECK + 9)) return true;
-    for (let i = 1; i < 14; i++) { const u = i / 14, x = P.x + dx * u, y = P.y + (T.y - P.y) * u, z = P.z + dz * u; if (z < LINES.CH1.buf + 10 && z > -620) { const Y = lineY('CH1', z); if (Y > DECK + 1.5 && y > Y - 1.4 && y < Y + 1.2 && Math.abs(x - (lineXAt('CH1', z) + lineXAt('CH2', z)) / 2) < 6.9) return true; } }
+    if (chuoOver(P, T)) return true;
     if (roadOver(P, T)) return true;      // the expressways over the yard
+    return false;
+  }
+  // does the raised Chuo line cross the line of sight?
+  function chuoOver(P, T) {
+    for (const o of [-1, 0, 1.1]) { let u = 0.5, z = T.z; for (let i = 0; i < 3; i++) { u = (lineY('CH1', clamp(z, -620, LINES.CH1.buf)) + o - P.y) / ((T.y - P.y) || 1e-6); z = P.z + (T.z - P.z) * clamp(u, 0, 1); }
+      if (u > 0 && u < 1 && z < LINES.CH1.buf + 10 && z > -620 && lineY('CH1', z) > DECK + 1.5 && Math.abs(P.x + (T.x - P.x) * u - (lineXAt('CH1', z) + lineXAt('CH2', z)) / 2) < 6.9) return true; }
     return false;
   }
   // does the deck of an expressway cross the line of sight?
@@ -8587,7 +8593,7 @@ const cine = (() => {
     for (const j of [-1, 1]) for (const i of [-1, 1]) { const a = i * 0.84 * hh, b = j * 0.75 * vh, x = P.x + (fx + rx * a + ux * b) * far, z = P.z + (fz + rz * a + uz * b) * far; X0 = Math.min(X0, x); X1 = Math.max(X1, x); Z0 = Math.min(Z0, z); Z1 = Math.max(Z1, z); }
     const near = HOUSES.filter(h => h[0] < X1 && h[1] > X0 && h[2] < Z1 && h[3] > Z0); if (!near.length) return false;
     for (let j = -1; j <= 1; j++) for (let i = -2; i <= 2; i++) { const a = i * 0.42 * hh, b = j * 0.75 * vh, vx = fx + rx * a + ux * b, vy = fy + uy * b, vz = fz + rz * a + uz * b;
-      for (const [x0, x1, z0, z1, y0, y1, O] of near) { const ax = (x0 - P.x) / (vx || 1e-6), bx = (x1 - P.x) / (vx || 1e-6), ay = (y0 - P.y) / (vy || 1e-6), by = (y1 - P.y) / (vy || 1e-6), az = (z0 - P.z) / (vz || 1e-6), bz = (z1 - P.z) / (vz || 1e-6), p = Math.max(Math.min(ax, bx), Math.min(ay, by), Math.min(az, bz), 0), q = Math.min(Math.max(ax, bx), Math.max(ay, by), Math.max(az, bz), L * 1.15); if (p < q && (!O || inOutline(O, P.x + vx * (p + q) / 2, P.z + vz * (p + q) / 2))) { hit++; break; } } }
+      for (const [x0, x1, z0, z1, y0, y1, O] of near) { const ax = (x0 - P.x) / (vx || 1e-6), bx = (x1 - P.x) / (vx || 1e-6), ay = (y0 - P.y) / (vy || 1e-6), by = (y1 - P.y) / (vy || 1e-6), az = (z0 - P.z) / (vz || 1e-6), bz = (z1 - P.z) / (vz || 1e-6), p = Math.max(Math.min(ax, bx), Math.min(ay, by), Math.min(az, bz), 0), q = Math.min(Math.max(ax, bx), Math.max(ay, by), Math.max(az, bz), L * 1.15); if (p < q && (!O || inOutline(O, P.x + vx * (p + q) / 2, P.z + vz * (p + q) / 2))) { hit += Math.abs(i) === 2 ? 0.5 : 1; break; } } }        // a wall down the side of the picture is the street the line runs through
     return hit > 3;
   }
   // from above: is the subject under a platform roof?
@@ -8674,14 +8680,14 @@ const cine = (() => {
     },
     // a helicopter on a long lens
     heli(t) {
-      if (Math.abs((frameAt(t, ahead(t, 3), F), F.z)) < 160) return null;
+      const T = openRun(t); if (T < 5) return null;
       const sg = runSign(t), r = R(75, 150), alt = R(34, 78), az = R(0, 6.28), da = R(0.6, 2.4) * RAD * sgn(), f = R(15, 26), back = R(0, 45), lag = R(-2, 3); let ax = 0, az0 = 0, ay = 0, init = false;
-      return { dur: R(6, 10), stiff: 2.2, hand: 0.08, pos: (k, s, P) => { frameAt(t, s - sg * back, G); if (!init) { ax = G.x; az0 = G.z; ay = G.y; init = true; } P.set(G.x + Math.cos(az + da * k) * r + G.fx * lag * k, G.y + alt, G.z + Math.sin(az + da * k) * r + G.fz * lag * k); void ax; void ay; void az0; }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
+      return { dur: Math.min(R(7, 12), T), stiff: 2.2, hand: 0.08, pos: (k, s, P) => { frameAt(t, s - sg * back, G); if (!init) { ax = G.x; az0 = G.z; ay = G.y; init = true; } P.set(G.x + Math.cos(az + da * k) * r + G.fx * lag * k, G.y + alt, G.z + Math.sin(az + da * k) * r + G.fz * lag * k); void ax; void ay; void az0; }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
     },
     // straight up: a drone over the line, keeping station with the train
     bird(t) {
-      if (Math.abs((frameAt(t, ahead(t, 3), F), F.z)) < 175) return null;       // from above there is nothing to see under the canopies
-      const low = Math.random() < 0.68, sg = runSign(t), alt = low ? R(17, 32) : R(30, 58), fore = low ? (Math.random() < 0.72 ? R(38, 88) : -R(48, 95)) : R(-15, 55), side = sgn(), lat = low ? R(8, 30) : R(6, 34), dur = R(7, 11), f = low ? R(28, 42) : R(34, 48), back = low ? (fore > 0 ? R(8, 40) : -R(10, 45)) : R(4, 60), slip = R(-3, 3), climb = low ? R(-0.5, 1.6) : R(-0.8, 1.2);      // mostly oblique, the line running off to the skyline
+      const T = openRun(t); if (T < 5) return null;       // from above there is nothing to see under the canopies
+      const low = Math.random() < 0.68, sg = runSign(t), alt = low ? R(17, 32) : R(30, 52), fore = low ? (Math.random() < 0.78 ? R(38, 96) : -R(48, 95)) : R(42, 115), side = sgn(), lat = low ? R(8, 30) : R(6, 34), dur = Math.min(R(8, 13), T), f = low ? R(28, 42) : R(34, 48), down = Math.atan(alt / Math.abs(fore)) - R(0.12, 0.66) * f / 2 * RAD, back = Math.sign(fore) * clamp(down > 0.02 ? alt / Math.tan(down) - Math.abs(fore) : 90, 4, 90), slip = R(-3, 3), climb = low ? R(-0.5, 1.6) : R(-0.8, 1.2);      // mostly oblique, the line running off to the skyline
       return { dur, stiff: 2.4, hand: 0, pos: (k, s, P) => { frameAt(t, s + sg * (fore + slip * k), G); const e = corridorEdges(G.z), [px, pz] = off(G, side); P.set(clamp(G.x + px * lat, e.left - 2, e.right + 2), G.y + alt + climb * k, G.z + pz * lat); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
     },
     // someone waiting on the platform
@@ -8747,12 +8753,17 @@ const cine = (() => {
     for (const k of bans) delete w[k]; dealt.slice(-3).forEach((k, i, a) => { if (w[k]) w[k] *= i === a.length - 1 ? 0 : i === a.length - 2 ? (k === 'bird' || k === 'heli' ? 0.7 : 0.25) : (k === 'bird' || k === 'heli' ? 1 : 0.6); });
     let sum = 0; for (const k in w) sum += w[k]; let r = Math.random() * sum; for (const k in w) if ((r -= w[k]) <= 0) return k; return Object.keys(w)[0];
   }
+  // for how long, from the next cut on, does the front of the train stay out in the open?
+  const openRun = t => { const d0 = untilCut(); let d = 0; for (; d < 13; d += 1) if (Math.abs((frameAt(t, ahead(t, d0 + d + 0.6), F), F.z)) < 172) break; return d; };
+  const airy = c => !!c && (c.kind === 'bird' || c.kind === 'heli'); let aged = 0;
+  const untilCut = () => S.take ? clamp((S.cutIn || (airy(S.take) ? S.take.dur : Math.min(4.5, S.take.dur))) - S.k, 0.6, 8) : 0.6;          // the take is for when it goes on, not for now
+  const holds = (c, t) => [0.02, 0.97, 0.5, 0.25, 0.75].every(u => { const k = u * c.dur, s = ahead(t, k + untilCut()); c.pos(k, s, _p); c.aim(k, s, _t, _p); if (!free(_p) || _p.y - _t.y > 1.05 * Math.hypot(_p.x - _t.x, _p.z - _t.z) || crammed(_p, _t, c.fov(k), frameAt(t, s, G)) || Math.abs(G.z) < 165 || Math.abs(_p.z) < 150) return false; _h.set(G.x, G.y + 2, G.z); if (veiled(_p, _h, c.fov(k), 0.3) || walled(_p, _t, c.kind === 'bird' ? 0 : c.fov(k))) return false; frameAt(t, s - runSign(t) * Math.min(30, t.len * 0.3), G); _h.set(G.x, G.y + 2, G.z); return !chuoOver(_p, _h) && !roadOver(_p, _h); });
   // from the air most draws look into a house or lose the face of the train: draw a few, and put forward one that holds up at both ends and in the middle
   function sky(kind, t) {
     let c = null;
-    for (let n = 0; n < 7; n++) {
+    for (let n = 0; n < 32; n++) {
       c = make[kind](t); if (!c) return null; c.kind = kind;
-      if ([0.02, 0.5, 0.97].every(u => { const k = u * c.dur, s = ahead(t, k + 0.6); c.pos(k, s, _p); c.aim(k, s, _t, _p); return free(_p) && !crammed(_p, _t, c.fov(k), frameAt(t, s, G)); })) break;
+      if (holds(c, t)) break;
     }
     return c;
   }
@@ -8769,7 +8780,7 @@ const cine = (() => {
       let ok = 0, bad = false;
       const us = c.kind === 'bird' || c.kind === 'heli' ? [0.02, 0.18, 0.34, 0.5, 0.66, 0.82, 0.97] : c.where === 'stand' ? [0.02, 0.3, 0.62, 0.96] : [0.04, 0.45, 0.85];
       for (const u of us) {
-        const k = u * c.dur, s = t && t.group.visible ? ahead(t, k + 0.6) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p);
+        const k = u * c.dur, s = t && t.group.visible ? ahead(t, k + (airy(c) ? untilCut() : 0.6)) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p);
         if (!c.any && !free(_p) || inBrick(_p)) { bad = true; break; }
         if (!c.away && c.kind === 'vantage' && (frameAt(t, s, G), _h.set(G.x, G.y + 2, G.z), roofed(_p, _h))) { bad = true; break; }
         if (c.away) { ok++; continue; }
@@ -8788,6 +8799,7 @@ const cine = (() => {
   const keyOf = t => (t ? trains.indexOf(t) : -1) + sit(t);
   function think(t) {
     const key = keyOf(t); if (S.planFor !== key) { S.plan = planner(t, sit(t)); S.planFor = key; S.next = null; }
+    if (airy(S.next) && ++aged % 10 === 0 && !holds(S.next, t)) { S.next = S.plan = null; S.planFor = key; S.plan = planner(t, sit(t)); }      // planned for a train that has run on since: think again
     if (S.plan && !S.next) { const r = S.plan.next(); if (r.done) { S.plan = null; S.next = r.value || null; if (!r.value) S.planFor = ''; } }
   }
   function cut(t) {
@@ -8811,7 +8823,8 @@ const cine = (() => {
         if (!c.away && live && sit(t) !== c.where && !S.cutIn && !(c.kind === 'platform' || (c.kind === 'cab' && c.where !== 'come'))) S.cutIn = S.k + R(0.5, 1.8);              // cut on the action
         if (S.hid > 1.0 || S.k > c.dur) S.cutIn = S.cutIn || S.k; if (!live && !c.away) S.cutIn = 0.01;
       }
-      if (S.next && (!c || (S.cutIn && S.k >= S.cutIn))) cut(t);
+      if (c && airy(S.next) && !airy(c) && !S.cutIn && S.k > 4.5) S.cutIn = S.k;          // the drone is over the train: go to it
+      if (S.next && (!c || (S.cutIn && S.k >= S.cutIn))) { if (airy(S.next) && !holds(S.next, t)) S.next = null, S.planFor = ''; else cut(t); }
       const q = S.take; if (!q || (!q.away && !(q.train && q.train.group.visible))) return false; if (S.k > q.dur + 6) { S.take = null; return false; }
       S.k += dt; const k = S.k, tr = q.away ? null : q.train, s = tr ? (S.sg > 0 ? tr.sHead : tr.sHead - tr.len) : 0; 
       // it is about to leave the other way: hold the picture until the cut (everything measured from the leading end has just swapped ends)
@@ -8854,7 +8867,7 @@ let irisNow = 1; const irisAt = new THREE.Vector3(1e6, 0, 0);
 const roofOver = p => PLATFORMS.some(q => { if (q.roofless || p.z < q.z0 + 4 || p.z > q.z1 - 4) return false; const y = p.y - platY(q) - PLAT_Y; return y < 5.4 && y > -3 && Math.abs(p.x - platX(q, p.z)) < 7.6 * Math.max(0.6, platTaper(q, p.z)); });
 function openUp(dt = 0.016) {
   const q = rig.key === 'cine' && !rig.manual && !rig.free ? cine.take : null, up = q && (q.kind === 'bird' || q.kind === 'heli') ? 1 : 0, roof = !up && roofOver(camera.position) ? 1 : 0;
-  const want = 1 + up * (0.75 * nightBlend + 0.4 * duskBlend) + roof * 0.30 * (1 - nightBlend) * (1 - 0.4 * duskBlend), cut = camera.position.distanceToSquared(irisAt) > 900; irisAt.copy(camera.position);
+  const want = 1 + up * (0.75 * nightBlend + 0.65 * duskBlend) + roof * 0.30 * (1 - nightBlend) * (1 - 0.4 * duskBlend), cut = camera.position.distanceToSquared(irisAt) > 900; irisAt.copy(camera.position);
   irisNow = cut ? want : irisNow + (want - irisNow) * (1 - Math.exp(-dt * 2.2)); renderer.toneMappingExposure = baseExpo * irisNow;
 }
 function updateRig(dt, now) {
