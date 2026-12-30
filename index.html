@@ -3124,7 +3124,14 @@ const station = new THREE.Group();
   // stone and copper join in the evening light
   const upBy = (m, k) => { m.onBeforeCompile = sh => { patchStation(sh);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP;\nvarying vec3 vON;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvOP = position; vON = normal;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FACADE_GLSL).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * fcUp(vOP, normalize(vON), 3.4) * uNight * uNight * ${k.toFixed(2)};`); }; m.customProgramCacheKey = () => 'uplit' + k; return m; };
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FACADE_GLSL).replace('#include <map_fragment>', m === stoneMat ? `#include <map_fragment>
+  { // dressed granite: courses of blocks, each its own grey or a little ochre, rain streaks down from the ledges, soot on what lies flat
+    vec3 n = normalize(vON), p = vOP; bool side = abs(n.x) > abs(n.z); float fu = side ? p.z : p.x, flatK = smoothstep(.80, .97, max(abs(n.x), abs(n.z))), wu = max(fwidth(fu), 1e-4), wy = max(fwidth(p.y), 1e-4);
+    float row = floor(p.y / .46), bu = fu / .92 + .5 * mod(row, 2.), near = 1. - smoothstep(.10, .5, max(wu, wy)), h = fcH(vec2(floor(bu), row) + (side ? 0. : 31.));
+    float jo = 1. - (1. - fcP(bu, 1., 0., .014, wu / .92)) * (1. - fcP(p.y / .46, 1., 0., .026, wy / .46));
+    vec3 c = diffuseColor.rgb; c *= mix(1., (.90 + .15 * h) * (1. - .42 * jo), flatK * near); c = mix(c, c * vec3(1.06, .97, .80), flatK * near * step(.84, h) * .8);
+    float q = floor(fu * 7.), f = smoothstep(0., 1., fract(fu * 7.)), st = mix(fcH(vec2(q, floor(p.y / 2.6))), fcH(vec2(q + 1., floor(p.y / 2.6))), f) * smoothstep(0., 1.6, mod(p.y, 2.6)) * smoothstep(.25, .08, wu);
+    c *= 1. - .26 * smoothstep(.45, .95, st) * step(abs(n.y), .5); c *= n.y > .6 ? .74 : n.y < -.5 ? .70 : 1.; diffuseColor.rgb = c; }` : '#include <map_fragment>').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * fcUp(vOP, normalize(vON), 3.4) * uNight * uNight * ${k.toFixed(2)};`); }; m.customProgramCacheKey = () => (m === stoneMat ? 'granite' : 'uplit') + k; return m; };
   upBy(stoneMat, 0.95);
   const slateMat = new THREE.MeshStandardMaterial({ color: 0x46484e, roughness: 0.82, metalness: 0.0 });
   // natural slates in courses, each a slightly different grey, a dark edge under every course
