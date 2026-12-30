@@ -4714,7 +4714,7 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
        platforms, one instanced mesh. */
     {
       const peds = [];
-      for (let i = 0; i < 360 && live.length; i++) {
+      for (let i = 0; i < 480 && live.length; i++) {
         const e = nearer();
         peds.push({ mode: 'walk', e, fwd: Math.random() < 0.5, s: Math.random() * e.len, side: Math.random() < 0.5 ? 1 : -1,
           v: 1.1 + Math.random() * 0.5, look: makeLook(), ph: Math.random() * 6, lat: Math.random() });
@@ -4739,7 +4739,7 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
       // the Yaesu pavement: along the shops, to and from the taxi rank; and on the bus island
       for (let i = 0; i < 74; i++) { const on = i < 10 ? YF.docks[i % 2] : null, at = z => on ? YF.x(YF.dock[0] + 0.5 + Math.random() * 0.4, z) : i % 3 ? lerp(hugX(z) + GR.w * 0.72 + 1.6, YF.x(YF.kerb - 2.2, z), Math.random()) : YF.x(YF.kerb - 2.2 - Math.random() * 2, z), z0 = on ? on[0] + 2 : GR.z0 + 4, z1 = on ? on[1] - 2 : GR.z1 - 4, a = z0 + Math.random() * (z1 - z0), b = i % 4 || on ? z0 + Math.random() * (z1 - z0) : a + (Math.random() - 0.5) * 12, end = Math.min(z1, Math.max(z0, b)), roam = () => { const z = z0 + Math.random() * (z1 - z0); return i % 4 || on ? [at(z), z] : [hugX(z) + GR.w * 0.72 + 1.2, z]; };
         peds.push({ mode: 'plaza', a: [at(a), a], b: i % 4 || on ? [at(end), end] : [hugX(end) + GR.w * 0.72 + 1.2, end], y0: 0.17, roam, k: Math.random(), v: 1.0 + Math.random() * 0.4, look: makeLook(), ph: Math.random() * 6, dir: Math.random() < 0.5 ? 1 : -1, j: on ? 0 : (Math.random() - 0.5) * 2 }); }
-      const figs = makePeople(380, cityNear);
+      const figs = makePeople(560, cityNear);
       // where a sidewalk walker is: edge, along-distance, side → world x/z and unit vectors
       const latOf = (E, l) => E.ts || E.paved ? 0.6 + l * 1.4 : E.a.x < 0 ? 0.1 + l * 2.2 : 0.1 + l * 0.55;
       const pedPos = (E, fwd, s, side, lat) => {
@@ -4778,8 +4778,24 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
         }
         p.x = here.x; p.z = here.z; p.q = q; p.go = false;
       }
+      // the town is large and its people few: whoever is far from the camera turns up again in the streets round it, all at
+      // once when the picture cuts, otherwise one by one and only out of sight
+      const last = new THREE.Vector3(1e6, 0, 0), walkers = peds.filter(p => p.mode === 'walk'); let turn = 0, near = [], nearT = 0;
+      const gather = dt => {
+        const c = camera.position, jump = c.distanceToSquared(last) > 1600; last.copy(c);
+        if (jump || (nearT -= dt) <= 0) { nearT = 1.5; near = live.filter(e => { const u = Math.min(e.len, Math.max(0, (c.x - e.a.x) * e.dx + (c.z - e.a.z) * e.dz)); return Math.hypot(c.x - e.a.x - e.dx * u, c.z - e.a.z - e.dz * u) < 120; }); }
+        if (near.length < 2) return;
+        let L = 0; for (const e of near) L += e.len; const want = Math.min(walkers.length, L * 0.26), R2 = 210 * 210; let here = 0; for (const p of walkers) { const dx = (p.lx ?? 0) - c.x, dz = (p.lz ?? 0) - c.z; if (dx * dx + dz * dz < R2) here++; }
+        for (let k = jump ? walkers.length : 6; k > 0 && here < want; k--) {
+          const p = walkers[turn = (turn + 1) % walkers.length], dx = (p.lx ?? 0) - c.x, dz = (p.lz ?? 0) - c.z; if (dx * dx + dz * dz < R2) continue;
+          let q = Math.random() * L, e = near[0]; for (const o of near) { e = o; if ((q -= o.len) <= 0) break; }
+          const fwd = Math.random() < 0.5, side = Math.random() < 0.5 ? 1 : -1, at = Math.random() * e.len, w = pedPos(e, fwd, at, side, p.lat), X = w.x - c.x, Z = w.z - c.z, D = Math.hypot(X, Z);
+          if (D > 190 || w.x > 118 && w.x < 150 && w.z > -10 && w.z < 165 || !jump && D < 150 && sight.sees(X, 1 - c.y, Z, Math.hypot(X, Z, c.y), 3)) continue;
+          Object.assign(p, { e, fwd, side, s: at, q: null, next: null, go: false, lx: w.x, lz: w.z, yaw: Math.atan2(e.dx * (fwd ? 1 : -1), e.dz * (fwd ? 1 : -1)) }); here++;
+        }
+      };
       const pedUpdate = dt => {
-        figs.begin();
+        figs.begin(); gather(dt);
         peds.forEach((p, i) => {
           let x, z, y = 0.16;
           if (p.mode === 'stand') { figs.put(p.x, 0.08, p.z, p.yaw, p.ph, 0, p.look); return; }
