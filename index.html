@@ -8624,6 +8624,10 @@ const cine = (() => {
       if (u > 0 && u < 1 && z < LINES.CH1.buf + 10 && z > -620 && lineY('CH1', z) > DECK + 1.5 && Math.abs(P.x + (T.x - P.x) * u - (lineXAt('CH1', z) + lineXAt('CH2', z)) / 2) < 6.9) return true; }
     return false;
   }
+  // one of the two domes of the station right in the line of sight
+  const domed = (P, T) => [-84, 84].some(z => { const dx = T.x - P.x, dy = T.y - P.y, dz = T.z - P.z, u = clamp(((-65 - P.x) * dx + (22 - P.y) * dy + (z - P.z) * dz) / (dx * dx + dy * dy + dz * dz), 0, 1); return Math.hypot(P.x + dx * u + 65, P.y + dy * u - 22, P.z + dz * u - z) < 14; });
+  // from down in the yard one sees the underside of the Chuo deck, not the train on it
+  function underDeck(P, T) { const z = clamp(T.z, -620, LINES.CH1.buf), Y = lineY('CH1', z); if (Y < DECK + 1.5 || T.y < Y + 0.5 || P.y > Y - 0.2) return false; const u = (Y - 0.3 - P.y) / ((T.y - P.y) || 1e-6), Z = P.z + (T.z - P.z) * u; return Math.abs(P.x + (T.x - P.x) * u - (lineXAt('CH1', Z) + lineXAt('CH2', Z)) / 2) < 6.7; }
   // does the deck of an expressway cross the line of sight?
   function roadOver(P, T) {
     for (const L of [RIVER, KKL]) for (let i = 0; i < L.length - 1; i++) { const [ax, az] = L[i], [bx, bz] = L[i + 1], vx = bx - ax, vz = bz - az, l2 = vx * vx + vz * vz;
@@ -8840,9 +8844,10 @@ const cine = (() => {
       const us = c.kind === 'bird' || c.kind === 'heli' ? [0.02, 0.18, 0.34, 0.5, 0.66, 0.82, 0.97] : c.where === 'stand' ? [0.02, 0.3, 0.62, 0.96] : [0.04, 0.45, 0.85];
       for (const u of us) {
         const k = u * c.dur, s = t && t.group.visible ? ahead(t, k + (airy(c) ? untilCut() : 0.6)) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p);
-        if (!c.any && !free(_p) || inBrick(_p)) { bad = true; break; }
+        if (!c.any && !free(_p) || inBrick(_p) || c.kind === 'vantage' && domed(_p, _t)) { bad = true; break; }
         if (!c.away && c.kind === 'vantage' && (frameAt(t, s, G), _h.set(G.x, G.y + 2, G.z), roofed(_p, _h))) { bad = true; break; }
         if (c.away) { ok++; continue; }
+        if (!c.cab && t && t.line && t.line.startsWith('CH') && (underDeck(_p, _t) || (frameAt(t, s, G), _h.set(G.x, G.y + 2, G.z), underDeck(_p, _h)))) { bad = true; break; }
         { const fv = c.fov(k, _t.distanceTo(_p)); if (gated(_p) || !c.ride && (walled(_p, _t, c.kind === 'bird' ? 0 : fv) || c.kind !== 'bird' && roofed(_p, _t) || screened(_p, _t, fv)) || (!c.ride || u > 0.8) && pillar(_p, _t, fv)) { bad = true; break; } if ((c.kind === 'bird' || c.kind === 'heli') && (crammed(_p, _t, fv, frameAt(t, s, G)) || (_h.set(G.x, G.y + 2, G.z), veiled(_p, _h, fv, 0.3) || roofed(_p, _h)))) { bad = true; break; } }
         if (!c.ride && noseBlocked(t, [_p.x, _p.y, _p.z], _t.x, _t.y, _t.z)) { if (u < 0.1) { bad = true; break; } continue; }
         if (!lineBlocked(_t, _p) && !(!c.ride && c.kind !== 'roadside' && (veiled(_p, _t, c.fov(k, _t.distanceTo(_p)), c.onDeck ? 0.45 : 1) || masted(_p, _t) || (frameAt(t, s, G), masted(_p, G))))) ok++; else if (u < 0.1 || c.where === 'stand') { bad = true; }
