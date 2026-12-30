@@ -1170,7 +1170,7 @@ const thin = [];
 function thinPack() {
   const c = camera.position, r = 260 * Math.min(4, Math.max(1, 55 / camera.fov)), r2 = r * r;
   for (const T of thin) { const { im, all } = T, out = im.instanceMatrix.array; let n = 0; for (let i = 0; i < all.length; i += 16) { const a = all[i + 12] - c.x, b = all[i + 14] - c.z; if (a * a + b * b < r2) { for (let k = 0; k < 16; k++) out[n + k] = all[i + k]; n += 16; } }
-    im.count = n / 16; im.visible = n > 0; im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, n); im.instanceMatrix.needsUpdate = true; }
+    im.count = n / 16; im.visible = n > 0 && !im.userData.off; im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, n); im.instanceMatrix.needsUpdate = true; }
 }
 const thinOut = im => { im.computeBoundingSphere(); im.frustumCulled = false; thin.push({ im, all: im.instanceMatrix.array.slice() }); };
 function cullFar() {
@@ -3516,7 +3516,7 @@ const CITY_MAP = `
       room = mix(room, vec3(.25, .245, .23), bl); li = mix(li, .55, bl * nf);
       float sh = nf * (smoothstep(.16, 0., q.w - fp.y) * .55) * step(.1, D);                       // the head of the opening keeps the top of the pane in shade
       ctCol = mix(ctCol, tint * (1. - sh), glass); ctMetal = mix(ctMetal, .93, glass); ctRough = mix(ctRough, .07, glass); ctGlass = glass; ctJit = nf * glass * (ph - .5);
-      ctGlow = room * glass * .20 * (1. - uDark) * (1. - .7 * sh) + cityLamp(cell, seed, face) * li * glass * (.52 - .24 * bl) * uNight;
+      ctGlow = room * glass * .20 * (1. - uDark) * (1. - .7 * sh) + (fam == 7 ? mix(vec3(1., .80, .52), vec3(1., .92, .78), ph) * (.55 + .5 * fract(ph * 7.3)) * step(.10, fract(ph * 3.7)) : cityLamp(cell, seed, face)) * li * glass * (.52 - .24 * bl) * uNight;
     }
     // the first 4.4 m: shop fronts — glass bays between piers under a sign band, lit from inside after dark
     if (ctW.y < 4.4 && vB.w < .5) {
@@ -4667,7 +4667,7 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
             const near = hedgeGeo(-0.40, 0.40, 0, 0.44, -3.95, 3.95, 23), low = hedgeGeo(-0.38, 0.38, 0, 0.43, -3.93, 3.93, 23, true), c = new THREE.Color(), tint = i => c.setHSL(0.24 + (i * 0.37 % 1) * 0.05, 0.12, 0.72 + (i * 0.61 % 1) * 0.16), dress = im => { im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; cityFar.add(im); return im; };
             const all = dress(new THREE.InstancedMesh(low, leafMat, leafy.length)); leafy.forEach((m, i) => { all.setMatrixAt(i, m); all.setColorAt(i, tint(i)); }); all.computeBoundingSphere();
             const few = dress(new THREE.InstancedMesh(near, leafMat, 28)); few.frustumCulled = false; few.count = 0; few.setColorAt(0, tint(0)); let cx = 1e9, cz = 0;      // the leaves, only on the couple of dozen beds round the camera
-            closeUps.push(p => { if (Math.hypot(p.x - cx, p.z - cz) < 5) return; cx = p.x; cz = p.z; let n = 0; if (p.y < 30) for (let i = 0; i < leafy.length && n < 28; i++) { const e = leafy[i].elements; if (Math.hypot(e[12] - cx, e[14] - cz) < 42) { few.setMatrixAt(n, leafy[i]); few.setColorAt(n++, tint(i)); } } few.count = n; few.visible = n > 0; few.instanceMatrix.needsUpdate = few.instanceColor.needsUpdate = true; }); }
+            closeUps.push(p => { if (Math.hypot(p.x - cx, p.z - cz) < 5) return; cx = p.x; cz = p.z; let n = 0; if (p.y < 30) for (let i = 0; i < leafy.length && n < 28; i++) { const e = leafy[i].elements; if (Math.hypot(e[12] - cx, e[14] - cz) < 42) { few.setMatrixAt(n, leafy[i]); few.setColorAt(n++, tint(i)); } } few.count = n; few.visible = n > 0 && !few.userData.off; few.instanceMatrix.needsUpdate = few.instanceColor.needsUpdate = true; }); }
           for (const m of [mP, mB]) { m.castShadow = m !== mB; m.receiveShadow = true; m.userData.noFade = m.userData.noOcclude = true; }
           mergeStatic([mP, mB].map(m => { cityFar.add(m); return m; }), cityFar);
         }
@@ -4794,10 +4794,10 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
         if (near.length < 2) return;
         let L = 0; for (const e of near) L += e.len; const want = Math.min(walkers.length, L * 0.26), R2 = 210 * 210; let here = 0; for (const p of walkers) { const dx = (p.lx ?? 0) - c.x, dz = (p.lz ?? 0) - c.z; if (dx * dx + dz * dz < R2) here++; }
         for (let k = jump ? walkers.length : 6; k > 0 && here < want; k--) {
-          const p = walkers[turn = (turn + 1) % walkers.length], dx = (p.lx ?? 0) - c.x, dz = (p.lz ?? 0) - c.z; if (dx * dx + dz * dz < R2) continue;
+          const p = walkers[turn = (turn + 1) % walkers.length], dx = (p.lx ?? 0) - c.x, dz = (p.lz ?? 0) - c.z; if (dx * dx + dz * dz < R2) continue; const far0 = Math.hypot(dx, dz); if (!jump && far0 < 275 && sight.sees(dx, 1 - c.y, dz, Math.hypot(dx, dz, c.y), 3)) continue;
           let q = Math.random() * L, e = near[0]; for (const o of near) { e = o; if ((q -= o.len) <= 0) break; }
-          const fwd = Math.random() < 0.5, side = Math.random() < 0.5 ? 1 : -1, at = Math.random() * e.len, w = pedPos(e, fwd, at, side, p.lat), X = w.x - c.x, Z = w.z - c.z, D = Math.hypot(X, Z);
-          if (D > 190 || w.x > 118 && w.x < 150 && w.z > -10 && w.z < 165 || !jump && D < 150 && sight.sees(X, 1 - c.y, Z, Math.hypot(X, Z, c.y), 3)) continue;
+          const fwd = Math.random() < 0.5, side = Math.random() < 0.5 ? 1 : -1, at = e.len > 30 ? 12 + Math.random() * (e.len - 24) : e.len / 2, w = pedPos(e, fwd, at, side, p.lat), X = w.x - c.x, Z = w.z - c.z, D = Math.hypot(X, Z);
+          if (D > 190 || w.x > 118 && w.x < 150 && w.z > -10 && w.z < 165 || !jump && sight.sees(X, 1 - c.y, Z, Math.hypot(X, Z, c.y), 3)) continue;
           Object.assign(p, { e, fwd, side, s: at, q: null, next: null, go: false, lx: w.x, lz: w.z, yaw: Math.atan2(e.dx * (fwd ? 1 : -1), e.dz * (fwd ? 1 : -1)) }); here++;
         }
       };
@@ -4851,6 +4851,7 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
           const mx = x - (p.lx ?? x), mz = z - (p.lz ?? z), sp = Math.hypot(mx, mz) / Math.max(dt, 1e-3); p.lx = x; p.lz = z;
           if (sp > 0.2 && sp < 6) { let d = Math.atan2(mx, mz) - (p.yaw ?? 0); d -= Math.round(d / 6.28318) * 6.28318; p.yaw = (p.yaw ?? 0) + d * Math.min(1, dt * 7); }
           p.amp = (p.amp ?? 0) + ((sp > 0.2 ? 1 : 0) - (p.amp ?? 0)) * Math.min(1, dt * 7);
+          if (p.mode === 'walk' && x > 118 && x < 150 && z > -8 && z < 165) return;          // the Yaesu forecourt has its own people; the street's would walk through the bus lanes
           figs.put(x, y, z, p.yaw ?? 0, p.ph, p.amp, p.look);
         });
         figs.end();
@@ -7414,6 +7415,7 @@ function updateTrain(t, dt) {
     }
     case 'dwell':
       t.timer -= dt; t.dwellT += dt;
+      if (t.hurry && t !== rig.train) t.hurry = false;          // (the order was given while looking at it)
       if (t.hurry && canDepart(t)) { t.hurry = false; sound.whistle(); startDeparture(t, true); break; }
       if (boarded(t)) t.readyT += dt;
       if (isConducted(t)) {
@@ -7639,7 +7641,7 @@ const sound = (() => {
   }
   let spoken = 0;                                                 // when the loudspeakers are free again
   function speak(id, t, delay = 0, vol = 0.62, wait = true) {
-    const b = clips[id]; if (!b || !on || hidden) return 0; const o = paOut(t, 0.45); if (!o) return 0; const t0 = Math.max(at() + delay, wait ? spoken : 0); if (t0 > at() + 6) return 0;
+    const b = clips[id]; if (!b || !on || hidden) return 0; const o = paOut(t, 0.45); if (!o) return 0; const t0 = Math.max(at() + delay, wait ? spoken : 0); if (t0 > at() + 6) { free(o, 0); return 0; }
     const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; g.gain.value = vol; s.connect(g).connect(o.in); s.start(t0); spoken = t0 + b.duration + 0.25; free(o, t0 - at() + b.duration + 2); return t0 - at() + 0.01;
   }
   /* ---- 덜컹: one wheelset over a rail joint ----
@@ -7991,7 +7993,7 @@ function applyQuality(q, quiet = false) {
   });
   scene.fog.far = Q.fogFar;
   detailGroup.visible = Q.detail;
-  for (const o of cityFar.children) if (o.isInstancedMesh) o.visible = Q.detail;            // low: no trees and street furniture out there, but the roads stay (hidden, they left the cars of the expressways driving on air)
+  for (const o of cityFar.children) if (o.isInstancedMesh) { o.visible = Q.detail; o.userData.off = !Q.detail; }            // low: no trees and street furniture out there, but the roads stay (hidden, they left the cars of the expressways driving on air)
 }
 const likelyLowEnd = isMobile || navigator.hardwareConcurrency <= 4;
 
@@ -8051,7 +8053,7 @@ const voice = (() => {
       if (!started || !sound.on || prefs.voice === false || !SAID.ko[kind] || !t) return;
       const now = performance.now() / 1000, mine = t === rig.train, key = kind + t.typeKey + t.line; if (key === lastKey && now - lastAt < 12 || !mine && now - lastAt < 8) return;
       const who = mine && t.cards.includes(rig.selType) ? rig.selType : t.typeKey, id = kind === 'arrive' ? who : kind === 'stop' ? (central(t) ? 'tokyoN' : male(t) ? 'tokyoM' : 'tokyoF') : kind === 'doors' ? (t.type.shink && central(t) ? 'doorsN' : male(t) ? 'doorsM' : 'doorsF') : 'go';
-      if (kind === 'arrive') sound.chime(t); const w = sound.speak(id, t, { arrive: 1.5, stop: 2.1, doors: 0, depart: 0.75 }[kind]); if (!w) return; lastAt = now; lastKey = key;
+      const w = sound.speak(id, t, { arrive: 1.5, stop: 2.1, doors: 0, depart: 0.75 }[kind]); if (!w) return; if (kind === 'arrive') sound.chime(t); lastAt = now; lastKey = key;
       if (mine && el) { el.textContent = SAID[lang][kind](t); clearTimeout(timer); timer = setTimeout(() => { el.classList.add('on'); timer = setTimeout(() => el.classList.remove('on'), 3600); }, w * 1000); }
     },
     stop() { if (el) el.classList.remove('on'); },
@@ -8284,6 +8286,7 @@ function director(now) {
   // locked on while its story runs (with a safety cap)
   if (cur && storyActive(cur) && now - rig.since < 46) return;
   if (cur && now < rig.holdUntil && cur.group.visible) return;
+  if (cur) lastStory = storyOf(cur) || lastStory;
   let best = null, bs = 0;
   for (const t of trains) {
     let s = interest(t); if (s <= 0) continue;
@@ -8580,9 +8583,11 @@ const cine = (() => {
   function crammed(P, T, fov, Hd) {
     const vh = Math.tan(fov * RAD / 2), hh = vh * Math.max(1, camera.aspect), dx = T.x - P.x, dy = T.y - P.y, dz = T.z - P.z, L = Math.hypot(dx, dy, dz) || 1, fx = dx / L, fy = dy / L, fz = dz / L, n = Math.hypot(fx, fz) || 1e-4, rx = -fz / n, rz = fx / n, ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
     const qx = Hd.x - P.x, qy = Hd.y + 2 - P.y, qz = Hd.z - P.z, w = qx * fx + qy * fy + qz * fz, sx = (qx * rx + qz * rz) / w / hh, sy = (qx * ux + qy * uy + qz * uz) / w / vh; if (w < 1 || Math.abs(sx) > 0.8 || Math.abs(sy) > 0.78) return true;
-    let hit = 0;
+    let hit = 0, X0 = P.x, X1 = P.x, Z0 = P.z, Z1 = P.z; const far = L * 1.15;
+    for (const j of [-1, 1]) for (const i of [-1, 1]) { const a = i * 0.84 * hh, b = j * 0.75 * vh, x = P.x + (fx + rx * a + ux * b) * far, z = P.z + (fz + rz * a + uz * b) * far; X0 = Math.min(X0, x); X1 = Math.max(X1, x); Z0 = Math.min(Z0, z); Z1 = Math.max(Z1, z); }
+    const near = HOUSES.filter(h => h[0] < X1 && h[1] > X0 && h[2] < Z1 && h[3] > Z0); if (!near.length) return false;
     for (let j = -1; j <= 1; j++) for (let i = -2; i <= 2; i++) { const a = i * 0.42 * hh, b = j * 0.75 * vh, vx = fx + rx * a + ux * b, vy = fy + uy * b, vz = fz + rz * a + uz * b;
-      for (const [x0, x1, z0, z1, y0, y1, O] of HOUSES) { const ax = (x0 - P.x) / (vx || 1e-6), bx = (x1 - P.x) / (vx || 1e-6), ay = (y0 - P.y) / (vy || 1e-6), by = (y1 - P.y) / (vy || 1e-6), az = (z0 - P.z) / (vz || 1e-6), bz = (z1 - P.z) / (vz || 1e-6), p = Math.max(Math.min(ax, bx), Math.min(ay, by), Math.min(az, bz), 0), q = Math.min(Math.max(ax, bx), Math.max(ay, by), Math.max(az, bz), L * 1.15); if (p < q && (!O || inOutline(O, P.x + vx * (p + q) / 2, P.z + vz * (p + q) / 2))) { hit++; break; } } }
+      for (const [x0, x1, z0, z1, y0, y1, O] of near) { const ax = (x0 - P.x) / (vx || 1e-6), bx = (x1 - P.x) / (vx || 1e-6), ay = (y0 - P.y) / (vy || 1e-6), by = (y1 - P.y) / (vy || 1e-6), az = (z0 - P.z) / (vz || 1e-6), bz = (z1 - P.z) / (vz || 1e-6), p = Math.max(Math.min(ax, bx), Math.min(ay, by), Math.min(az, bz), 0), q = Math.min(Math.max(ax, bx), Math.max(ay, by), Math.max(az, bz), L * 1.15); if (p < q && (!O || inOutline(O, P.x + vx * (p + q) / 2, P.z + vz * (p + q) / 2))) { hit++; break; } } }
     return hit > 3;
   }
   // from above: is the subject under a platform roof?
@@ -8742,12 +8747,22 @@ const cine = (() => {
     for (const k of bans) delete w[k]; dealt.slice(-3).forEach((k, i, a) => { if (w[k]) w[k] *= i === a.length - 1 ? 0 : i === a.length - 2 ? (k === 'bird' || k === 'heli' ? 0.7 : 0.25) : (k === 'bird' || k === 'heli' ? 1 : 0.6); });
     let sum = 0; for (const k in w) sum += w[k]; let r = Math.random() * sum; for (const k in w) if ((r -= w[k]) <= 0) return k; return Object.keys(w)[0];
   }
+  // from the air most draws look into a house or lose the face of the train: draw a few, and put forward one that holds up at both ends and in the middle
+  function sky(kind, t) {
+    let c = null;
+    for (let n = 0; n < 7; n++) {
+      c = make[kind](t); if (!c) return null; c.kind = kind;
+      if ([0.02, 0.5, 0.97].every(u => { const k = u * c.dur, s = ahead(t, k + 0.6); c.pos(k, s, _p); c.aim(k, s, _t, _p); return free(_p) && !crammed(_p, _t, c.fov(k), frameAt(t, s, G)); })) break;
+    }
+    return c;
+  }
   // one step per frame: try takes until one works (or, after many, the least bad)
   function* planner(t, where) {
-    const bans = new Set(); let spare = null, again = 0, air = '';
+    const bans = new Set(); const miss = {}; let spare = null, again = 0, air = '', flights = 0;
     for (let n = 0; n < 40; n++) {
+      if (air && !again) { if (++flights > 3) { bans.add('bird'); bans.add('heli'); } air = ''; }          // four series and nothing: leave the air for now
       const kind = again > 0 ? air : deal(where, t, bans); if (!kind) break; if (again > 0) { again--; n -= 0.75; } else if (kind === 'bird' || kind === 'heli') { again = 14; air = kind; }
-      const c = make[kind](kind === "city" ? null : t); if (!c) { if (n % 3 === 2 || again) { bans.add(kind); again = 0; } continue; } c.kind = kind; c.where = where; c.train = t;
+      const c = kind === 'bird' || kind === 'heli' ? sky(kind, t) : make[kind](kind === "city" ? null : t); if (!c) { if ((miss[kind] = (miss[kind] || 0) + 1) > 2 || again) { bans.add(kind); again = 0; } continue; } c.kind = kind; c.where = where; c.train = t;
       if (c.sure) return c;
       // no take that would have to swing round faster than an eye likes to follow
       if (!c.away) { const lim = (c.kind === 'roadside' || c.kind === 'platform' ? 1.5 : 0.85) * RAD; let y0 = 0, fast = false; for (let i = 0; i <= 14 && !fast; i++) { const k = i / 14 * c.dur, s = t.group.visible ? ahead(t, k + 0.6) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p); const y = Math.atan2(_t.x - _p.x, _t.z - _p.z); if (i) fast = Math.abs(wrap(y - y0)) / (c.dur / 14) > lim * Math.max(24, c.fov(k, _t.distanceTo(_p))) * Math.min(1.6, camera.aspect); y0 = y; } if (fast) { yield; continue; } }
@@ -8765,7 +8780,7 @@ const cine = (() => {
       }
       if (!bad && ok >= us.length - (kind === 'platform' ? 0 : 1)) return c; if (!bad && !spare) spare = c; yield;
     }
-    if (!spare && !rig.selType && S.take && S.k > S.take.dur + 3) { const c = make.city(null); if (c) return Object.assign(c, { kind: 'city', where, train: t }); }          // nothing works from here: a look at the town, rather than a bad picture
+    if (!spare && !rig.selType && (!S.take || S.k > S.take.dur + 3)) { const c = make.city(null); if (c) return Object.assign(c, { kind: 'city', where, train: t }); }          // nothing works from here: a look at the town, rather than a bad picture
     return spare;
   }
   const S = { take: null, k: 0, next: null, plan: null, planFor: '', yaw: 0, pitch: 0, vy: 0, vp: 0, py: 0, pp: 0, fov: 45, roll: 0, seed: 1, hid: 0, look: 0, cutIn: 0 };
