@@ -2717,7 +2717,7 @@ const WIRE_CONTACT = DECK + 6.0; // contact wire (what the pantograph touches)
   const G0 = -740 - 10 * GANTRY_STEP;
   function catenary(line, zFrom, zTo) {
     const tube = (list, a, b, r) => { const d = b.clone().sub(a), l = d.length(); list.push(new THREE.CylinderGeometry(r, r, l, 3, 1, true).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)); };
-    const stops = [zFrom]; for (let z = G0 + Math.ceil((zFrom - G0 + 6) / GANTRY_STEP) * GANTRY_STEP; z < zTo - 6; z += GANTRY_STEP) stops.push(z); stops.push(zTo);
+    const stops = [zFrom]; for (let z = G0 + Math.ceil((zFrom - G0 + 6) / GANTRY_STEP) * GANTRY_STEP; z < Math.min(zTo - 6, Z_END - 15); z += GANTRY_STEP) stops.push(z); stops.push(zTo);
     const S = []; stops.forEach((z, i) => { if (i) { const a = stops[i - 1], off = Math.abs(lineXAt(line, (a + z) / 2) - (lineXAt(line, a) + lineXAt(line, z)) / 2), n = Math.min(6, Math.ceil(Math.sqrt(off / 0.28))); for (let k = 1; k < n; k++) S.push([a + (z - a) * k / n, 0]); } S.push([z, 1]); });
     const wires = [], drops = [], arms = [], P = S.map(([z], i) => [lineXAt(line, z) + (i % 2 ? 0.2 : -0.2) * (z > zFrom && z < zTo ? 1 : 0), lineY(line, z) - DECK, z]);
     for (let i = 0; i < P.length; i++) {
@@ -2911,9 +2911,9 @@ const personMat = (() => {
   m.customProgramCacheKey = () => 'person'; m.envMapIntensity = 0.7;
   return m;
 })();
-const personBlobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16, alphaMap: (() => {
+const personBlobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.80, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16, alphaMap: (() => {
   const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'), q = g.createRadialGradient(16, 16, 2, 16, 16, 16); q.addColorStop(0, '#fff'); q.addColorStop(1, '#000'); g.fillStyle = q; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })() });
-const personBlobGeo = new THREE.PlaneGeometry(0.86, 0.86).rotateX(-Math.PI / 2);
+const personBlobGeo = new THREE.PlaneGeometry(1.0, 1.0).rotateX(-Math.PI / 2);
 // what office workers, students, travellers wear: mostly dark, a few colours
 const WEAR_TOP = [0x1d2026, 0x23262c, 0x2a3344, 0x1c1f24, 0x3a3d42, 0x5b5f66, 0x8c8272, 0xbfb49c, 0xe6e3da, 0xf0efe9, 0x5c2a30, 0x6b7355, 0x34506e, 0x9a6a3c, 0xc9b28a, 0x8fa9bf, 0xd9b8b4, 0x4a4560, 0x2f4d3c, 0xa33c34];
 const WEAR_BOT = [0x17191d, 0x20242c, 0x2b3140, 0x2e4058, 0x465a74, 0x3a3a3c, 0x6a6458, 0x9a8f78, 0xc4baa4, 0x1b1d22, 0x54505a];
@@ -6499,7 +6499,7 @@ function greenMat(key) {
   a.fillStyle = '#e9efe6'; for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { a.beginPath(); a.arc(X(5.635) + i * 3.2, Y(3.56) + j * 3.2, 2.9, 0, 7); a.fill(); }
   for (const y of [1.51, 3.40]) bx(a, 'rgba(48,50,54,.5)', 0, 6.3, y, y + 0.012); bx(a, 'rgba(48,50,54,.55)', 6.2, 6.26, 1.5, 3.9);
   const tA = once(new THREE.CanvasTexture(cA)), tD = once(new THREE.CanvasTexture(cD)); tA.colorSpace = THREE.SRGBColorSpace; tA.anisotropy = 8; tD.anisotropy = 4;
-  const m = new THREE.MeshStandardMaterial({ map: tA, roughnessMap: tD, metalnessMap: tD, roughness: 1, metalness: 1 }); m.emissive.setHex(0xfff0d0); m.emissiveIntensity = lightK() * TRAIN_GLOW; trainGlowMats.push(m);
+  const m = new THREE.MeshStandardMaterial({ map: tA, roughnessMap: tD, metalnessMap: tD, roughness: 1, metalness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -12 }); m.emissive.setHex(0xfff0d0); m.emissiveIntensity = lightK() * TRAIN_GLOW; trainGlowMats.push(m);          // (the ordinary body is 17 mm behind it)
   m.onBeforeCompile = sh => { patchStation(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= texture2D(roughnessMap, vRoughnessMapUv).r * 1.5;'); }; m.customProgramCacheKey = () => 'greenCar';
   return (greenMats[key] = m);
 }
@@ -8634,12 +8634,13 @@ const cine = (() => {
     return false;
   }
   // from the air: is the face of the train in the picture, and do the buildings leave it room?
+  const near = [];
   function crammed(P, T, fov, Hd) {
     const vh = Math.tan(fov * RAD / 2), hh = vh * Math.max(1, camera.aspect), dx = T.x - P.x, dy = T.y - P.y, dz = T.z - P.z, L = Math.hypot(dx, dy, dz) || 1, fx = dx / L, fy = dy / L, fz = dz / L, n = Math.hypot(fx, fz) || 1e-4, rx = -fz / n, rz = fx / n, ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
     const qx = Hd.x - P.x, qy = Hd.y + 2 - P.y, qz = Hd.z - P.z, w = qx * fx + qy * fy + qz * fz, sx = (qx * rx + qz * rz) / w / hh, sy = (qx * ux + qy * uy + qz * uz) / w / vh; if (w < 1 || Math.abs(sx) > 0.8 || Math.abs(sy) > 0.78) return true;
     let hit = 0, X0 = P.x, X1 = P.x, Z0 = P.z, Z1 = P.z; const far = L * 1.15;
     for (const j of [-1, 1]) for (const i of [-1, 1]) { const a = i * 0.84 * hh, b = j * 0.75 * vh, x = P.x + (fx + rx * a + ux * b) * far, z = P.z + (fz + rz * a + uz * b) * far; X0 = Math.min(X0, x); X1 = Math.max(X1, x); Z0 = Math.min(Z0, z); Z1 = Math.max(Z1, z); }
-    const near = HOUSES.filter(h => h[0] < X1 && h[1] > X0 && h[2] < Z1 && h[3] > Z0); if (!near.length) return false;
+    near.length = 0; for (const h of HOUSES) if (h[0] < X1 && h[1] > X0 && h[2] < Z1 && h[3] > Z0) near.push(h); if (!near.length) return false;
     for (let j = -1; j <= 1; j++) for (let i = -2; i <= 2; i++) { const a = i * 0.42 * hh, b = j * 0.75 * vh, vx = fx + rx * a + ux * b, vy = fy + uy * b, vz = fz + rz * a + uz * b;
       for (const [x0, x1, z0, z1, y0, y1, O] of near) { const ax = (x0 - P.x) / (vx || 1e-6), bx = (x1 - P.x) / (vx || 1e-6), ay = (y0 - P.y) / (vy || 1e-6), by = (y1 - P.y) / (vy || 1e-6), az = (z0 - P.z) / (vz || 1e-6), bz = (z1 - P.z) / (vz || 1e-6), p = Math.max(Math.min(ax, bx), Math.min(ay, by), Math.min(az, bz), 0), q = Math.min(Math.max(ax, bx), Math.max(ay, by), Math.max(az, bz), L * 1.15); if (p < q && (!O || inOutline(O, P.x + vx * (p + q) / 2, P.z + vz * (p + q) / 2))) { hit += Math.abs(i) === 2 ? 0.5 : 1; break; } } }        // a wall down the side of the picture is the street the line runs through
     return hit > 3;
@@ -8728,13 +8729,13 @@ const cine = (() => {
     },
     // a helicopter on a long lens
     heli(t) {
-      const T = openRun(t); if (T < 5) return null;
+      const T = openT; if (T < 5) return null;
       const sg = runSign(t), r = R(75, 150), alt = R(34, 78), az = R(0, 6.28), da = R(0.6, 2.4) * RAD * sgn(), f = R(15, 26), back = R(0, 45), lag = R(-2, 3); let ax = 0, az0 = 0, ay = 0, init = false;
       return { dur: Math.min(R(7, 12), T), stiff: 2.2, hand: 0.08, pos: (k, s, P) => { frameAt(t, s - sg * back, G); if (!init) { ax = G.x; az0 = G.z; ay = G.y; init = true; } P.set(G.x + Math.cos(az + da * k) * r + G.fx * lag * k, G.y + alt, G.z + Math.sin(az + da * k) * r + G.fz * lag * k); void ax; void ay; void az0; }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
     },
     // straight up: a drone over the line, keeping station with the train
     bird(t) {
-      const T = openRun(t); if (T < 5) return null;       // from above there is nothing to see under the canopies
+      const T = openT; if (T < 5) return null;       // from above there is nothing to see under the canopies
       const low = Math.random() < 0.68, sg = runSign(t), alt = low ? R(17, 32) : R(30, 52), fore = low ? (Math.random() < 0.78 ? R(38, 96) : -R(48, 95)) : R(42, 115), side = sgn(), lat = low ? R(8, 30) : R(6, 34), dur = Math.min(R(8, 13), T), f = low ? R(28, 42) : R(34, 48), down = Math.atan(alt / Math.abs(fore)) - R(0.12, 0.66) * f / 2 * RAD, back = Math.sign(fore) * clamp(down > 0.02 ? alt / Math.tan(down) - Math.abs(fore) : 90, 4, 90), slip = R(-3, 3), climb = low ? R(-0.5, 1.6) : R(-0.8, 1.2);      // mostly oblique, the line running off to the skyline
       return { dur, stiff: 2.4, hand: 0, pos: (k, s, P) => { frameAt(t, s + sg * (fore + slip * k), G); const e = corridorEdges(G.z), [px, pz] = off(G, side); P.set(clamp(G.x + px * lat, e.left - 2, e.right + 2), G.y + alt + climb * k, G.z + pz * lat); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
     },
@@ -8803,25 +8804,27 @@ const cine = (() => {
   }
   // for how long, from the next cut on, does the front of the train stay out in the open?
   const openRun = t => { const d0 = untilCut(); let d = 0; for (; d < 13; d += 1) if (Math.abs((frameAt(t, ahead(t, d0 + d + 0.6), F), F.z)) < 172) break; return d; };
+  let openT = 0;
   const airy = c => !!c && (c.kind === 'bird' || c.kind === 'heli'); let aged = 0;
   const untilCut = () => S.take ? clamp((S.cutIn || (airy(S.take) ? S.take.dur : Math.min(4.5, S.take.dur))) - S.k, 0.6, 8) : 0.6;          // the take is for when it goes on, not for now
-  const holds = (c, t) => [0.02, 0.97, 0.5, 0.25, 0.75].every(u => { const k = u * c.dur, s = ahead(t, k + untilCut()); c.pos(k, s, _p); c.aim(k, s, _t, _p); if (!free(_p) || _p.y - _t.y > 1.05 * Math.hypot(_p.x - _t.x, _p.z - _t.z) || crammed(_p, _t, c.fov(k), frameAt(t, s, G)) || Math.abs(G.z) < 165 || Math.abs(_p.z) < 150) return false; _h.set(G.x, G.y + 2, G.z); if (veiled(_p, _h, c.fov(k), 0.3) || walled(_p, _t, c.kind === 'bird' ? 0 : c.fov(k))) return false; frameAt(t, s - runSign(t) * Math.min(30, t.len * 0.3), G); _h.set(G.x, G.y + 2, G.z); return !chuoOver(_p, _h) && !roadOver(_p, _h); });
+  const holds = (c, t, d0 = untilCut()) => [0.02, 0.97, 0.5, 0.25, 0.75].every(u => { const k = u * c.dur, s = ahead(t, k + d0); c.pos(k, s, _p); c.aim(k, s, _t, _p); if (!free(_p) || _p.y - _t.y > 1.05 * Math.hypot(_p.x - _t.x, _p.z - _t.z) || crammed(_p, _t, c.fov(k), frameAt(t, s, G)) || Math.abs(G.z) < 165 || Math.abs(_p.z) < 150) return false; _h.set(G.x, G.y + 2, G.z); if (veiled(_p, _h, c.fov(k), 0.3) || walled(_p, _t, c.kind === 'bird' ? 0 : c.fov(k))) return false; frameAt(t, s - runSign(t) * Math.min(30, t.len * 0.3), G); _h.set(G.x, G.y + 2, G.z); return !chuoOver(_p, _h) && !roadOver(_p, _h); });
   // from the air most draws look into a house or lose the face of the train: draw a few, and put forward one that holds up at both ends and in the middle
   function sky(kind, t) {
-    let c = null;
+    openT = openRun(t); let c = null; if (openT < 5) return null;
     for (let n = 0; n < 32; n++) {
       c = make[kind](t); if (!c) return null; c.kind = kind;
-      if (holds(c, t)) break;
+      if (holds(c, t)) return c;
     }
-    return c;
+    return 0;          // none of these: not a reason to give up the air, but nothing to put forward either
   }
   // one step per frame: try takes until one works (or, after many, the least bad)
   function* planner(t, where) {
     const bans = new Set(); const miss = {}; let spare = null, again = 0, air = '', flights = 0;
     for (let n = 0; n < 40; n++) {
+      if (again && S.take && S.k > S.take.dur) { again = 0; flights = 9; }          // the picture we have is over: no more time to look for a better one from the air
       if (air && !again) { if (++flights > 3) { bans.add('bird'); bans.add('heli'); } air = ''; }          // four series and nothing: leave the air for now
-      const kind = again > 0 ? air : deal(where, t, bans); if (!kind) break; if (again > 0) { again--; n -= 0.75; } else if (kind === 'bird' || kind === 'heli') { again = 14; air = kind; }
-      const c = kind === 'bird' || kind === 'heli' ? sky(kind, t) : make[kind](kind === "city" ? null : t); if (!c) { if ((miss[kind] = (miss[kind] || 0) + 1) > 2 || again) { bans.add(kind); again = 0; } continue; } c.kind = kind; c.where = where; c.train = t;
+      const kind = again > 0 ? air : deal(where, t, bans); if (!kind) break; if (again > 0) { again--; n -= 0.75; } else if (kind === 'bird' || kind === 'heli') { again = 36; air = kind; }
+      const c = kind === 'bird' || kind === 'heli' ? sky(kind, t) : make[kind](kind === "city" ? null : t); if (c === 0) { yield; continue; } if (!c) { if ((miss[kind] = (miss[kind] || 0) + 1) > 2 || again) { bans.add(kind); again = 0; } continue; } c.kind = kind; c.where = where; c.train = t;
       if (c.sure) return c;
       // no take that would have to swing round faster than an eye likes to follow
       if (!c.away) { const lim = (c.kind === 'roadside' || c.kind === 'platform' ? 1.5 : 0.85) * RAD; let y0 = 0, fast = false; for (let i = 0; i <= 14 && !fast; i++) { const k = i / 14 * c.dur, s = t.group.visible ? ahead(t, k + 0.6) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p); const y = Math.atan2(_t.x - _p.x, _t.z - _p.z); if (i) fast = Math.abs(wrap(y - y0)) / (c.dur / 14) > lim * Math.max(24, c.fov(k, _t.distanceTo(_p))) * Math.min(1.6, camera.aspect); y0 = y; } if (fast) { yield; continue; } }
@@ -8871,8 +8874,9 @@ const cine = (() => {
         if (!c.away && live && sit(t) !== c.where && !S.cutIn && !(c.kind === 'platform' || (c.kind === 'cab' && c.where !== 'come'))) S.cutIn = S.k + R(0.5, 1.8);              // cut on the action
         if (S.hid > 1.0 || S.k > c.dur) S.cutIn = S.cutIn || S.k; if (!live && !c.away) S.cutIn = 0.01;
       }
-      if (c && airy(S.next) && !airy(c) && !S.cutIn && S.k > 4.5) S.cutIn = S.k;          // the drone is over the train: go to it
-      if (S.next && (!c || (S.cutIn && S.k >= S.cutIn))) { if (airy(S.next) && !holds(S.next, t)) S.next = null, S.planFor = ''; else cut(t); }
+      if (c && airy(S.next) && !airy(c) && !S.cutIn && S.k > 4.5) S.cutIn = S.early = S.k;          // the drone is over the train: go to it
+      if (S.next && (!c || (S.cutIn && S.k >= S.cutIn))) { if (airy(S.next) && !holds(S.next, t, 0)) { S.next = null; S.planFor = ''; } else cut(t); }
+      if (S.early && !S.next) { if (S.cutIn === S.early && S.take === c) S.cutIn = 0; S.early = 0; }          // it came to nothing: the picture we have goes on
       const q = S.take; if (!q || (!q.away && !(q.train && q.train.group.visible))) return false; if (S.k > q.dur + 6) { S.take = null; return false; }
       S.k += dt; const k = S.k, tr = q.away ? null : q.train, s = tr ? (S.sg > 0 ? tr.sHead : tr.sHead - tr.len) : 0; 
       // it is about to leave the other way: hold the picture until the cut (everything measured from the leading end has just swapped ends)
