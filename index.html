@@ -133,8 +133,11 @@
     background: radial-gradient(circle at 35% 30%, #8ff06a, #2f9a2a); border: 4px solid #fff;
     box-shadow: 0 0 0 0 rgba(143,240,106,.6), 0 10px 30px rgba(0,0,0,.5); animation: breathe 2s ease-in-out infinite; }
   #play .ico { width: 46%; height: 46%; margin-left: 8%; }
-  #overlay.loading #play { background: radial-gradient(circle at 35% 30%, #7a8699, #4a5566); animation: none; }
-  #overlay.loading #play .ico { opacity: .35; }
+  #overlay.loading { background: radial-gradient(ellipse at center, #1d3050, #070c18 75%); cursor: default; }
+  #overlay.loading #play { background: conic-gradient(#8ff06a calc(var(--p, 0) * 1%), #2a3a55 0) border-box; border-color: transparent; box-shadow: none; animation: none; position: relative; }
+  #overlay.loading #play::before { content: ''; position: absolute; inset: 7px; border-radius: 50%; background: #14223a; }
+  #overlay.loading #play .ico { display: none; }
+  #pct { display: none; position: relative; font: 700 26px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #fff; } #overlay.loading #pct { display: block; }
   #overlay.loading #play::after { content: ''; position: absolute; width: 140px; height: 140px; border-radius: 50%;
     border: 4px solid transparent; border-top-color: #fff; animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -213,7 +216,7 @@
 
 <div class="bar" id="bar-t"></div><div class="bar" id="bar-b"></div>
 <div id="overlay" class="loading">
-  <button id="play" aria-label="start"><svg class="ico" viewBox="0 0 24 24"><path d="M7 4.5l13 7.5-13 7.5z" fill="currentColor"/></svg></button>
+  <button id="play" aria-label="start"><svg class="ico" viewBox="0 0 24 24"><path d="M7 4.5l13 7.5-13 7.5z" fill="currentColor"/></svg><span id="pct"></span></button>
 </div>
 
 <div id="sheet" hidden>
@@ -8085,8 +8088,8 @@ const qualities = {
    drawing nothing for a moment. What a phone settled on is remembered for its next visit. */
 const gov = (() => {
   const PX = [1, 0.87, 0.75, 0.65, 0.56, 0.48], FOG = [1, 1, 0.78, 0.6], REACH = [1, 0.6, 0.4, 0.3], SKIP = [1, 3, 6, 6], GMAX = PX.length - 1, CMAX = FOG.length - 1, DOWN = { high: 'med', med: 'low' };
-  const st = { fps: 0, cpu: 0, cap: 0, g: 0, c: 0, target: 50, log: [] };
-  let steps = '', acc = 0, n = 0, cpu = 0, last = 0, hold = 3, low = 0, good = 0, wait = 20, spike = false, raised = -1e9, clock = 0, path = '', before = 0, probe = null, probedAt = -1e9;
+  const st = { fps: 0, cpu: 0, cap: 0, g: 0, c: 0, target: 50, even: 0, log: [] };
+  let steps = '', acc = 0, n = 0, cpu = 0, last = 0, hold = 3, low = 0, good = 0, wait = 20, spike = false, skip = 0, raised = -1e9, clock = 0, path = '', before = 0, probe = null, probedAt = -1e9;
   const live = () => prefs.smooth !== false && (!/[?&]debug\b/.test(location.search) || window.__gov);
   const count = k => steps.split(k).length - 1;
   function apply() {
@@ -8096,26 +8099,28 @@ const gov = (() => {
     detailGroup.visible = Q.detail && st.c < 3; stationU.uRich.value = Q.detail && st.g < 2 ? 1 : 0;
   }
   const keep = () => savePref('perf', { base: prefs.quality || '', q: currentQuality, steps, at: Date.now() });
-  function change(next, why) { steps = next; apply(); keep(); hold = 1; low = good = 0; st.log.push([+clock.toFixed(0), why, currentQuality, steps, +st.fps.toFixed(0)].join(' ')); if (st.log.length > 40) st.log.shift(); }
+  function change(next, why) { steps = next; apply(); keep(); hold = 1; low = good = 0; skip = 3; st.log.push([+clock.toFixed(0), why, currentQuality, steps, +st.fps.toFixed(0)].join(' ')); if (st.log.length > 40) st.log.shift(); }
   function worsen() {
     if (clock - raised < 14) wait = Math.min(300, wait * 2);
     if (!path) path = st.cpu > 11 ? 'c' : 'g'; else if (before && st.fps < before * 1.05) path = path === 'g' ? 'c' : 'g';
     let next = steps; for (let k = 0; k < (st.fps < st.target * 0.7 ? 2 : 1); k++) { const full = { g: next.split('g').length - 1 >= GMAX, c: next.split('c').length - 1 >= CMAX }; if (full[path]) path = path === 'g' ? 'c' : 'g'; if (!full[path]) next += path; }
     before = st.fps;
     if (next !== steps) { change(next, 'down'); return; }
-    if (DOWN[currentQuality]) { currentQuality = DOWN[currentQuality]; path = ''; before = 0; steps = 'gg'; easeQuality(currentQuality); change('gg', 'preset'); hold = 4; }
+    if (DOWN[currentQuality] && !(gov.quick && st.fps > 38)) { currentQuality = DOWN[currentQuality]; path = ''; before = 0; steps = 'gg'; easeQuality(currentQuality); change('gg', 'preset'); hold = 4; }
   }
   function second() {
     st.fps = n * 1000 / acc; st.cpu = cpu / n; clock += acc / 1000; acc = n = cpu = 0;
     if (st.cap && st.fps > st.cap * 1.08) st.cap = 0;          // the saver is off again
-    if (!live()) return; if (last - calmAt < 5000) { low = good = 0; return; } if (st.cap && st.cap < 55 && clock - probedAt > 300) { probe = []; probedAt = clock; return; } if (hold > 0) { hold--; return; }
+    st.even = st.fps >= (st.cap && st.cap < 55 ? Math.min(50, st.cap * 0.88) : 50) ? st.even + 1 : 0;
+    if (!live()) return; if (gov.quick) { hold = 0; low++; } else if (last - calmAt < 5000) { low = good = 0; return; } if (st.cap && st.cap < 55 && clock - probedAt > 300) { probe = []; probedAt = clock; return; } if (hold > 0) { hold--; return; }
     st.target = st.cap && st.cap < 55 ? Math.min(50, st.cap * 0.88) : 50;
     low = st.fps < st.target ? low + 1 : 0; good = st.fps >= (st.cap && st.cap < 57 ? st.cap * 0.94 : 56.5) ? good + 1 : 0;
     if (low >= 2) { if (clock - probedAt > 90) { probe = []; probedAt = clock; } else worsen(); }
     else if (good >= wait && steps) { raised = clock; path = ''; before = 0; change(steps.slice(0, -1), 'up'); hold = 2; }
   }
   return {
-    st, apply, flat: 0,          // flat: 1 the shadow map is to be emptied, 2 it is
+    st, apply, quick: false, settled: () => st.even >= 2 || !live() || steps.length >= GMAX + CMAX && !DOWN[currentQuality],          // quick: during loading, a step every half second
+    flat: 0,          // flat: 1 the shadow map is to be emptied, 2 it is
     get steps() { return steps; }, get every() { return SKIP[st.c]; }, get thin() { return st.c >= 2; }, get bloom() { return st.g < 2; }, px: () => qualities[currentQuality].px * PX[st.g],
     // true: draw nothing this time, the screen itself is being timed
     idle(now) {
@@ -8124,8 +8129,9 @@ const gov = (() => {
     },
     frame(now, ms) {
       if (!appReady) return; const d = now - last; last = now; if (d > 900 || d <= 0) { acc = n = cpu = 0; return; }          // tab switches and loading don't count
+      if (skip > 0) { skip--; return; }
       if (d > 250 && !spike) { spike = true; return; } spike = false;                   // … nor does a single hitch
-      acc += d; n++; cpu += ms; if (acc >= 1000) second();
+      acc += d; n++; cpu += ms; if (acc >= (this.quick ? 600 : 1000)) second();
     },
     reset() { steps = ''; st.cap = 0; probedAt = -1e9; path = ''; before = 0; wait = 20; hold = 3; low = good = 0; savePref('perf', null); },
     // the graphics chip gave up: next time a good deal lighter
@@ -8172,7 +8178,7 @@ const likelyLowEnd = isMobile || navigator.hardwareConcurrency <= 4;
    the train cards, and as a few short spoken lines.
 ================================================================ */
 let lang = prefs.lang || ((navigator.language || 'ko').toLowerCase().startsWith('ja') ? 'ja' : 'ko');
-let appReady = false, started = false;
+let appReady = false, opened = false, started = false;          // appReady: pictures are drawn; opened: the loading screen is gone
 const TYPE_ORDER = ['yamanote', 'keihin', 'chuo', 'ueno', 'tokaido', 'hikari', 'tohoku', 'komachi', 'tsubasa', 'kagayaki', 'yamabiko'];
 const LINE_COLOR = {
   yamanote: '#9acd32', keihin: '#00b2e5', chuo: '#f15a22',
@@ -9605,7 +9611,7 @@ const full = (() => {
 })();
 const overlay = document.getElementById('overlay');
 function startApp() {
-  if (!appReady || started) return;
+  if (!opened || started) return;
   started = true; calmAt = performance.now();
   overlay.classList.add('hidden');
   if (prefs.fs !== false) full.enter();
@@ -9783,19 +9789,52 @@ function warmTargets() {
   const ready = n => { if (n > 0 && !renderer.info.programs.every(p => !p.isReady || p.isReady())) return setTimeout(ready, 200, n - 1); targetsWarm = true; rt.dispose(); calmAt = performance.now(); };
   done.catch(() => {}).then(() => ready(60));
 }
-// ready to start once the photo textures are decoded and the shaders are
-// compiled (so the first seconds don't hitch); never wait more than 9 s
-Promise.race([
-  Promise.all([texturesReady.then(() => renderer.compileAsync ? renderer.compileAsync(scene, camera) : null), painted]),
-  new Promise(res => setTimeout(res, 9000)),
-]).catch(() => {}).then(() => {
-  appReady = true;
-  overlay.classList.remove('loading');
-  let k = 0; const nextThumb = () => { if (k >= TYPE_ORDER.length) return; const type = TYPE_ORDER[k++]; beforeFrame = () => { calmAt = performance.now(); renderThumbs(type); setTimeout(nextThumb, 120); }; };          // (drawn on the canvas itself: only right before a whole picture covers it) setTimeout(nextThumb, 400);
-  // the high preset also draws into targets (reflection probe, night bloom), which
-  // needs its own shader variants: compiled in the background, used once they're there
-  if (currentQuality === 'high') setTimeout(warmTargets, 1500);
-});
+/* ---------- loading ----------
+   Everything that would otherwise be done the first time the camera turns to it (and shows as a stutter) is done behind the
+   loading screen: paint, shaders, every texture and every shape sent to the graphics chip, the pictures on the cards.
+   Then the scene runs unseen until it runs evenly, the governor finding this phone's settings meanwhile. */
+const pct = document.getElementById('pct'), progress = p => { overlay.style.setProperty('--p', p); pct.textContent = Math.round(p) + '%'; };
+const rest = (ms = 0) => new Promise(r => setTimeout(r, ms)), atMost = (p, ms) => Promise.race([p, rest(ms)]);
+async function sendTextures(share) {
+  const all = new Set(); scene.traverse(o => { for (const m of [].concat(o.material || [])) { for (const k in m) if (m[k] && m[k].isTexture) all.add(m[k]); for (const k in m.uniforms || {}) { const t = m.uniforms[k].value; if (t && t.isTexture) all.add(t); } } });
+  let i = 0, t0 = performance.now(); for (const t of all) { i++; if (!t.isRenderTargetTexture && t.image && t.version) renderer.initTexture(t); if (performance.now() - t0 > 24) { share(i / all.size); await rest(); t0 = performance.now(); } }
+}
+async function sendShapes(share) {
+  const LAYER = 30, jobs = [], Q = qualities[currentQuality], el = renderer.domElement, size = g => { let n = 0; for (const k in g.attributes) { const a = g.attributes[k]; n += (a.array || a.data && a.data.array || { byteLength: 0 }).byteLength; } return n; }, seen = new Set(), met = new Set();
+  const spare = new Map(lodList.map(([o, ...G]) => [o, G]));
+  scene.traverse(o => {
+    if (!o.geometry || !o.material || o.userData.off) return; if (!Q.detail) for (let p = o; p; p = p.parent) if (p === detailGroup) return;
+    for (const g of new Set([o.geometry, ...(spare.get(o) || []), ...(o.userData.lod || []), ...(o.userData.geos || [])])) if (g && g.isBufferGeometry) { jobs.push([o, g, seen.has(g) ? 0 : size(g)]); seen.add(g); }
+  });
+  const vp = renderer.getViewport(new THREE.Vector4()), mask = camera.layers.mask, auto = renderer.shadowMap.autoUpdate;
+  for (let i = 0; i < jobs.length;) {
+    // some of them at a time, a few pixels small, seen or not: all of this within one go, so nothing else notices
+    const part = new Map(), later = []; let bytes = 0, fresh = 0; while (i < jobs.length && part.size < 160 && bytes < 2.5e6 && fresh < 14) { const j = jobs[i++]; if (part.has(j[0])) { later.push(j); continue; } part.set(j[0], j[1]); bytes += j[2]; for (const m of [].concat(j[0].material)) if (!met.has(m)) { met.add(m); fresh++; } } jobs.push(...later);
+    const was = []; scene.traverse(o => { was.push([o, o.visible, o.layers.mask]); if (o.isLight) o.layers.enable(LAYER); else { o.visible = true; o.layers.mask = 1; } });
+    const back = []; for (const [o, g] of part) { back.push([o, o.geometry, o.frustumCulled, o.count, g.drawRange.count]); o.geometry = g; o.frustumCulled = false; o.layers.mask = 1 << LAYER; g.drawRange.count = Math.min(3, g.drawRange.count); if (o.isInstancedMesh) o.count = Math.min(1, o.count); }          // (the whole shape is sent, one triangle of it is drawn)
+    camera.layers.set(LAYER); renderer.shadowMap.needsUpdate = renderer.shadowMap.enabled; renderer.setViewport(0, 0, 8, 8);
+    try { renderer.render(scene, camera); } catch (e) { console.warn(e); }
+    renderer.setViewport(vp); camera.layers.mask = mask;
+    for (let k = back.length - 1; k >= 0; k--) { const [o, g, c, n, d] = back[k]; o.geometry.drawRange.count = d; o.geometry = g; o.frustumCulled = c; if (o.isInstancedMesh) o.count = n; } for (const [o, v, m] of was) { o.visible = v; o.layers.mask = m; }
+    share(i / jobs.length); await rest();
+  }
+  renderer.shadowMap.autoUpdate = auto; renderer.shadowMap.needsUpdate = true;
+}
+async function load() {
+  const all = renderer.info.programs, part = (a, b) => k => progress(a + (b - a) * Math.min(1, k)), jobs0 = Math.max(1, paintJobs.length), quit = () => window.__noRaf;          // (the test bench drives the page itself)
+  let built = 0; const bar = setInterval(() => { const n = all.length, ok = n ? all.filter(p => !p.isReady || p.isReady()).length / n : 0; built = Math.max(built, 0.5 * (1 - paintJobs.length / jobs0) + 0.5 * ok); part(2, 45)(built); }, 150);
+  await atMost(Promise.all([texturesReady.then(() => renderer.compileAsync ? renderer.compileAsync(scene, camera) : null), painted]), 45000).catch(() => {});
+  if (currentQuality === 'high') { warmTargets(); for (let i = 0; i < 150 && !targetsWarm; i++) await rest(100); }          // the high preset also draws into targets (reflections, night glow): shader variants of their own
+  clearInterval(bar);
+  if (!quit()) await sendTextures(part(45, 54)).catch(e => console.warn(e));
+  if (!quit()) await sendShapes(part(54, 86)).catch(e => console.warn(e));
+  for (let k = 0; k < TYPE_ORDER.length && !quit(); k++) { renderer.shadowMap.needsUpdate = true; renderThumbs(TYPE_ORDER[k]); renderer.shadowMap.needsUpdate = true; part(86, 92)((k + 1) / TYPE_ORDER.length); await rest(); }
+  // a dress rehearsal
+  lastFrame = performance.now(); frameAcc = 0; appReady = true; const t0 = performance.now();
+  for (let t = 0; t < 9000 && !quit(); t = performance.now() - t0) { gov.quick = t > 700; if (t > 2000 && gov.settled()) break; part(92, 100)(t / 5000); await rest(100); }
+  gov.quick = false; calmAt = performance.now(); progress(100); opened = true; overlay.classList.remove('loading');
+}
+load();
 
 // the first screen already has trains in it: one standing at a
 // platform with its doors open, one rolling in (they take their blocks
@@ -10020,7 +10059,6 @@ let lastFrame = performance.now(), frameAcc = 0, rafId = 0;
 const MIN_FRAME_MS = 1000 / 60, FRAME_TOL_MS = 1.6;
 const shadowAt = new THREE.Vector3();
 let shadowTick = 0, timeScale = 1, uiAcc = 0;   // debug fast-forward (?debug → __sim.timeScale)
-let beforeFrame = null;
 function animate(now = performance.now()) {
   if (paused) return;
   rafId = requestAnimationFrame(animate);
@@ -10030,10 +10068,10 @@ function animate(now = performance.now()) {
   const dt = Math.min(frameAcc / 1000, 0.05) * timeScale;
   frameAcc = Math.min(Math.max(0, frameAcc - MIN_FRAME_MS), MIN_FRAME_MS);
   const t0 = performance.now();
+  if (!appReady) return;               // still loading: nothing moves yet, all the time goes into that
   step(dt);
-  if (!appReady || held) return;               // the start screen covers the canvas; shaders are still compiling in the background
+  if (held) return;
   if (fitDue) fit();
-  if (beforeFrame) { const f = beforeFrame; beforeFrame = null; renderer.shadowMap.needsUpdate = true; f(); renderer.shadowMap.needsUpdate = true; }
   updateSunShadow();
   // the shadow map is drawn anew every other frame: always on the medium preset, on the high one while no train is moving fast nearby
   // (a shadow half a metre behind its train would show; one of somebody strolling does not)
@@ -10064,7 +10102,7 @@ function present(dt) {
   const lost = () => {
     let n = []; try { n = [].concat(JSON.parse(sessionStorage.getItem('tokyoStation.losses')) || []).filter(t => Date.now() - t < 180000); n.push(Date.now()); sessionStorage.setItem('tokyoStation.losses', JSON.stringify(n)); } catch (e) { n = [0, 0, 0, 0, 0]; }
     if (!document.hidden) gov.lighter();
-    ask = n.length > 4; overlay.classList.remove('hidden'); overlay.classList.toggle('loading', !ask);
+    ask = n.length > 4; overlay.style.setProperty('--p', 0); pct.textContent = ''; overlay.classList.remove('hidden'); overlay.classList.toggle('loading', !ask);
     if (!ask) setTimeout(again, 2500);
   };
   renderer.domElement.addEventListener('webglcontextlost', lost);
