@@ -5218,8 +5218,8 @@ const haloMats = [haloMatHead, haloMatTail];
 const trainTypes = {
   yamanote: { name: '야마노테선 E235', nameJa: '山手線 E235系', profile: 'e235', cars: 8, maxSpeed: 22, dwell: 8 },
   keihin: { name: '케이힌토호쿠선 E233', nameJa: '京浜東北線 E233系', profile: 'e233', cars: 8, maxSpeed: 22, dwell: 7 },
-  chuo: { name: '츄오선 쾌속 E233', nameJa: '中央線快速 E233系', profile: 'e233', cars: 8, maxSpeed: 23, dwell: 14 },
-  ueno: { name: '우에노도쿄라인 E233', nameJa: '上野東京ライン E233系', profile: 'e233', cars: 8, maxSpeed: 23, dwell: 7 },
+  chuo: { name: '츄오선 쾌속 E233', nameJa: '中央線快速 E233系', profile: 'e233', cars: 8, greens: [3, 4], maxSpeed: 23, dwell: 14 },
+  ueno: { name: '우에노도쿄라인 E233', nameJa: '上野東京ライン E233系', profile: 'e233', cars: 8, greens: [3, 4], maxSpeed: 23, dwell: 7 },
   // Shinkansen as they run into Tokyo in 2026. `units` = coupled sets, south
   // end first; `cards` = which picture cards call this train.
   tokaido: { name: '도카이도 신칸센 N700S 노조미', nameJa: '東海道新幹線 N700S のぞみ', profile: 'n700s', cars: 8, maxSpeed: 32, dwell: 16, shink: true },
@@ -5568,7 +5568,7 @@ const COMMUTER = {
   yamanote: { body: [186, 188, 191], door: '#86c32a', header: '#86c32a', bands: [], led: '山手線　渋谷・品川方面', no: 'モハ E235-13', winY: [2.36, 3.27], split: 0.36, jr: true },
   keihin: { body: [186, 188, 191], bands: [[1.98, 2.26, '#1590c0'], [3.52, 3.66, '#1590c0']], led: '各駅停車　大宮', no: 'モハ E233-1013', winY: [2.38, 3.27], split: 0.5 },
   chuo: { body: [186, 188, 191], bands: [[1.98, 2.26, '#ec7426'], [3.52, 3.66, '#ec7426']], led: '快速　高尾', no: 'モハ E233-13', winY: [2.38, 3.27], split: 0.5 },
-  ueno: { body: [186, 188, 191], bands: [[2.20, 2.27, '#f08a1c'], [1.98, 2.20, '#1f9f57'], [3.52, 3.66, '#1f9f57']], led: '普通　宇都宮', no: 'モハ E233-3013', winY: [2.38, 3.27], split: 0.5 },
+  ueno: { body: [186, 188, 191], bands: [[2.155, 2.27, '#f08a1c'], [1.98, 2.155, '#1f9f57'], [3.52, 3.66, '#1f9f57']], led: '普通　宇都宮', no: 'モハ E233-3013', winY: [2.38, 3.27], split: 0.5 },
 };
 // painted roof: ribs along the car, walkway strip, soot toward the pantograph
 let commuterRoofTex = null;
@@ -5593,7 +5593,7 @@ function commuterRoof() {
    One 1024×768 sheet per type: the face at 256 px/m, and the crew-door
    panel that replaces the first window of the lead car. A second map
    packs R = things that light up, G = roughness, B = metal. */
-const CAB_TOP = 4.18, CAB_BOT = 1.2, CAB_PX = 256;
+const CAB_TOP = 4.18, CAB_BOT = 1.42, CAB_PX = 256;
 const CAB_SHAPE = {
   e235: { d: 0.26, r: 0.13, z: (x, y) => 0.26 - 0.035 * (x / 1.475) ** 2 - Math.max(0, y - 3.1) * 0.05 },
   e233: { d: 0.44, r: 0.10, z: (x, y) => {
@@ -5603,8 +5603,8 @@ const CAB_SHAPE = {
   } },
 };
 const LAMPS = {                                  // [x, y, half w, half h] of one side, metres
-  e235: { head: [0.985, 3.80, 0.125, 0.075], tail: [0.80, 3.80, 0.05, 0.075] },
-  e233: { head: [1.035, 3.83, 0.075, 0.075], tail: [0.86, 3.83, 0.055, 0.075] },
+  e235: { head: [0.985, 3.89, 0.125, 0.075], tail: [0.80, 3.89, 0.05, 0.075] },
+  e233: { head: [1.035, 3.90, 0.075, 0.075], tail: [0.86, 3.90, 0.055, 0.075] },
 };
 const cabSheets = {};
 function cabSheet(key) {
@@ -5646,44 +5646,43 @@ function cabSheet(key) {
   a.textBaseline = 'middle';
   if (pk === 'e235') {
     const G = '#86c32a'; a.fillStyle = G; a.fillRect(0, 0, 768, H); d.fillStyle = PAINTED; d.fillRect(0, 0, W, H);
-    rr(-1.32, 1.86, 1.32, 4.02, 0.25, '#0a0c0d', BLK);                                        // the one-piece front panel
+    rr(-1.32, 1.80, 1.32, 4.07, 0.25, '#0a0c0d', BLK);                                        // the one-piece front panel
     cabin(-1.19, 2.72, 1.19, 3.6); rr(-1.19, 2.72, 1.19, 3.6, 0.06, null, GL);
     a.strokeStyle = 'rgba(150,160,164,.35)'; a.lineWidth = 2; a.beginPath(); a.roundRect(X(-1.19), Y(3.6), 2.38 * S, 0.88 * S, 14); a.stroke();
     // black → green halftone, growing dots on a staggered grid
     const p = 0.036;
     a.fillStyle = G; d.fillStyle = PAINTED;
-    for (let j = 0, y = 2.54; y > 1.9; y -= p * 0.866, j++) {
-      const k = (2.54 - y) / 0.56, rad = Math.min(0.75, 0.1 + 0.72 * k) * p;
-      for (let x = -1.30 + (j % 2) * p / 2; x < 1.31; x += p) { if (Math.hypot(Math.max(0, Math.abs(x) - 1.07), Math.max(0, 2.11 - y)) > 0.24) continue; a.beginPath(); a.arc(X(x), Y(y), rad * S, 0, 7); a.fill(); }
+    for (let j = 0, y = 2.47; y > 1.84; y -= p * 0.866, j++) {
+      const k = (2.47 - y) / 0.56, rad = Math.min(0.72, 0.1 + 0.56 * k) * p;
+      for (let x = -1.30 + (j % 2) * p / 2; x < 1.31; x += p) { if (Math.hypot(Math.max(0, Math.abs(x) - 1.07), Math.max(0, 2.05 - y)) > 0.24) continue; a.beginPath(); a.arc(X(x), Y(y), rad * S, 0, 7); a.fill(); }
     }
-    rr(-1.28, 1.7, 1.28, 1.96, 0.12, G, PAINTED);
-    a.strokeStyle = 'rgba(40,70,10,.55)'; a.lineWidth = 2.5; a.beginPath(); a.moveTo(X(-1.33), Y(1.83)); a.lineTo(X(1.33), Y(1.83)); a.stroke();
+    rr(-1.28, 1.6, 1.28, 1.90, 0.12, G, PAINTED);
+    a.strokeStyle = 'rgba(40,70,10,.55)'; a.lineWidth = 2.5; a.beginPath(); a.moveTo(X(-1.33), Y(1.80)); a.lineTo(X(1.33), Y(1.80)); a.stroke(); a.fillStyle = 'rgba(30,60,8,.16)'; a.fillRect(0, Y(1.80), 768, 0.10 * S);          // the ledge under the panel
+    rr(-0.40, 1.36, 0.40, 1.57, 0.05, '#101214', D(0, 0.8, 0.1));
     // destination: full-colour LED behind the glass
-    rr(-0.6, 3.68, 0.6, 3.94, 0.02, '#07130c', D(0.55, 0.1, 0));
-    a.textAlign = 'left'; a.fillStyle = '#e9edff'; a.font = `500 40px ${jp}`; a.fillText('山手線', X(-0.52), Y(3.825), 0.48 * S); a.font = '500 25px Arial'; a.fillText('Yamanote Line', X(-0.02), Y(3.815), 0.54 * S);
-    { const g = a.createLinearGradient(X(-0.52), 0, X(0.52), 0); g.addColorStop(0, '#b6f06a'); g.addColorStop(1, '#3f8a2a'); a.fillStyle = g; a.fillRect(X(-0.52), Y(3.725), 1.04 * S, 3.5); }
+    rr(-0.6, 3.76, 0.6, 4.02, 0.02, '#07130c', D(0.55, 0.1, 0));
+    a.textAlign = 'left'; a.fillStyle = '#e9edff'; a.font = `500 40px ${jp}`; a.fillText('山手線', X(-0.52), Y(3.905), 0.48 * S); a.font = '500 25px Arial'; a.fillText('Yamanote Line', X(-0.02), Y(3.895), 0.54 * S);
+    { const g = a.createLinearGradient(X(-0.52), 0, X(0.52), 0); g.addColorStop(0, '#b6f06a'); g.addColorStop(1, '#3f8a2a'); a.fillStyle = g; a.fillRect(X(-0.52), Y(3.805), 1.04 * S, 3.5); }
     a.fillStyle = '#dfe5e2'; a.font = 'bold 26px Arial'; a.textAlign = 'left'; a.fillText('1211G', X(-1.1), Y(3.5));
     wiper(0.1, 2.66, 1.0, 2.86); wiper(0.02, 2.66, -0.85, 2.82);
-    a.fillStyle = '#17191b'; a.fillRect(0, Y(1.5), 768, H); d.fillStyle = D(0, 0.8, 0.1); d.fillRect(0, Y(1.5), 768, H);
-    a.fillStyle = '#5f8f1c'; a.fillRect(0, Y(1.52), 768, 5);
+    a.fillStyle = '#5f8f1c'; a.fillRect(0, Y(1.45), 768, 8);
   } else {
     const band = key === 'keihin' ? '#0f7eb2' : C.bands[0][2], band2 = C.bands.length > 2 ? C.bands[1][2] : null;
     a.fillStyle = '#e9e7e0'; a.fillRect(0, 0, 768, H); d.fillStyle = PAINTED; d.fillRect(0, 0, W, H);
     const half = y => 1.165 + (y - 2.35) / 1.7 * 0.135;
-    poly([[-half(2.02), 2.02], [half(2.02), 2.02], [half(4.02), 4.02], [1.14, 4.2], [-1.14, 4.2], [-half(4.02), 4.02]], '#0a0c0e', BLK);
-    poly([[-1.5, 4.03], [1.5, 4.03], [1.5, 4.3], [-1.5, 4.3]], '#24272a', D(0, 0.5, 0.2));                                     // roof lip
+    poly([[-half(1.94), 1.94], [half(1.94), 1.94], [half(4.03), 4.03], [0.7, 4.11], [-0.7, 4.11], [-half(4.03), 4.03]], '#0a0c0e', BLK);
+    poly([[-1.5, 4.0], [-half(4.03), 4.03], [-0.7, 4.11], [0.7, 4.11], [half(4.03), 4.03], [1.5, 4.0], [1.5, 4.3], [-1.5, 4.3]], key === 'chuo' ? '#2a2c30' : '#6d6a68', D(0, 0.5, 0.2));                                     // roof lip
     cabin(-1.10, 2.56, 1.10, 3.62); rr(-1.12, 2.56, 1.12, 3.62, 0.05, null, GL);
-    poly([[-half(2.04), 2.04], [half(2.04), 2.04], [half(2.40), 2.40], [-half(2.40), 2.40]], band, PAINTED);
-    if (band2) poly([[-half(2.04), 2.04], [half(2.04), 2.04], [half(2.31), 2.31], [-half(2.31), 2.31]], band2, PAINTED);
-    if (key === 'chuo') { poly([[-half(2.04), 2.04], [half(2.04), 2.04], [half(2.40), 2.40], [-half(2.40), 2.40]], '#eceae4', PAINTED); for (const q of [-1, 1]) poly([[q * half(2.04), 2.04], [q * 1.5, 2.04], [q * 1.5, 2.40], [q * half(2.40), 2.40]], band, PAINTED); }     // white panel, orange only on the corners
-    a.fillStyle = '#e8ebec'; a.textAlign = 'right'; a.font = 'bold 26px Arial'; a.fillText('JR', X(1.08), Y(2.475)); a.font = '9px Arial'; a.fillText('EAST JAPAN RAILWAY COMPANY', X(0.94), Y(2.46));
-    { const g = a.createLinearGradient(0, Y(2.02), 0, Y(1.47)); g.addColorStop(0, '#b6b8ba'); g.addColorStop(0.42, '#a3a5a8'); g.addColorStop(0.46, '#8b8d90'); g.addColorStop(1, '#94938f'); a.fillStyle = g; } a.fillRect(0, Y(2.02), 768, 0.55 * S); d.fillStyle = D(0, 0.38, 0.5); d.fillRect(0, Y(2.02), 768, 0.55 * S);   // stainless lower front
-    for (const y of [2.02, 1.80, 1.48]) { a.fillStyle = 'rgba(40,42,46,.55)'; a.fillRect(0, Y(y), 768, 2.5); }
-    a.fillStyle = '#16181a'; a.fillRect(0, Y(1.47), 768, H); d.fillStyle = D(0, 0.8, 0.1); d.fillRect(0, Y(1.47), 768, H);
-    rr(-0.44, 1.36, 0.44, 1.68, 0.05, '#101214', D(0, 0.8, 0.1));     // coupler recess
-    a.strokeStyle = 'rgba(60,60,58,.5)'; a.lineWidth = 2; for (const s of [-1, 1]) { a.beginPath(); a.moveTo(X(s * (half(2.02) + 0.012)), Y(2.02)); a.lineTo(X(s * (half(4.02) + 0.012)), Y(4.02)); a.stroke(); }
-    rr(-0.62, 3.71, 0.62, 3.95, 0.015, '#0b0c0a', D(0.55, 0.1, 0));
-    const [k, dst] = C.led.split('　'); a.textAlign = 'center'; a.fillStyle = '#ff8c2a'; a.font = `bold 34px ${jp}`; a.fillText(k, X(-0.36), Y(3.83), 112); a.fillStyle = '#ffd27a'; a.font = `bold 46px ${jp}`; a.fillText(dst, X(0.24), Y(3.825), 170);
+    poly([[-half(1.94), 1.94], [half(1.94), 1.94], [half(2.34), 2.34], [-half(2.34), 2.34]], band, PAINTED);
+    if (band2) poly([[-half(1.94), 1.94], [half(1.94), 1.94], [half(2.19), 2.19], [-half(2.19), 2.19]], band2, PAINTED);
+    if (key === 'chuo') { poly([[-half(1.94), 1.94], [half(1.94), 1.94], [half(2.34), 2.34], [-half(2.34), 2.34]], '#eceae4', PAINTED); for (const q of [-1, 1]) poly([[q * half(1.94), 1.94], [q * 1.5, 1.94], [q * 1.5, 2.34], [q * half(2.34), 2.34]], band, PAINTED); }     // white panel, orange only on the corners
+    a.fillStyle = '#e8ebec'; a.textAlign = 'right'; a.font = 'bold 26px Arial'; a.fillText('JR', X(1.08), Y(2.425)); a.font = '9px Arial'; a.fillText('EAST JAPAN RAILWAY COMPANY', X(0.94), Y(2.41));
+    { const g = a.createLinearGradient(0, Y(1.94), 0, Y(1.40)); g.addColorStop(0, '#b3b0ab'); g.addColorStop(0.42, '#c2bfba'); g.addColorStop(0.45, '#e4e2de'); g.addColorStop(0.49, '#8f8b86'); g.addColorStop(0.56, '#b4b1ac'); g.addColorStop(1, '#9c9994'); a.fillStyle = g; } a.fillRect(0, Y(1.94), 768, H); d.fillStyle = D(0, 0.42, 0.35); d.fillRect(0, Y(1.94), 768, H);   // stainless lower front, a fold across it that catches the light
+    for (const y of [1.94]) { a.fillStyle = 'rgba(40,42,46,.55)'; a.fillRect(0, Y(y), 768, 2.5); }
+    rr(-0.40, 1.36, 0.40, 1.59, 0.05, '#101214', D(0, 0.8, 0.1)); rr(-0.09, 1.60, 0.09, 1.625, 0.01, '#1a1c1e', null);     // coupler recess, the slot above it
+    a.strokeStyle = 'rgba(60,60,58,.5)'; a.lineWidth = 2; for (const s of [-1, 1]) { a.beginPath(); a.moveTo(X(s * (half(1.94) + 0.012)), Y(1.94)); a.lineTo(X(s * (half(4.02) + 0.012)), Y(4.02)); a.stroke(); }
+    rr(-0.62, 3.78, 0.62, 4.02, 0.015, '#0b0c0a', D(0.55, 0.1, 0));
+    const [k, dst] = C.led.split('　'); a.textAlign = 'center'; a.fillStyle = '#ff8c2a'; a.font = `bold 34px ${jp}`; a.fillText(k, X(-0.36), Y(3.90), 112); a.fillStyle = '#ffd27a'; a.font = `bold 46px ${jp}`; a.fillText(dst, X(0.24), Y(3.895), 170);
     a.fillStyle = '#ffb04a'; a.font = 'bold 22px monospace'; a.fillText({ keihin: '907A', chuo: '1021T', ueno: '1586E' }[key], X(0.72), Y(3.5));
     wiper(-0.1, 2.50, 0.88, 2.74); wiper(-0.70, 2.50, 0.12, 2.82);
   }
@@ -5769,11 +5768,11 @@ function cabGearFor(pk) {
       const A = [p.x, p.y, z], B = [q.x, q.y, z], C2 = [q.x, q.y, z - th], D2 = [p.x, p.y, z - th]; K.tri(A, D2, B, n, n, n, uv, uv, uv, cc); K.tri(B, D2, C2, n, n, n, uv, uv, uv, cc); });
   };
   if (e233) {                                                   // white wings either side of a dark middle, right across the bottom
-    for (const s of [-1, 1]) { plate([[s * 0.74, R + 0.76], [s * 1.36, R + 0.80], [s * 1.38, R + 0.62], [s * 1.20, R + 0.26], [s * 0.44, R + 0.24], [s * 0.44, R + 0.46]], f, 0.05, col); K.box(s * 1.35, R + 0.60, f - 0.46, 0.05, 0.42, 0.88, col); for (const y of [0.66, 0.60]) K.box(s * 1.06, R + y, f + 0.004, 0.17, 0.022, 0.012, PAINT.black); }
-    plate([[-0.45, R + 0.44], [0.45, R + 0.44], [0.45, R + 0.24], [-0.45, R + 0.24]], f - 0.02, 0.05, lin(0x4b4f55));
+    for (const s of [-1, 1]) { plate([[s * 0.76, R + 0.62], [s * 1.34, R + 0.65], [s * 1.36, R + 0.46], [s * 1.18, R + 0.17], [s * 0.42, R + 0.14], [s * 0.42, R + 0.34]], f, 0.05, col); K.box(s * 1.33, R + 0.47, f - 0.46, 0.05, 0.36, 0.88, col); for (const y of [0.52, 0.46]) K.box(s * 1.06, R + y, f + 0.004, 0.17, 0.022, 0.012, PAINT.black); }
+    plate([[-0.43, R + 0.38], [0.43, R + 0.38], [0.43, R + 0.14], [-0.43, R + 0.14]], f - 0.02, 0.05, lin(0x4b4f55));
   } else {
-    plate([[-1.24, R + 0.70], [-1.24, R + 0.40], [-1.02, R + 0.17], [1.02, R + 0.17], [1.24, R + 0.40], [1.24, R + 0.70], [0.70, R + 0.70], [0.58, R + 0.60], [-0.58, R + 0.60], [-0.70, R + 0.70]], f - 0.03, 0.05, col);
-    for (const s of [-1, 1]) K.box(s * 1.21, R + 0.52, f - 0.5, 0.05, 0.38, 0.85, col);
+    plate([[-1.30, R + 0.60], [-1.30, R + 0.36], [-1.08, R + 0.12], [1.08, R + 0.12], [1.30, R + 0.36], [1.30, R + 0.60], [0.74, R + 0.60], [0.56, R + 0.40], [-0.56, R + 0.40], [-0.74, R + 0.60]], f - 0.03, 0.05, col);
+    for (const s of [-1, 1]) K.box(s * 1.27, R + 0.45, f - 0.5, 0.05, 0.30, 0.85, col);
   }
   // tight-lock coupler with its square face, cone and guide, hoses, cable sockets
   K.box(0, R + 0.66, f - 0.55, 0.2, 0.2, 1.2, PAINT.dark); K.box(0, R + 0.66, f + 0.06, 0.36, 0.34, 0.16, PAINT.axle);
@@ -5781,6 +5780,8 @@ function cabGearFor(pk) {
   K.box(0, R + 0.52, f - 0.12, 0.42, 0.06, 0.14, PAINT.frame);
   for (const s of [-1, 1]) { K.box(s * 0.36, R + 0.72, f - 0.12, 0.12, 0.16, 0.12, PAINT.frame); K.rev(1, s * 0.36, R + 0.4, f - 0.08, [[0, 0.025], [0.28, 0.025]], 6, PAINT.rubber); K.box(s * 0.62, R + 0.92, f - 0.1, 0.2, 0.1, 0.1, PAINT.dark); }
   K.box(0, R + 0.98, f - 0.34, 2.3, 0.3, 0.3, PAINT.black);
+  // radio aerial and horn cover on the cab roof
+  K.rev(1, 0.34, 4.10, f - 1.35, [[0, 0.10], [0.05, 0.085], [0.24, 0.08], [0.30, 0.05], [0.31, 0]], 10, PAINT.frame); K.box(-0.42, 4.15, f - 1.15, 0.34, 0.12, 0.30, PAINT.frame);
   // rail guards just ahead of the first wheels
   for (const s of [-1, 1]) K.box(s * 0.56, R + 0.2, -0.5, 0.07, 0.28, 0.12, PAINT.dark);
   return (cabGearCache[pk] = K.geo());
@@ -6450,11 +6451,60 @@ function sideMaterial(key, prof, shink) {
 const roofMats = {}, sideMats = {};
 const COUPLE_GAP = 0.75;                      // between two coupled noses
 const couplerGeo = (() => { const K = new Kit(); K.box(0, RAIL_Y + 0.62, 0, 0.3, 0.32, 1.9, PAINT.dark); K.box(0, RAIL_Y + 0.62, 0, 0.42, 0.42, 0.34, PAINT.axle); return K.geo(); })();
+/* The two-storey Green cars of the Chuo rapid and the Ueno-Tokyo Line: the saloon between the end doors, low between the
+   bogies and high under a rounded roof, slipped over an ordinary body whose end doors and vestibules stay as they are.
+   Heights taken from a photograph. The sheet covers one quarter of the car: along it from the middle, and up from the skirt. */
+const GREEN = { zS: 6.3, zK: 5.25, L: 9.72, side: [[1.27, 0.86], [1.38, 1.08], [1.455, 1.50], [1.488, 1.90], [1.492, 2.40], [1.492, 3.25]], top: [[1.492, 3.50], [1.489, 3.76], [1.462, 3.92], [1.385, 4.09], [1.23, 4.26], [0.92, 4.42], [0.48, 4.53], [0, 4.56]] };
+const greenArc = (() => { const p = [...GREEN.side, ...GREEN.top], a = arcLens(p); return { p, a, tot: a[a.length - 1], at: y => { for (let i = 1; i < p.length; i++) if (y <= p[i][1]) return a[i - 1] + (a[i] - a[i - 1]) * (y - p[i - 1][1]) / (p[i][1] - p[i - 1][1]); return a[a.length - 1]; } }; })();
+let greenGeoC = null;
+function greenGeo() {
+  if (greenGeoC) return greenGeoC;
+  const pos = [], uv = [], idx = [], { p, a, tot } = greenArc, nS = GREEN.side.length, W = GREEN.L;
+  const sheet = (zs, i0, i1, shape) => { for (const s of [1, -1]) { const b = pos.length / 3, m = i1 - i0 + 1; zs.forEach((z, j) => { for (let i = i0; i <= i1; i++) { const [x, y] = shape(p[i], z, i); pos.push(s * x, y, z); uv.push(Math.abs(z) / W, a[i] / tot); } if (j) for (let i = 0; i < m - 1; i++) { const q = b + (j - 1) * m + i, w = q + m; if (s < 0) idx.push(q, w, q + 1, q + 1, w, w + 1); else idx.push(q, q + 1, w, q + 1, w + 1, w); } }); } };
+  const same = q => q, line = (z, n) => Array.from({ length: n + 1 }, (_, i) => -z + 2 * z * i / n);
+  sheet(line(GREEN.zK, 2), 0, 2, same); sheet(line(GREEN.zS, 2), 2, nS + 1, same);          // skirt between the bogies, then the wall up to the eaves
+  // the roof runs the whole car: full height over the saloon, a step lower over the doors where the air conditioners sit
+  const low = z => { const k = Math.min(1, Math.max(0, (Math.abs(z) - 6.5) / 1.1)); return k * k * (3 - 2 * k); };
+  sheet([-W, -8.6, -7.6, -7.2, -6.85, -6.5, 0, 6.5, 6.85, 7.2, 7.6, 8.6, W], nS + 1, p.length - 1, ([x, y], z) => { const k = low(z), f = (y - 3.76) / 0.80; return [x + 0.004 * k, y - 0.16 * f * k]; });
+  const cap = (z, pts, d) => { const b = pos.length / 3; for (const [x, y] of pts) { pos.push(x, y, z, -x, y, z); uv.push(0.995, 0.01, 0.995, 0.01); } for (let i = 0; i < pts.length - 1; i++) { const q = b + i * 2; if (d > 0) idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); else idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); } };
+  for (const d of [1, -1]) { cap(d * GREEN.zK, p.slice(0, 3), d); cap(d * W, p.slice(nS + 1).map(([x, y]) => [x + 0.004, y - 0.16 * (y - 3.76) / 0.80]), d); }
+  { const b = pos.length / 3, [x, y] = p[0]; for (const [i, j] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) { pos.push(i * x, y, j * GREEN.zK); uv.push(0.995, 0.01); } idx.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  return (greenGeoC = g);
+}
+const greenMats = {};
+function greenMat(key) {
+  if (greenMats[key]) return greenMats[key];
+  const C = COMMUTER[key], { tot, at } = greenArc, W = 1024, HH = 512, mk = k => { const c = document.createElement('canvas'); c.width = W / k; c.height = HH / k; return c; }, cA = mk(1), cD = mk(2), a = cA.getContext('2d'), d = cD.getContext('2d'); d.scale(0.5, 0.5);
+  const X = z => z / GREEN.L * W, Y = y => (1 - at(y) / tot) * HH, bx = (g, c, z0, z1, y0, y1, rad = 0) => { g.fillStyle = c; g.beginPath(); g.roundRect(X(z0), Y(y1), X(z1) - X(z0), Y(y0) - Y(y1), rad); g.fill(); };
+  const D = (e, ro, m) => `rgb(${e * 255 | 0},${ro * 255 | 0},${m * 255 | 0})`;
+  a.fillStyle = '#b3b6b9'; a.fillRect(0, 0, W, HH); d.fillStyle = D(0, 0.36, 0.55); d.fillRect(0, 0, W, HH);
+  bx(a, '#8e9194', 0, 9.72, 0.86, 1.52); bx(a, 'rgba(66,60,54,.42)', 0, 9.72, 0.86, 1.10);                    // the skirt, with the dirt of the track on it
+  bx(a, '#9c9fa1', 0, 9.72, 4.31, 4.56); bx(d, D(0, 0.62, 0.2), 0, 9.72, 4.31, 4.56);
+  for (let z = 0.1; z < 6.4; z += 0.21) bx(a, 'rgba(52,54,58,.30)', z, z + 0.05, 4.33, 4.56);                    // the ribs of the roof
+  bx(a, '#6f7275', 6.9, 9.5, 4.24, 4.56); for (let z = 7.0; z < 9.4; z += 0.12) bx(a, 'rgba(30,32,35,.55)', z, z + 0.05, 4.34, 4.53);            // louvres of the air conditioners over the vestibules
+  const [o, q] = C.bands, two = C.bands.length > 2;                              // the broad band between the storeys
+  bx(a, two ? q[2] : o[2], 0, 6.05, 2.60, 3.28); if (two) bx(a, o[2], 0, 6.05, 3.02, 3.28); bx(d, D(0, 0.34, 0.03), 0, 6.05, 2.60, 3.28);
+  const pane = (z0, z1, y0, y1, up) => { bx(a, '#17191b', z0 - 0.05, z1 + 0.05, y0 - 0.045, y1 + 0.045, 8); bx(d, D(0, 0.5, 0), z0 - 0.05, z1 + 0.05, y0 - 0.045, y1 + 0.045, 4);
+    const g = a.createLinearGradient(0, Y(y1), 0, Y(y0)); g.addColorStop(0, up ? '#6d9a92' : '#2b4a46'); g.addColorStop(0.35, '#2c4d48'); g.addColorStop(1, '#16282a'); a.fillStyle = g; a.beginPath(); a.roundRect(X(z0), Y(y1), X(z1) - X(z0), Y(y0) - Y(y1), 7); a.fill();
+    { const e = d.createLinearGradient(0, Y(y1), 0, Y(y0)); e.addColorStop(0, D(0.66, 0.05, 0)); e.addColorStop(0.14, D(0.70, 0.05, 0)); e.addColorStop(0.22, D(0.36, 0.05, 0)); e.addColorStop(1, D(0.20, 0.05, 0)); d.fillStyle = e; d.beginPath(); d.roundRect(X(z0), Y(y1), X(z1) - X(z0), Y(y0) - Y(y1), 6); d.fill(); }          // the lit ceiling, and the saloon under it
+    for (let z = z0 + 0.12; z < z1 - 0.3; z += 0.98) { const h = y0 + 0.24, c = 'rgba(70,54,48,.75)'; bx(a, c, z, z + 0.16, y0, h + 0.12, 4); bx(d, D(0.10, 0.05, 0), z, z + 0.16, y0, h + 0.12, 2);
+      if (Math.random() < 0.55) { const p2 = z + 0.42; for (const [g2, c2] of [[a, 'rgba(24,24,28,.8)'], [d, D(0.05, 0.05, 0)]]) { g2.fillStyle = c2; g2.beginPath(); g2.arc(X(p2), Y(y0 + 0.30), X(0.095), 0, 7); g2.fill(); g2.fillRect(X(p2 - 0.19), Y(y0 + 0.19), X(0.38), Y(y0) - Y(y0 + 0.19)); } } }         // seat backs, and who sits there
+    bx(a, 'rgba(225,238,238,.10)', z0, z1, y1 - 0.10, y1); };
+  for (const [z0, z1] of [[-1, 0.90], [1.02, 2.90], [3.02, 4.90]]) { pane(z0, z1, 3.46, 4.24, true); pane(z0, z1 > 4 ? 4.62 : z1, 1.72, 2.46, false); }
+  bx(a, '#3aa646', 5.55, 5.72, 3.40, 3.72, 5);                               // the green clover plate by the door
+  a.fillStyle = '#e9efe6'; for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { a.beginPath(); a.arc(X(5.635) + i * 3.2, Y(3.56) + j * 3.2, 2.9, 0, 7); a.fill(); }
+  for (const y of [1.51, 3.40]) bx(a, 'rgba(48,50,54,.5)', 0, 6.3, y, y + 0.012); bx(a, 'rgba(48,50,54,.55)', 6.2, 6.26, 1.5, 3.9);
+  const tA = once(new THREE.CanvasTexture(cA)), tD = once(new THREE.CanvasTexture(cD)); tA.colorSpace = THREE.SRGBColorSpace; tA.anisotropy = 8; tD.anisotropy = 4;
+  const m = new THREE.MeshStandardMaterial({ map: tA, roughnessMap: tD, metalnessMap: tD, roughness: 1, metalness: 1 }); m.emissive.setHex(0xfff0d0); m.emissiveIntensity = lightK() * TRAIN_GLOW; trainGlowMats.push(m);
+  m.onBeforeCompile = sh => { patchStation(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= texture2D(roughnessMap, vRoughnessMapUv).r * 1.5;'); }; m.customProgramCacheKey = () => 'greenCar';
+  return (greenMats[key] = m);
+}
 function buildTrain(typeKey, solo = false) {
   const T = trainTypes[typeKey], isShink = !!T.shink, group = new THREE.Group();
   const units = (!solo && T.units || [typeKey]).map(k => ({ key: k, U: trainTypes[k] }));
   const cars = [], carLens = [], carProf = [], carKey = [], bogieZ = [], bodyOf = [], gapAfter = [], leads = [], pick = [];
-  const lampsPlus = [], lampsMinus = [], lampsOff = [], halosPlus = [], halosMinus = [];
+  const greens = new Set(), lampsPlus = [], lampsMinus = [], lampsOff = [], halosPlus = [], halosMinus = [];
   const instanced = [];                       // everything whose matrices follow the cars
   units.forEach(({ key, U }, ui) => {
     const prof = U.profile, { P } = profileOf(prof), n0 = cars.length, S = SHINK[prof];
@@ -6482,6 +6532,7 @@ function buildTrain(typeKey, solo = false) {
       if (isShink ? i === 2 || (U.cars > 6 && i === U.cars - 3) : (i === 2 || i === 5)) {
         const p = new THREE.Mesh(pantoBake(prof), partsMat); p.position.z = isShink ? 0 : 6.3; p.castShadow = true; car.add(p);
       }
+      if (U.greens && U.greens.includes(i)) { const g = new THREE.Mesh(greenGeo(), greenMat(key)); g.castShadow = true; bn.add(g); greens.add(cars.length - 1); pick.push(g); }
     }
     if (ui < units.length - 1) {              // coupled noses: a coupler bridges the gap
       const last = cars.length - 1, c = new THREE.Mesh(couplerGeo, partsMat);
@@ -6521,7 +6572,7 @@ function buildTrain(typeKey, solo = false) {
   carLens.forEach((cl, i) => { carOff.push(acc + cl / 2); acc += cl + (gapAfter[i] ? gapAfter[i].gap : 0); });
   group.traverse(o => { if (o.isMesh && [].concat(o.material)[0].isMeshStandardMaterial) o.receiveShadow = true; });
   if (trainProbe && trainProbe.tex) trainProbe.apply(group);
-  return { group, cars, carLens, carProf, carKey, carOff, bogieZ, bodyOf, gapAfter, instanced, contact, leads, pick, lampsPlus, lampsMinus, halosPlus, halosMinus,
+  return { group, greens, cars, carLens, carProf, carKey, carOff, bogieZ, bodyOf, gapAfter, instanced, contact, leads, pick, lampsPlus, lampsMinus, halosPlus, halosMinus,
     unitCars: units.map(u => u.U.cars), len: acc, carLen: carLens[1], tipZ: carLens[0] / 2, type: T, typeKey, cards: T.cards || [typeKey] };
 }
 // put every body / bogie / gangway instance where its car is
@@ -6706,7 +6757,7 @@ function attachDoors(t) {
   t.carDoor = t.carProf.map(k => { const { P, halfWAt } = profileOf(k), y = P.kind === 's' ? [1.62, 3.6] : [P.sillY + 0.1, P.sillY + 1.95]; return { y, x: halfWAt((y[0] + y[1]) / 2), w: P.kind === 's' ? 0.84 : 1.3 }; });
   for (let i = 0; i < n; i++) {
     const L = t.carLens[i];
-    if (!t.type.shink) { for (const z of DOOR_Z) t.doorLocal.push([i, -s * z]); continue; }
+    if (!t.type.shink) { for (const z of DOOR_Z) if (!t.greens.has(i) || Math.abs(z) > 5) t.doorLocal.push([i, -s * z]); continue; }          // (a Green car has only its end doors)
     const z = L / 2 - shinkWin(t.carProf[i]).door, front = t.leads.length && i > 0 && t.gapAfter[i - 1] && t.gapAfter[i - 1].mesh, back = t.gapAfter[i] && t.gapAfter[i].mesh;
     if (front) t.doorLocal.push([i, z]);
     if (back) t.doorLocal.push([i, -z]);
