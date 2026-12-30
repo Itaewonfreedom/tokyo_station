@@ -2111,7 +2111,7 @@ const STAIRS = PLATFORMS.map(p => {
       const g2 = new THREE.ExtrudeGeometry(sh, { depth: 0.84, bevelEnabled: false }).translate(x, DECK + h, z - 0.42);
       piers.push(g1.toNonIndexed(), g2);
     }
-    const pm = new THREE.Mesh(mergeGeos(piers), new THREE.MeshStandardMaterial({ map: concreteTex, color: 0xc9c6bc, roughness: 0.85 }));      // painted once, and a railway's age since
+    const pm = new THREE.Mesh(mergeGeos(piers), new THREE.MeshStandardMaterial({ map: concreteTex, color: 0xf4f0e4, roughness: 0.85 }));      // painted once, and a railway's age since
     pm.castShadow = pm.receiveShadow = true; scene.add(pm); platBits.push(pm);
     markOccluder(pm);
   }
@@ -5432,7 +5432,7 @@ const SIG_COL = { R: new THREE.Color(1.9, 0.015, 0.012), Y: new THREE.Color(2.0,
   const lampAt = [];
   // f = the way the lamps look (+1 toward +z)
   const signal = (x, y, z, f) => {
-    const K = kitAt(z), top = 5.5, yy = i => y + top - 0.38 - i * 0.36, P = (dx, dy, dz) => [x + dx * f, dy, z + dz * f];
+    const K = kitAt(z), top = 5.5; POSTS.push([x, z, 0.1, y, y + top], [x, z, 0.3, y + top - 2, y + top + 0.3]); const yy = i => y + top - 0.38 - i * 0.36, P = (dx, dy, dz) => [x + dx * f, dy, z + dz * f];
     K.box(x, y + 0.42, z, 0.55, 0.5, 0.55, K0.conc); K.rev(1, x, y + 0.6, z, [[0, 0.075], [top - 0.9, 0.06]], 8, K0.mast);
     // backing board with round ends, a white rim line, the three hoods
     K.box(x, yy(1), z + 0.10 * f, 0.62, 0.72, 0.07, K0.black);
@@ -8494,7 +8494,7 @@ const cab = (() => {
   grid(DRK, 12, 1, (u, v) => { const x = (u - 0.5) * 2.4; return [x, 0.70 - 0.05 * x * x - v * 0.035, 1.12 + v * 0.03]; });
   // a sun blind half rolled down on the driver's side, on two guide wires, and the wiper parked outside
   grid((x, y) => { const k = 0.7 + 0.3 * Math.sin(y * 260); return [0.10 * k, 0.115 * k, 0.095 * k]; }, 6, 22, (u, v) => [-0.62 + u * 0.92 - 0.16, 0.69 - v * 0.155, 1.085 + v * 0.045]); rod(STL, 0.009, 0.009, 0.94, -0.32, 0.533, 1.13, 0, Math.PI / 2, 8);
-  box(BLK, 0.016, 0.74, 0.016, 0.52, -0.16, 1.60, -0.32, 1.12); box(BLK, 0.012, 0.50, 0.02, 0.60, -0.10, 1.585, -0.32, 1.30);
+  box(BLK, 0.009, 0.62, 0.010, 0.46, -0.262, 1.60, -0.32, 1.44); box(BLK, 0.006, 0.56, 0.016, 0.40, -0.232, 1.585, -0.32, 1.50);
   // bezels, a row of switches with coloured caps and little lamps, the timetable clip with its lamp
   const face = (x, y, w, h, z, ry, rx) => new THREE.PlaneGeometry(w, h).rotateY(Math.PI).rotateX(rx).rotateY(ry).translate(x, y, z), SCR = [];
   const screen = (x, y, w, h, z, ry, R) => { const rx = 0.24; paint(new THREE.BoxGeometry(w + 0.035, h + 0.035, 0.03).rotateX(rx).rotateY(ry).translate(x, y, z + 0.018), BLK); const q = face(x, y, w, h, z, ry, rx), U = q.attributes.uv; for (let i = 0; i < 4; i++) U.setXY(i, (R[0] + U.getX(i) * R[2]) / 512, 1 - (R[1] + (1 - U.getY(i)) * R[3]) / 320); SCR.push(q); };
