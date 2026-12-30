@@ -8111,12 +8111,13 @@ const qualities = {
    alone for a minute. When both have run out, the preset itself goes down one. A screen that shows no more than 30 or 40
    frames whatever we do (a battery saver) is recognised by drawing nothing for a moment.
    Behind the loading screen the heaviest views are drawn, and the sharpest picture that keeps up there is what the phone
-   gets. It is remembered for the next visit. */
+   gets. It is remembered for the next visit. A preset that went down comes back up, in play or at the next visit: frames
+   that come late while a phone is still busy with the start say nothing about what it can do. */
 const gov = (() => {
   const FOG = [1, 1, 0.78, 0.6], REACH = [1, 0.6, 0.4, 0.3], SKIP = [1, 3, 6, 6], CMAX = FOG.length - 1, DOWN = { high: 'med', med: 'low' }, STEP = 0.87;
-  const floor = () => Math.min(qualities[currentQuality].px, devicePixelRatio >= 2 ? 1.1 : devicePixelRatio * 0.6), top = () => Math.min(devicePixelRatio, isMobile ? 2.4 : 2);
+  const floor = () => Math.min(qualities[currentQuality].px, devicePixelRatio >= 2 ? 1.1 : devicePixelRatio * 0.6), top = () => Math.min(devicePixelRatio, hurt ? 1.6 : isMobile ? 2.4 : 2), UP = { low: 'med', med: 'high' };
   const st = { fps: 0, cpu: 0, cap: 0, g: 0, c: 0, target: 50, log: [], done: false, view: 0 };
-  let steps = '', acc = 0, n = 0, cpu = 0, last = 0, hold = 3, low = 0, good = 0, wait = 20, spike = false, skip = 0, raised = -1e9, clock = 0, probe = null, probedAt = -1e9, trial = null, dead = {}, restTill = 0, ok = 0, worst = 1e3, peak = false, known = false;
+  let steps = '', acc = 0, n = 0, cpu = 0, last = 0, hold = 3, low = 0, good = 0, wait = 10, spike = false, skip = 0, raised = -1e9, clock = 0, probe = null, probedAt = -1e9, trial = null, dead = {}, restTill = 0, ok = 0, worst = 1e3, peak = false, known = false, base0 = null, hurt = false, calm = [], calmFrom = 0;
   const live = () => prefs.smooth !== false && (!/[?&]debug\b/.test(location.search) || window.__gov);
   const count = (k, s = steps) => s.split(k).length - 1, pxOf = s => { const b = qualities[currentQuality].px, k = count('g', s) - count('u', s); return k > 0 ? Math.max(floor(), b * STEP ** k) : Math.min(Math.max(b, top()), b / STEP ** -k); };
   const without = (s, k) => { const i = s.lastIndexOf(k); return s.slice(0, i) + s.slice(i + 1); };
@@ -8129,7 +8130,7 @@ const gov = (() => {
     scene.fog.far = Q.fogFar * FOG[st.c]; crowdReach = (currentQuality === 'low' ? 25600 : 72900) * REACH[st.c]; farAt.set(1e6, 0, 0); farTick = 0;
     detailGroup.visible = Q.detail && st.c < 3; stationU.uRich.value = Q.detail && st.g < 4 ? 1 : 0;
   }
-  const keep = more => savePref('perf', { v: 2, base: prefs.quality || '', q: currentQuality, steps, at: Date.now(), ...more });
+  const keep = more => savePref('perf', { v: 3, base: prefs.quality || '', q: currentQuality, steps, at: Date.now(), ...(hurt && { hurt }), ...more });
   function change(next, why) { steps = next; apply(); keep(); hold = 1; low = good = ok = 0; worst = 1e3; skip = 3; st.log.push([+clock.toFixed(0), why, currentQuality, steps, +st.fps.toFixed(0)].join(' ')); if (st.log.length > 40) st.log.shift(); }
   function worsen() {
     if (clock < restTill) { st.done = true; return; }
@@ -8140,7 +8141,7 @@ const gov = (() => {
     let next = dead[kind] ? null : lower(base, kind);
     if (next) { if (!trial) trial = { kind, from: base, fps: st.fps, n: 0 }; trial.n++; if (st.fps < st.target * 0.7) { const more = lower(next, kind); if (more) { next = more; trial.n++; } } change(next, 'down'); return; }
     if (dead.g || dead.c) { restTill = clock + 60; dead = {}; st.done = true; if (base !== steps) change(base, 'no use'); return; }
-    if (DOWN[currentQuality] && st.fps < 42) { currentQuality = DOWN[currentQuality]; trial = null; dead = {}; steps = ''; easeQuality(currentQuality); change('', 'preset'); hold = 4; } else st.done = true;
+    if (DOWN[currentQuality] && st.fps < 42 && !gov.quick) { currentQuality = DOWN[currentQuality]; trial = null; dead = {}; steps = ''; easeQuality(currentQuality); change('', 'preset'); hold = 4; } else st.done = true;
   }
   function second() {
     st.fps = n * 1000 / acc; st.cpu = cpu / n; clock += acc / 1000; acc = n = cpu = 0;
@@ -8152,11 +8153,16 @@ const gov = (() => {
     if (st.cap && st.cap < 55 && clock - probedAt > 300) { probe = []; probedAt = clock; return; } if (hold > 0) { hold--; return; }
     low = st.fps < st.target ? low + 1 : 0; good = st.fps >= full ? good + 1 : 0; if (st.fps >= st.target) trial = null;
     if (low >= 2) { if (clock - probedAt > 90) { probe = []; probedAt = clock; } else worsen(); }
-    else if (good >= wait && /[gc]/.test(steps)) { raised = clock; change(steps.replace(/[gc](?=[^gc]*$)/, ''), 'up'); hold = 2; }
+    else if (good >= wait) {
+      if (/[gc]/.test(steps)) { raised = clock; change(steps.replace(/[gc](?=[^gc]*$)/, ''), 'up'); hold = 2; }
+      // the preset had gone down: back up (while its shaders are still those with shadows, nothing has to be built)
+      else if (!hurt && base0 && currentQuality !== base0 && (qualities[currentQuality].shadows || gov.flat)) { raised = clock; currentQuality = UP[currentQuality]; gov.flat = 0; easeQuality(currentQuality); change('gg', 'preset up'); hold = 4; }
+      else if (higher(steps)) { raised = clock; change(higher(steps), 'sharper'); hold = 2; }
+    }
   }
   // behind the loading screen: one short look at each of the heavy views, then the next step
   function rehearse(full) {
-    worst = Math.min(worst, st.fps); const bad = st.fps < st.target; st.view++; ok = bad ? 0 : ok + 1; skip = 3;
+    worst = Math.min(worst, st.fps); const bad = st.fps < st.target; st.view++; ok = bad ? 0 : ok + 1; skip = 6;
     if (bad) { if (clock - probedAt > 90) { probe = []; probedAt = clock; ok = 0; worst = 1e3; } else if (peak) { change(without(steps, 'u'), 'back'); st.done = true; } else worsen(); return; }
     if (ok < 2) return; trial = null;
     const next = !known && worst >= full && !/[gc]/.test(steps) ? higher(steps) : null; if (peak && worst < full) { change(without(steps, 'u'), 'back'); st.done = true; return; }
@@ -8173,17 +8179,24 @@ const gov = (() => {
     },
     frame(now, ms) {
       if (!appReady) return; const d = now - last; last = now; if (d > 900 || d <= 0) { acc = n = cpu = 0; return; }          // tab switches and loading don't count
+      if (this.quick && calm) {          // the first pictures are full of hitches: wait until eight in a row come evenly (at most 2.5 s)
+        calmFrom = calmFrom || now; calm.push(d); if (calm.length > 8) calm.shift(); const m = calm.slice().sort((a, b) => a - b);
+        if (calm.length < 8 || m[7] > m[3] * 1.6 && now - calmFrom < 2500) return; calm = null; acc = n = cpu = 0; return;
+      }
       if (skip > 0) { skip--; return; }
       if (d > 250 && !spike) { spike = true; return; } spike = false;                   // … nor does a single hitch
       acc += d; n++; cpu += ms; if (acc >= (this.quick ? 450 : 1000)) second();
     },
     // the curtain goes up
     begin() { this.quick = false; calmAt = performance.now(); acc = n = cpu = 0; low = good = 0; hold = 1; peak = false; dead = {}; trial = null; restTill = 0; },
-    reset() { steps = ''; st.cap = 0; probedAt = -1e9; trial = null; dead = {}; restTill = 0; wait = 20; hold = 3; low = good = 0; savePref('perf', null); },
+    reset() { hurt = known = false; base0 = currentQuality; steps = ''; st.cap = 0; probedAt = -1e9; trial = null; dead = {}; restTill = 0; wait = 10; hold = 3; low = good = 0; savePref('perf', null); },
     // the graphics chip gave up: next time a good deal lighter
-    lighter() { const q = DOWN[currentQuality] || 'low'; steps = q === currentQuality ? 'ggcc' : 'g'; currentQuality = q; keep({ hurt: true }); },
+    lighter() { const q = DOWN[currentQuality] || 'low'; hurt = true; steps = q === currentQuality ? 'ggcc' : 'g'; currentQuality = q; keep(); },
+    get hurt() { return hurt; },
     // what this phone settled on last time
-    recall() { const p = prefs.perf; if (!p || p.v !== 2 || !live() && !p.hurt || p.base !== (prefs.quality || '') || Date.now() - p.at > 14 * 864e5 || !qualities[p.q] || !/^[gcu]*$/.test(p.steps)) return; currentQuality = p.q; steps = p.steps; known = true; },
+    recall() { base0 = currentQuality; const p = prefs.perf; if (!p || p.v !== 3 || !live() && !p.hurt || p.base !== (prefs.quality || '') || Date.now() - p.at > 14 * 864e5 || !qualities[p.q] || !/^[gcu]*$/.test(p.steps)) return;
+      hurt = !!p.hurt; if (p.q !== currentQuality && !hurt) return;          // it had gone down a preset: start afresh, perhaps it was only hot
+      currentQuality = p.q; steps = p.steps; known = true; },
   };
 })();
 // A new size empties the canvas, and an empty canvas shows black: so it is only ever changed in the very moment before the next picture is drawn.
@@ -9418,7 +9431,7 @@ const ui = (() => {
   $('s-smooth').addEventListener('change', e => { savePref('smooth', e.target.checked); gov.reset(); gov.apply(); });
   $('s-fps').addEventListener('change', e => { savePref('fps', e.target.checked); readout(); });
   $('s-fs').addEventListener('change', e => savePref('fs', e.target.checked));
-  function readout() { const e = $('fps'); e.hidden = !prefs.fps; if (prefs.fps) e.textContent = `${gov.st.fps.toFixed(0)} FPS · ${currentQuality.toUpperCase()} · ${gov.px().toFixed(2)}×`; }
+  function readout() { const e = $('fps'); e.hidden = !prefs.fps; if (prefs.fps) e.textContent = `${gov.st.fps.toFixed(0)} FPS · ${currentQuality.toUpperCase()} · ${gov.px().toFixed(2)}×${gov.steps ? ' ' + gov.steps : ''}${gov.hurt ? ' R' : ''}`; }
   setInterval(() => { if (appReady) readout(); }, 1000);
   $('b-full').addEventListener('click', () => { full.toggle(); sound.tick(); });
   $('s-full').addEventListener('click', () => full.toggle());
@@ -9881,7 +9894,7 @@ async function load() {
   for (let k = 0; k < TYPE_ORDER.length && !quit(); k++) { if (cards[TYPE_ORDER[k]]) continue; renderer.shadowMap.needsUpdate = true; renderThumbs(TYPE_ORDER[k]); renderer.shadowMap.needsUpdate = true; part(86, 92)((k + 1) / TYPE_ORDER.length); await rest(); }
   // a dress rehearsal
   lastFrame = performance.now(); frameAcc = 0; appReady = true; const t0 = performance.now();
-  for (let t = 0; t < 9000 && !quit(); t = performance.now() - t0) { gov.quick = t > 500; if (t > (gov.known ? 900 : 1500) && gov.settled()) break; part(92, 100)(t / 5000); await rest(100); }
+  for (let t = 0; t < 11000 && !quit(); t = performance.now() - t0) { gov.quick = t > 500; if (t > (gov.known ? 900 : 1500) && gov.settled()) break; part(92, 100)(t / 5000); await rest(100); }
   gov.begin(); progress(100); opened = true; overlay.classList.remove('loading');
 }
 load();
