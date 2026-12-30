@@ -1590,7 +1590,7 @@ float bnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f
 const slabMat = new THREE.MeshStandardMaterial({ map: slabTex, roughness: 0.92, metalness: 0 });
 const deckConcreteMat = new THREE.MeshStandardMaterial({ map: concreteTex, color: 0xb9b6ae, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
 const railHeadMat = new THREE.MeshStandardMaterial({ color: 0xe4e8ec, roughness: 0.24, metalness: 0.9, envMapIntensity: 1.35 });
-const railWebMat = new THREE.MeshStandardMaterial({ color: 0x5e5048, roughness: 0.85, metalness: 0.25 });
+const railWebMat = new THREE.MeshStandardMaterial({ color: 0x6d5040, roughness: 0.85, metalness: 0.25 });
 const tieMat = new THREE.MeshStandardMaterial({ color: 0x7b736b, roughness: 0.92, metalness: 0 });   // weathered PC sleeper
 const padMat = new THREE.MeshStandardMaterial({ color: 0x3a3b3d, roughness: 0.7, metalness: 0.2 });
 const tieGeo = (() => { const g = new THREE.BoxGeometry(2.0, 0.2, 0.24), P = g.attributes.position; for (let i = 0; i < P.count; i++) if (P.getY(i) > 0) { P.setZ(i, P.getZ(i) * 0.80); P.setX(i, P.getX(i) * 0.985); } g.translate(0, 0.26, 0); g.computeVertexNormals(); return g; })();   // top at 0.36
@@ -6160,7 +6160,7 @@ function carBake(typeKey) {
     K.box(-0.62, P.roofY - 0.01, 4.6, 0.09, 0.06, 4.4, PAINT.dark);                                                                      // cable duct
     for (const s of [-1, 1]) K.box(s * (P.w / 2 - 0.02), P.gutterY + 0.01, 0, 0.05, 0.05, L, PAINT.frame);                              // rain gutters
   }
-  parts.push([K.geo(), S_PARTS]);
+  parts.push([shink ? K.geo() : dusty(K.geo(), P.sillY - 0.01), S_PARTS]);
   return (carBakeCache[key] = bakeSlots(parts));
 }
 // bogies ride the rails; they are a separate instanced mesh so only the
@@ -6173,12 +6173,18 @@ function addBogieFar(K, bz, { half, wb, r, fx }) {
   for (const s of [-1, 1]) { for (const az of [-wb / 2, wb / 2]) { K.discX(s * (half + 0.085), wy, bz + az, r, 10, s, PART_UV.wheel, [0.6, 0.56, 0.52]); K.discX(s * (half - 0.05), wy, bz + az, r, 10, -s, PART_UV.wheel2, [0.45, 0.42, 0.4]); } K.box(s * fx, wy + 0.17, bz, 0.16, 0.26, wb + 0.7, PAINT.frame); }
   K.box(0, wy + 0.08, bz, fx * 1.8, 0.3, wb * 0.7, PAINT.dark);
 }
+// brake dust and rust: under a commuter train everything has gone the same brown, the lower the browner
+function dusty(g, top) {
+  const P = g.attributes.position, C = g.attributes.color; if (!C) return g;
+  for (let i = 0; i < P.count; i++) { const y = P.getY(i); if (y > top) continue; const R = C.getX(i), G = C.getY(i), B = C.getZ(i), l = R * 0.3 + G * 0.55 + B * 0.15 + 0.012, k = 0.55 + 0.25 * Math.min(1, (top - y) / 0.8); C.setXYZ(i, R + (l * 1.62 - R) * k, G + (l * 0.98 - G) * k, B + (l * 0.62 - B) * k); }
+  return g;
+}
 function gearBake(typeKey, far = false) {
   const key = trainTypes[typeKey].profile, ck = key + far;
   if (gearBakeCache[ck]) return gearBakeCache[ck];
   const { P } = profileOf(key), K = new Kit();
   for (const bz of [-P.bogie, P.bogie]) (far ? addBogieFar : addBogie)(K, bz, P.kind === 's' ? GEAR_S : GEAR_C);
-  return (gearBakeCache[ck] = K.geo());
+  return (gearBakeCache[ck] = P.kind === 's' ? K.geo() : dusty(K.geo(), 9));
 }
 const pantoCache = {};
 function pantoBake(profKey) {
