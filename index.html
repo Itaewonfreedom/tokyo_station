@@ -8697,7 +8697,7 @@ const cine = (() => {
     stand:  { doors: 1.6, portrait: 2.4, platform: 1, crane: 2.8, detail: 2.2, glide: 1.6, vantage: 2.2, city: 3 },
     start:  { wheel: 2, platform: 0.8, portrait: 1.6, crane: 3, bird: 7, heli: 4, roadside: 1.6, mount: 1.2, vantage: 1.6 },
     go:     { roadside: 3, mount: 1.8, lead: 2, heli: 14, bird: 24, wheel: 0.8, vantage: 2.5, cab: 0.8 },
-    none:   { city: 5, vantage: 1 },
+    none:   { city: 1 },
   };
   /* Each maker returns { dur, pos(τ, s, P), aim(τ, s, T, P), fov, … } or null.
      s = where the leading cab is; every point is worked out from the
@@ -8810,6 +8810,7 @@ const cine = (() => {
   };
   const _h = new THREE.Vector3(), cityPast = [], dealt = [], _p = new THREE.Vector3(), _t = new THREE.Vector3(), wrap = a => a - Math.round(a / 6.2831853) * 6.2831853;
   function deal(where, t, bans) {
+    if (where === 'none') return bans.has('city') ? null : 'city';          // no train: one view of the town after another (every other take needs one)
     const w = { ...DECK_OF[where] }; if (rig.selType && where !== 'none') delete w.city; if (t && t.unitCars.length > 1 && w.mount) w.mount *= 0.7;
     for (const k of bans) delete w[k]; dealt.slice(-3).forEach((k, i, a) => { if (w[k]) w[k] *= i === a.length - 1 ? 0 : i === a.length - 2 ? (k === 'bird' || k === 'heli' ? 0.7 : 0.25) : (k === 'bird' || k === 'heli' ? 1 : 0.6); });
     let sum = 0; for (const k in w) sum += w[k]; let r = Math.random() * sum; for (const k in w) if ((r -= w[k]) <= 0) return k; return Object.keys(w)[0];
@@ -8855,7 +8856,7 @@ const cine = (() => {
       }
       if (!bad && ok >= us.length - (kind === 'platform' ? 0 : 1)) return c; if (!bad && !spare) spare = c; yield;
     }
-    if (!spare && !rig.selType && (!S.take || S.k > S.take.dur + 3)) { const c = make.city(null); if (c) return Object.assign(c, { kind: 'city', where, train: t }); }          // nothing works from here: a look at the town, rather than a bad picture
+    if (!spare && (!rig.selType || t && Math.abs((frameAt(t, leadS(t), G), G.z)) > 620) && (!S.take || S.k > S.take.dur + 3)) { const c = make.city(null); if (c) return Object.assign(c, { kind: 'city', where, train: t }); }          // nothing works from here: a look at the town, rather than a bad picture
     return spare;
   }
   const S = { take: null, k: 0, next: null, plan: null, planFor: '', yaw: 0, pitch: 0, vy: 0, vp: 0, py: 0, pp: 0, fov: 45, roll: 0, seed: 1, hid: 0, look: 0, cutIn: 0 };
