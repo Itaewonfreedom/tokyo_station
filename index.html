@@ -8086,12 +8086,12 @@ const qualities = {
 const gov = (() => {
   const PX = [1, 0.87, 0.75, 0.65, 0.56, 0.48], FOG = [1, 1, 0.78, 0.6], REACH = [1, 0.6, 0.4, 0.3], SKIP = [1, 3, 6, 6], GMAX = PX.length - 1, CMAX = FOG.length - 1, DOWN = { high: 'med', med: 'low' };
   const st = { fps: 0, cpu: 0, cap: 0, g: 0, c: 0, target: 50, log: [] };
-  let steps = '', acc = 0, n = 0, cpu = 0, last = 0, hold = 3, low = 0, good = 0, wait = 8, raised = -1e9, clock = 0, path = '', before = 0, probe = null, probedAt = -1e9;
+  let steps = '', acc = 0, n = 0, cpu = 0, last = 0, hold = 3, low = 0, good = 0, wait = 20, spike = false, raised = -1e9, clock = 0, path = '', before = 0, probe = null, probedAt = -1e9;
   const live = () => prefs.smooth !== false && (!/[?&]debug\b/.test(location.search) || window.__gov);
   const count = k => steps.split(k).length - 1;
   function apply() {
     st.g = count('g'); st.c = count('c'); const Q = qualities[currentQuality];
-    renderer.setPixelRatio(Q.px * PX[st.g]); sizeComposer();
+    fitDue = true;
     scene.fog.far = Q.fogFar * FOG[st.c]; crowdReach = (currentQuality === 'low' ? 25600 : 72900) * REACH[st.c]; farAt.set(1e6, 0, 0); farTick = 0;
     detailGroup.visible = Q.detail && st.c < 3; stationU.uRich.value = Q.detail && st.g < 2 ? 1 : 0;
   }
@@ -8103,19 +8103,20 @@ const gov = (() => {
     let next = steps; for (let k = 0; k < (st.fps < st.target * 0.7 ? 2 : 1); k++) { const full = { g: next.split('g').length - 1 >= GMAX, c: next.split('c').length - 1 >= CMAX }; if (full[path]) path = path === 'g' ? 'c' : 'g'; if (!full[path]) next += path; }
     before = st.fps;
     if (next !== steps) { change(next, 'down'); return; }
-    if (DOWN[currentQuality]) { currentQuality = DOWN[currentQuality]; path = ''; before = 0; steps = 'gg'; applyQuality(currentQuality); change('gg', 'preset'); hold = 4; }
+    if (DOWN[currentQuality]) { currentQuality = DOWN[currentQuality]; path = ''; before = 0; steps = 'gg'; easeQuality(currentQuality); change('gg', 'preset'); hold = 4; }
   }
   function second() {
     st.fps = n * 1000 / acc; st.cpu = cpu / n; clock += acc / 1000; acc = n = cpu = 0;
     if (st.cap && st.fps > st.cap * 1.08) st.cap = 0;          // the saver is off again
-    if (!live()) return; if (st.cap && st.cap < 55 && clock - probedAt > 300) { probe = []; probedAt = clock; return; } if (hold > 0) { hold--; return; }
+    if (!live()) return; if (last - calmAt < 5000) { low = good = 0; return; } if (st.cap && st.cap < 55 && clock - probedAt > 300) { probe = []; probedAt = clock; return; } if (hold > 0) { hold--; return; }
     st.target = st.cap && st.cap < 55 ? Math.min(50, st.cap * 0.88) : 50;
     low = st.fps < st.target ? low + 1 : 0; good = st.fps >= (st.cap && st.cap < 57 ? st.cap * 0.94 : 56.5) ? good + 1 : 0;
-    if (low >= 2 || st.fps < st.target * 0.7 && low) { if (clock - probedAt > 90) { probe = []; probedAt = clock; } else worsen(); }
+    if (low >= 2) { if (clock - probedAt > 90) { probe = []; probedAt = clock; } else worsen(); }
     else if (good >= wait && steps) { raised = clock; path = ''; before = 0; change(steps.slice(0, -1), 'up'); hold = 2; }
   }
   return {
-    st, apply, get steps() { return steps; }, get every() { return SKIP[st.c]; }, get thin() { return st.c >= 2; }, get bloom() { return st.g < 2; }, px: () => qualities[currentQuality].px * PX[st.g],
+    st, apply, flat: 0,          // flat: 1 the shadow map is to be emptied, 2 it is
+    get steps() { return steps; }, get every() { return SKIP[st.c]; }, get thin() { return st.c >= 2; }, get bloom() { return st.g < 2; }, px: () => qualities[currentQuality].px * PX[st.g],
     // true: draw nothing this time, the screen itself is being timed
     idle(now) {
       if (!probe) return false; probe.push(now); if (probe.length < 8) return true;
@@ -8123,30 +8124,45 @@ const gov = (() => {
     },
     frame(now, ms) {
       if (!appReady) return; const d = now - last; last = now; if (d > 900 || d <= 0) { acc = n = cpu = 0; return; }          // tab switches and loading don't count
+      if (d > 250 && !spike) { spike = true; return; } spike = false;                   // … nor does a single hitch
       acc += d; n++; cpu += ms; if (acc >= 1000) second();
     },
-    reset() { steps = ''; st.cap = 0; probedAt = -1e9; path = ''; before = 0; wait = 8; hold = 3; low = good = 0; savePref('perf', null); },
+    reset() { steps = ''; st.cap = 0; probedAt = -1e9; path = ''; before = 0; wait = 20; hold = 3; low = good = 0; savePref('perf', null); },
+    // the graphics chip gave up: next time a good deal lighter
+    lighter() { const q = DOWN[currentQuality] || 'low'; savePref('perf', { base: prefs.quality || '', q, steps: q === currentQuality ? 'ggggg' + 'ccc' : 'gg', at: Date.now(), hurt: true }); },
     // what this phone settled on last time
-    recall() { const p = prefs.perf; if (!live() || !p || p.base !== (prefs.quality || '') || Date.now() - p.at > 14 * 864e5 || !qualities[p.q] || !/^[gc]*$/.test(p.steps)) return; currentQuality = p.q; steps = p.steps; wait = 40; },
+    recall() { const p = prefs.perf; if (!p || !live() && !p.hurt || p.base !== (prefs.quality || '') || Date.now() - p.at > 14 * 864e5 || !qualities[p.q] || !/^[gc]*$/.test(p.steps)) return; currentQuality = p.q; steps = p.steps; wait = 40; },
   };
 })();
+// A new size empties the canvas, and an empty canvas shows black: so it is only ever changed in the very moment before the next picture is drawn.
+let fitDue = false, calmAt = 0;          // calmAt: when something last kept the phone busy that is not the picture itself (starting up, a new size)
+function fit() {
+  fitDue = false; const w = window.innerWidth, h = window.innerHeight, px = gov.px(), el = renderer.domElement, now = renderer.getSize(new THREE.Vector2()); if (!w || !h) return;
+  if (now.x !== w || now.y !== h || renderer.getPixelRatio() !== px) { renderer.setDrawingBufferSize(w, h, px); el.style.width = w + 'px'; el.style.height = h + 'px'; }
+  sizeComposer();
+}
 const sizeComposer = () => { if (composer) { composer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1.5)); composer.setSize(window.innerWidth, window.innerHeight); } };
-function applyQuality(q, quiet = false) {
-  const Q = qualities[q];
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.needsUpdate = true;
-  sun.castShadow = Q.shadows;
-  renderer.shadowMap.enabled = Q.shadows;
-  sun.shadow.mapSize.set(Q.shadowSize, Q.shadowSize);
-  if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-  scene.traverse(o => {
-    if (o.material) {
-      const ms = Array.isArray(o.material) ? o.material : [o.material];
-      ms.forEach(mm => mm.needsUpdate = true);
-    }
-  });
-  gov.apply();
+let held = 0;          // while set, the last picture stays up: shaders are being built for the next one
+function dress(Q) {
   for (const o of cityFar.children) if (o.isInstancedMesh) { o.visible = Q.detail; o.userData.off = !Q.detail; }            // low: no trees and street furniture out there, but the roads stay (hidden, they left the cars of the expressways driving on air)
+  if (sun.shadow.mapSize.x !== Q.shadowSize) { sun.shadow.mapSize.set(Q.shadowSize, Q.shadowSize); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  renderer.shadowMap.needsUpdate = true; gov.apply();
+}
+function applyQuality(q, quiet = false) {
+  const Q = qualities[q], turn = renderer.shadowMap.enabled !== Q.shadows; gov.flat = 0; calmAt = performance.now();
+  sun.castShadow = renderer.shadowMap.enabled = Q.shadows; dress(Q);
+  if (quiet) { fit(); return; }
+  if (!turn) return;                     // the shaders only differ by whether there are shadows
+  scene.traverse(o => { for (const m of [].concat(o.material || [])) m.needsUpdate = true; });
+  if (!renderer.compileAsync) return;
+  const me = held = performance.now(), go = () => { if (held === me) { held = 0; calmAt = performance.now(); } }; renderer.compileAsync(scene, camera).then(go, go); setTimeout(go, 8000);
+}
+// one preset down while running: nothing is compiled anew for it (a hundred shaders at once can cost a phone its whole
+// graphics context, and that is a black screen). Where the lower preset has no shadows, the map is simply left empty.
+function easeQuality(q) { const Q = qualities[q]; dress(Q.shadows ? Q : { ...Q, shadowSize: sun.shadow.mapSize.x }); if (!Q.shadows && sun.castShadow) gov.flat = 1; }
+function emptyShadows() {
+  const c = renderer.getClearColor(new THREE.Color()), a = renderer.getClearAlpha(), t = renderer.getRenderTarget();
+  renderer.setRenderTarget(sun.shadow.map); renderer.setClearColor(0xffffff, 1); renderer.clear(); renderer.setRenderTarget(t); renderer.setClearColor(c, a);
 }
 const likelyLowEnd = isMobile || navigator.hardwareConcurrency <= 4;
 
@@ -9590,7 +9606,7 @@ const full = (() => {
 const overlay = document.getElementById('overlay');
 function startApp() {
   if (!appReady || started) return;
-  started = true;
+  started = true; calmAt = performance.now();
   overlay.classList.add('hidden');
   if (prefs.fs !== false) full.enter();
   // iOS only lets speech start from a user gesture: prime it now
@@ -9764,7 +9780,7 @@ function warmTargets() {
   if (targetsWarm || !renderer.compileAsync) { targetsWarm = true; return; }
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), prev = renderer.getRenderTarget();
   renderer.setRenderTarget(rt); const done = renderer.compileAsync(scene, camera); renderer.setRenderTarget(prev);
-  const ready = n => { if (n > 0 && !renderer.info.programs.every(p => !p.isReady || p.isReady())) return setTimeout(ready, 200, n - 1); targetsWarm = true; rt.dispose(); };
+  const ready = n => { if (n > 0 && !renderer.info.programs.every(p => !p.isReady || p.isReady())) return setTimeout(ready, 200, n - 1); targetsWarm = true; rt.dispose(); calmAt = performance.now(); };
   done.catch(() => {}).then(() => ready(60));
 }
 // ready to start once the photo textures are decoded and the shaders are
@@ -9775,7 +9791,7 @@ Promise.race([
 ]).catch(() => {}).then(() => {
   appReady = true;
   overlay.classList.remove('loading');
-  let k = 0; const nextThumb = () => { if (k >= TYPE_ORDER.length) return; renderThumbs(TYPE_ORDER[k++]); setTimeout(nextThumb, 120); }; setTimeout(nextThumb, 400);
+  let k = 0; const nextThumb = () => { if (k >= TYPE_ORDER.length) return; const type = TYPE_ORDER[k++]; beforeFrame = () => { calmAt = performance.now(); renderThumbs(type); setTimeout(nextThumb, 120); }; };          // (drawn on the canvas itself: only right before a whole picture covers it) setTimeout(nextThumb, 400);
   // the high preset also draws into targets (reflection probe, night bloom), which
   // needs its own shader variants: compiled in the background, used once they're there
   if (currentQuality === 'high') setTimeout(warmTargets, 1500);
@@ -10004,6 +10020,7 @@ let lastFrame = performance.now(), frameAcc = 0, rafId = 0;
 const MIN_FRAME_MS = 1000 / 60, FRAME_TOL_MS = 1.6;
 const shadowAt = new THREE.Vector3();
 let shadowTick = 0, timeScale = 1, uiAcc = 0;   // debug fast-forward (?debug → __sim.timeScale)
+let beforeFrame = null;
 function animate(now = performance.now()) {
   if (paused) return;
   rafId = requestAnimationFrame(animate);
@@ -10014,16 +10031,20 @@ function animate(now = performance.now()) {
   frameAcc = Math.min(Math.max(0, frameAcc - MIN_FRAME_MS), MIN_FRAME_MS);
   const t0 = performance.now();
   step(dt);
-  if (!appReady) return;               // the start screen covers the canvas; shaders are still compiling in the background
+  if (!appReady || held) return;               // the start screen covers the canvas; shaders are still compiling in the background
+  if (fitDue) fit();
+  if (beforeFrame) { const f = beforeFrame; beforeFrame = null; renderer.shadowMap.needsUpdate = true; f(); renderer.shadowMap.needsUpdate = true; }
   updateSunShadow();
   // the shadow map is drawn anew every other frame: always on the medium preset, on the high one while no train is moving fast nearby
   // (a shadow half a metre behind its train would show; one of somebody strolling does not)
   const brisk = gov.every < 2 && currentQuality !== 'med' && trains.some(t => t.group.visible && t.speed > 4 && t.cars.some(c => Math.abs(c.matrixWorld.elements[14] - camera.position.z) + Math.abs(c.matrixWorld.elements[12] - camera.position.x) < 140));
-  if (nightBlend === 1) renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;      // nothing casts one
+  if (gov.flat) { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = !sun.shadow.map; if (sun.shadow.map && gov.flat === 1) { emptyShadows(); gov.flat = 2; } }
+  else if (nightBlend === 1) renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;      // nothing casts one
   else if (!brisk) { renderer.shadowMap.autoUpdate = false; if (++shadowTick > gov.every || shadowAt.distanceToSquared(camera.position) > 144) { renderer.shadowMap.needsUpdate = true; shadowTick = 0; } shadowAt.copy(camera.position); } else renderer.shadowMap.autoUpdate = true;
   present(dt); gov.frame(now, performance.now() - t0);
 }
 function present(dt) {
+  if (fitDue) fit();
   if (bloomWanted()) {
     ensureComposer(); bloomIdle = 0;
     bloomPass.strength = 0.46 * Math.min(1, (nightBlend - 0.04) / 0.5);
@@ -10035,11 +10056,21 @@ function present(dt) {
 }
 /* If the browser takes the GPU context away (memory pressure, a long time in
    the background) the page starts over: the painted canvases were released
-   after upload, so there is nothing left to upload again. */
+   after upload, so there is nothing left to upload again. It comes back
+   lighter, so that the same thing doesn't happen again; and it never just
+   stays black: the start button returns, and pressing it loads the page anew. */
 {
-  const again = () => { try { const k = 'tokyoStation.lost', n = +sessionStorage.getItem(k) || 0; if (Date.now() - n < 30000) return; sessionStorage.setItem(k, Date.now()); } catch (e) { /* private mode */ } location.reload(); };
-  renderer.domElement.addEventListener('webglcontextrestored', again);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => { if (renderer.getContext().isContextLost()) again(); }, 2000); });
+  let gone = false, ask = false; const again = () => { if (gone || document.hidden) return; gone = true; location.reload(); };
+  const lost = () => {
+    let n = []; try { n = [].concat(JSON.parse(sessionStorage.getItem('tokyoStation.losses')) || []).filter(t => Date.now() - t < 180000); n.push(Date.now()); sessionStorage.setItem('tokyoStation.losses', JSON.stringify(n)); } catch (e) { n = [0, 0, 0, 0, 0]; }
+    if (!document.hidden) gov.lighter();
+    ask = n.length > 4; overlay.classList.remove('hidden'); overlay.classList.toggle('loading', !ask);
+    if (!ask) setTimeout(again, 2500);
+  };
+  renderer.domElement.addEventListener('webglcontextlost', lost);
+  renderer.domElement.addEventListener('webglcontextrestored', () => { if (!ask) again(); });
+  overlay.addEventListener('click', () => { if (ask) again(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => { if (!ask && renderer.getContext().isContextLost()) again(); }, 1000); });
 }
 for (const l of scrap) l.length = 0; scrap = null;
 { const big = new Map(); scene.traverse(o => { const g = o.geometry; if (g && g.attributes.position && g.attributes.position.count > 1500 && !o.isPoints) big.set(g, o); }); for (const g of big.keys()) lean(g); }
@@ -10068,11 +10099,7 @@ if (/[?&]debug\b/.test(location.search)) window.__sim = { occluderMeshes, statio
   dayNight(dt) { updateDayNight(dt); },
 };
 
-function onResize() {
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(gov.px());          // (moved to another screen, zoomed)
-  layoutCamera(); sizeComposer();
-}
+function onResize() { fitDue = true; calmAt = performance.now(); layoutCamera(); }
 window.addEventListener('resize', onResize);
 window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
 </script>
