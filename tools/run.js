@@ -1,5 +1,5 @@
 // Headless render / check harness (not part of the app).
-//   node tools/run.js <scene.js> <outPrefix> [WxH] [quality] [html]
+//   node tools/run.js <scene.js> <outPrefix> [WxH] [quality] [html]          (IPHONE=1: a phone's user agent and three pixels per point)
 // A scene is the body of an async function(S): S is window.__sim. It gets
 //   cam(P, T, fov)      place the camera
 //   settle(P, T, fov)   same, then let the occlusion cut calm down
@@ -14,7 +14,7 @@ const [,, scene, out = 'out', size = '960x540', quality = 'high', html = path.jo
 const [W, H] = size.split('x').map(Number);
 (async () => {
   const b = await chromium.launch({ args: ['--js-flags=--expose-gc', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const pg = await b.newPage({ viewport: { width: W, height: H } });
+  const pg = await b.newPage({ viewport: { width: W, height: H }, ...(process.env.IPHONE ? { deviceScaleFactor: 3, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' } : {}) });
   const errs = [];
   pg.on('pageerror', e => errs.push(e.message + ' ' + (e.stack || '').split('\n')[1]));
   pg.on('console', m => { if (m.type() === 'error' || /THREE.*(error|warn)/i.test(m.text())) errs.push(m.text().slice(0, 400)); });
