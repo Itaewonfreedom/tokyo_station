@@ -5065,7 +5065,7 @@ const SHINK = {
       [9.4,  {}],
     ],
     glass: { s: 4.75, a: 1.62, b: 1.12, flare: -0.12, n: 2.7, rim: 1.07, pillars: [] },
-    lamps: [], housing: { axis: 'y', pts: [[1.36, 1.88], [1.98, 1.92], [2.75, 2.22], [3.10, 2.42], [2.30, 2.28], [1.52, 1.98]], lens: [[2.52, 2.21, 0.17, 0.065, 1], [2.10, 2.05, 0.17, 0.065, 1], [1.70, 1.90, 0.09, 0.036, 0.5]] },
+    lamps: [], housing: { axis: 'y', pts: [[1.92, 1.84], [2.42, 1.86], [3.20, 2.10], [3.62, 2.36], [2.84, 2.26], [2.06, 1.96]], lens: [[2.98, 2.13, 0.17, 0.060, 1], [2.56, 1.99, 0.17, 0.060, 1], [2.18, 1.885, 0.09, 0.034, 0.5]] },
     crew: { s: 8.9, w0: 2.7, w1: 3.25, tall: true },
   },
   e2: {
@@ -5925,14 +5925,14 @@ function leadGeo(type) {
   st.forEach((s, i) => rings[i].forEach(([x, y], k) => { pos.push(x, y, L / 2 - s); uv.push(U[k > M ? 2 * M - k : k], 1 - skinRow(S, s)); }));
   for (let i = 0; i < st.length - 1; i++) for (let k = 0; k < N - 1; k++) { const a = i * N + k, b = a + N; if (k < M) idx.push(a, b, a + 1, a + 1, b, b + 1); else idx.push(a, b + 1, a + 1, a, b, b + 1); }
   { // the skirt: from the shell's own outline a metre up it drops to a hand above the rail, flaring a little, with the notch in the middle
-    const top = 1.08, at = s => { const R = noseSection(type, s).ring; let x = -1; for (let k = 1; k <= BL + NB; k++) { const [ax, ay] = R[k - 1], [bx, by] = R[k]; if (ay <= top && by > top) x = ax + (bx - ax) * (top - ay) / (by - ay); } return R[0][1] > top ? -1 : x; };
+    const top = type.startsWith('n700') ? 1.08 : type === 'e7' ? 1.17 : 1.30, at = s => { const R = noseSection(type, s).ring; let x = -1; for (let k = 1; k <= BL + NB; k++) { const [ax, ay] = R[k - 1], [bx, by] = R[k]; if (ay <= top && by > top) x = ax + (bx - ax) * (top - ay) / (by - ay); } return R[0][1] > top ? -1 : x; };
     let lo = 0, hi = S.cap; for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (at(m) > 0) hi = m; else lo = m; }
-    const s1 = Math.min(5.2, S.bogies[0] - 1.5), n = 26, fl = type.startsWith('n700') ? -0.03 : 0.075, SKLOW = type.startsWith('n700') ? 0.94 : { e5: 0.75, e6: 0.75, e8: 0.75 }[type] || 0.63, line = [];
+    const s1 = Math.min(5.2, S.bogies[0] - 1.5), n = 26, fl = type.startsWith('n700') ? -0.03 : 0.05, SKLOW = type.startsWith('n700') ? 0.94 : { e5: 0.75, e6: 0.75, e8: 0.75 }[type] || 0.63, line = [];
     for (let i = 0; i <= n; i++) { const t = i / n, s = hi + (s1 - hi) * t * t; line.push([i ? Math.max(0, at(s)) : 0, s]); }
-    const out = [...line.slice(1).reverse().map(([x, s]) => [-x, s]), ...line], b0 = pos.length / 3, rows = 6, kU = type.startsWith('n700') ? BL - 2 : BL + 2;
-    out.forEach(([x, s], i) => { const p = out[Math.max(0, i - 1)], q = out[Math.min(out.length - 1, i + 1)], dx = q[0] - p[0], ds = q[1] - p[1], l = Math.hypot(dx, ds) || 1, nx = ds / l, nz = dx / l, back = Math.max(0, (s - s1 + 1.1) / 1.1), low = SKLOW + (type.startsWith('n700') ? 0.05 : 0.15) * Math.exp(-((x / 0.46) ** 4)) * (s < 1.6 ? 1 : 0) + 0.36 * back ** 1.4, f = fl * (1 - back);
+    const out = [...line.slice(1).reverse().map(([x, s]) => [-x, s]), ...line], b0 = pos.length / 3, rows = 7, kU = type.startsWith('n700') ? BL - 2 : BL + 2;
+    out.forEach(([x, s], i) => { const p = out[Math.max(0, i - 1)], q = out[Math.min(out.length - 1, i + 1)], dx = q[0] - p[0], ds = q[1] - p[1], l = Math.hypot(dx, ds) || 1, nx = ds / l, nz = dx / l, back = Math.max(0, (s - s1 + 1.1) / 1.1), low = SKLOW + (type.startsWith('n700') ? 0.05 : 0.15) * Math.exp(-((x / 0.46) ** 4)) * (s < 1.6 ? 1 : 0) + (type.startsWith('n700') ? 0.36 * back ** 1.4 : (top - SKLOW - 0.05) * back ** 1.7), f = fl * (1 - back);
       // nx, nz: outward in plan (the outline runs from the left flank round the front to the right one)
-      [[top, -0.02], [top - 0.10, 0.002], [low + (top - low) * 0.40, f * 0.45], [low + 0.02, f], [low, f - 0.02], [low + 0.03, f - 0.07]].forEach(([y, o]) => { pos.push(x + nx * o, y, L / 2 - s + nz * o); uv.push(U[kU], 1 - skinRow(S, Math.max(s, S.cap + 0.5))); }); });
+      [[top, -0.012], [top - 0.08, 0.004], [low + (top - low) * 0.40, f * 0.12], [low + 0.09, f * 0.55], [low + 0.02, f], [low, f - 0.02], [low + 0.03, f - 0.07]].forEach(([y, o]) => { pos.push(x + nx * o, y, L / 2 - s + nz * o); uv.push(U[kU], 1 - skinRow(S, Math.max(s, S.cap + 0.5))); }); });
     for (let i = 0; i < out.length - 1; i++) for (let k = 0; k < rows - 1; k++) { const a = b0 + i * rows + k, b = a + rows; idx.push(a, a + 1, b, b, a + 1, b + 1); } }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
   { // the seam under the belly and the join with the plain body: true normals
