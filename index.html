@@ -5265,8 +5265,8 @@ const partsInst = partsMat.clone(); partsInst.onBeforeCompile = partsMat.onBefor
 class Kit {
   constructor() { this.p = []; this.n = []; this.u = []; this.c = []; }
   tri(a, b, c, na, nb, nc, ua, ub, uc, col) {
-    this.p.push(...a, ...b, ...c); this.n.push(...na, ...nb, ...nc); this.u.push(...ua, ...ub, ...uc);
-    for (let i = 0; i < 3; i++) this.c.push(col[0], col[1], col[2]);
+    this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); this.n.push(na[0], na[1], na[2], nb[0], nb[1], nb[2], nc[0], nc[1], nc[2]); this.u.push(ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]);
+    this.c.push(col[0], col[1], col[2], col[0], col[1], col[2], col[0], col[1], col[2]);
   }
   quad(a, b, c, d, n, R, col) {              // a b c d counter-clockwise seen from outside; R = uv rect
     const [u0, v0, u1, v1] = R || PART_UV.plain;
@@ -7190,16 +7190,20 @@ const gates = (() => {
     for (const m of scene.children) {
       if (!m.isMesh || m.isInstancedMesh || !m.geometry.attributes.uv) continue; m.geometry.computeBoundingBox(); const B = m.geometry.boundingBox;
       const near = rects.filter(r => r.y1 > B.min.y && r.y0 < B.max.y && r.x > B.min.x && r.x < B.max.x && r.z > B.min.z && r.z < B.max.z); if (!near.length || m.position.lengthSq()) continue;
-      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, p = g.attributes.position.array, n = g.attributes.normal.array, u = g.attributes.uv.array, out = []; let hit = false;
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, p = g.attributes.position.array, n = g.attributes.normal.array, u = g.attributes.uv.array; let hit = false;
+      const oP = [], oN = [], oU = [], R0 = Math.hypot(STAIR_HW, STAIR_LEN / 2) + 0.1;
       for (let t = 0; t < p.length / 9; t++) {
-        let polys = [[0, 1, 2].map(k => { const v = t * 3 + k; return [p[v * 3], p[v * 3 + 1], p[v * 3 + 2], n[v * 3], n[v * 3 + 1], n[v * 3 + 2], u[v * 2], u[v * 2 + 1]]; })]; const y = p[t * 9 + 1];
-        if (Math.abs(n[t * 9 + 1]) > 0.7) for (const r of near) if (y > r.y0 && y < r.y1) polys = polys.flatMap(poly => {
+        const a = t * 9, y = p[a + 1]; let mine = null;
+        if (Math.abs(n[a + 1]) > 0.7) { const lx = Math.min(p[a], p[a + 3], p[a + 6]), hx = Math.max(p[a], p[a + 3], p[a + 6]), lz = Math.min(p[a + 2], p[a + 5], p[a + 8]), hz = Math.max(p[a + 2], p[a + 5], p[a + 8]); for (const r of near) if (y > r.y0 && y < r.y1 && r.x + R0 > lx && r.x - R0 < hx && r.z + R0 > lz && r.z - R0 < hz) (mine || (mine = [])).push(r); }
+        if (!mine) { for (let k = 0; k < 9; k++) { oP.push(p[a + k]); oN.push(n[a + k]); } for (let k = 0; k < 6; k++) oU.push(u[t * 6 + k]); continue; }          // nowhere near a stairwell
+        let polys = [[0, 1, 2].map(k => { const v = t * 3 + k; return [p[v * 3], p[v * 3 + 1], p[v * 3 + 2], n[v * 3], n[v * 3 + 1], n[v * 3 + 2], u[v * 2], u[v * 2 + 1]]; })];
+        for (const r of mine) polys = polys.flatMap(poly => {
           const D = ([kx, kz, h]) => v => { const dx = v[0] - r.x, dz = v[2] - r.z; return h - (kx * (dx * r.c - dz * r.s) + kz * (dx * r.s + dz * r.c)); };
           let rest = poly; const keep = []; for (const pl of planes) { const f = D(pl); const o = clip(rest, v => -f(v)); if (o.length > 2) keep.push(o); rest = clip(rest, f); if (rest.length < 3) return [poly]; } hit = true; return keep; });
-        for (const q of polys) for (let k = 1; k < q.length - 1; k++) out.push(q[0], q[k], q[k + 1]);
+        for (const q of polys) for (let k = 1; k < q.length - 1; k++) for (const v of [q[0], q[k], q[k + 1]]) { oP.push(v[0], v[1], v[2]); oN.push(v[3], v[4], v[5]); oU.push(v[6], v[7]); }
       }
       if (!hit) continue; const G = new THREE.BufferGeometry();
-      G.setAttribute('position', new THREE.Float32BufferAttribute(out.flatMap(v => v.slice(0, 3)), 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(out.flatMap(v => v.slice(3, 6)), 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(out.flatMap(v => v.slice(6)), 2)); m.geometry.dispose(); m.geometry = G;
+      G.setAttribute('position', new THREE.Float32BufferAttribute(oP, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(oN, 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(oU, 2)); m.geometry.dispose(); m.geometry = G;
     }
   }
   { const m = well.mesh(mat); m.receiveShadow = true; m.matrixAutoUpdate = false; scene.add(m); }
@@ -9486,6 +9490,9 @@ scene.traverse(o => { if (o.isMesh && [].concat(o.material).every(m => m.isMeshS
     const g = o.geometry; if (!o.isMesh || o.isInstancedMesh || !g || seen.has(g) || !g.attributes.position || g.attributes.position.count > 20000 || skyGroup.children.includes(o)) return; seen.add(g);
     if (!g.boundingSphere) g.computeBoundingSphere(); if (g.boundingSphere.radius < 240 || g.morphAttributes.position || g.groups.length) return;
     const names = Object.keys(g.attributes), A = names.map(n => g.attributes[n]); if (A.some(a => !(a.array instanceof Float32Array) || a.isInterleavedBufferAttribute)) return;
+    { const q = g.attributes.position.array, ix = g.index && g.index.array, n = ix ? ix.length : q.length / 3; let long = false;          // (most have none: a quick look first)
+      for (let i = 0; i < n && !long; i += 3) for (let k = 0; k < 3; k++) { const a = (ix ? ix[i + k] : i + k) * 3, b = (ix ? ix[i + (k + 1) % 3] : i + (k + 1) % 3) * 3, x = q[a] - q[b], y = q[a + 1] - q[b + 1], z = q[a + 2] - q[b + 2]; if (x * x + y * y + z * z > 57600) { long = true; break; } }
+      if (!long) return; }
     const V = i => A.map(a => Array.from(a.array.subarray(i * a.itemSize, (i + 1) * a.itemSize))), p = names.indexOf('position'), T = [], out = A.map(() => []), N = g.index ? g.index.count : A[0].count; let cut = false;
     for (let i = 0; i < N; i += 3) T.push([0, 1, 2].map(k => V(g.index ? g.index.getX(i + k) : i + k)));
     while (T.length) { const t = T.pop(), l = [0, 1, 2].map(k => { const a = t[k][p], b = t[(k + 1) % 3][p]; return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); }), k = l.indexOf(Math.max(...l));
