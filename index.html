@@ -7995,7 +7995,7 @@ function updateDayNight(dt) {
 ================================================================ */
 const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
 const qualities = {
-  low:  { px: 0.7, shadows: false, shadowSize: 512,  fogFar: 450, detail: false },
+  low:  { px: 0.7, shadows: false, shadowSize: 512,  fogFar: 800, detail: false },
   med:  { get px() { return Math.min(devicePixelRatio, 1.25); }, shadows: true,  shadowSize: 1024, fogFar: 1000, detail: true },
   high: { get px() { return Math.min(devicePixelRatio, isMobile ? 1.5 : 2); }, shadows: true, shadowSize: 2048, fogFar: 1400, detail: true },
 };
