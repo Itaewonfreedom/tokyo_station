@@ -2283,7 +2283,7 @@ function hedge(x0, x1, y0, y1, z0, z1, parent, seed) {
 }
 const TREE = { street: { rx: 1.9, ry: 2.2, cy: 4.6, n: 46, size: 1.75, trunk: 0.13 }, ginkgo: { rx: 1.6, ry: 3.0, cy: 5.0, n: 48, size: 1.6, trunk: 0.14, seed: 19 }, zelkova: { rx: 2.6, ry: 2.3, cy: 4.9, n: 60, size: 1.9, trunk: 0.17, seed: 31 }, pine: { rx: 3.4, ry: 2.4, cy: 6.0, n: 44, size: 2.8, flat: 0.55, trunk: 0.26, seed: 5 } };
 const grassTex = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#6f8646'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#74834f'; g.fillRect(0, 0, w, h);
   for (let i = 0; i < 9000; i++) { const x = Math.random() * w, y = Math.random() * h, v = Math.random(); g.fillStyle = v > 0.66 ? `rgba(150,168,92,${0.3 + v * 0.3})` : v > 0.33 ? `rgba(66,92,40,${0.3 + v * 0.4})` : `rgba(118,112,62,.35)`; g.fillRect(x, y, 1, 2 + Math.random() * 4); }
 });
 
@@ -3770,7 +3770,7 @@ const cityFar = new THREE.Group();
     const glass = new THREE.MeshStandardMaterial({ color: 0x9fb7c4, roughness: 0.15, metalness: 0.6, side: THREE.DoubleSide });
     const am = new THREE.Mesh(ag, glass); cityNear.add(am);
     // KITTE Garden: lawn and planting on the roof along the bent corner, looking at the station
-    const lawn = worldMat(grassTex, 2.4, { color: 0xc8d0b0, roughness: 1 });
+    const lawn = worldMat(grassTex, 2.4, { color: 0xb4b79c, roughness: 1 });
     const gpoly = [[112, 1350], [216, 1452], [222, 1460], [222, 1500], [205, 1500], [104, 1398], [104, 1350]];
     const lg = extrudePx(gpoly, 0.25, 29.7); const lm2 = new THREE.Mesh(lg, lawn); lm2.receiveShadow = true; cityNear.add(lm2);
     plantTrees({ rx: 1.3, ry: 1.2, cy: 1.8, n: 26, size: 1.1, trunk: 0.07, seed: 3 }, [[125, 1368], [145, 1390], [165, 1410], [185, 1430], [205, 1452], [214, 1478]].map(q => { const [x, z] = pxPt(q); return [x, 29.9, z, 1]; }), cityNear, 0.27);
@@ -3942,16 +3942,22 @@ const cityFar = new THREE.Group();
       for (let b = 0; b < nz; b++) { let from = -1; for (let a = 0; a <= nx; a++) { const X = q => x0 + (x1 - x0) * q / nx, Z = q => z0 + (z1 - z0) * q / nz, ok = a < nx && !near(X(a), X(a + 1), Z(b), Z(b + 1), RIVER_HW + 1); if (ok && from < 0) from = a; if (!ok && from >= 0) { { const k = (Z(b) + Z(b + 1) - z0 - z1) / 2, sh = q => lerp(tl, tr, q / nx); blockPave.push([X(from) + sh(from) * k, X(a) + sh(a) * k, Z(b), Z(b + 1), sh(from), sh(a)]); } from = -1; } } }
     }
     const walk = []; for (const s of [-1, 1]) { const A = riverBank(s, RIVER_HW + 0.4), B = riverBank(s, RIVER_HW + 11), p = [], ix = []; A.forEach((a, i) => { p.push(a[0], 0, a[1], B[i][0], 0, B[i][1]); if (i) { const k = i * 2 - 2; ix.push(...(s > 0 ? [k, k + 2, k + 1, k + 1, k + 2, k + 3] : [k, k + 1, k + 2, k + 1, k + 3, k + 2])); } }); const w = new THREE.BufferGeometry(); w.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); w.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(p.length / 3 * 2), 2)); w.setIndex(ix); w.computeVertexNormals(); walk.push(w.toNonIndexed().translate(0, -0.032, 0)); }
-    const geos = blockPave.map(([x0, x1, z0, z1, tl = 0, tr = 0], i) => { const g = new THREE.BoxGeometry(x1 - x0, 0.16, z1 - z0), P = g.attributes.position; for (let k = 0; k < P.count; k++) P.setX(k, P.getX(k) + P.getZ(k) * (P.getX(k) < 0 ? tl : tr)); return g.translate((x0 + x1) / 2, 0.08 + (i % 5) * 0.006, (z0 + z1) / 2); });
-    const pave = new THREE.Mesh(mergeGeos([...geos.map(g => g.toNonIndexed()), ...walk]), worldMat(paverTex, 2.4, { color: 0xd8d4cc, roughness: 0.92, side: THREE.DoubleSide }));
+    const laneBits = [], geos = blockPave.map(([x0, x1, z0, z1, tl = 0, tr = 0], i) => { const zc = (z0 + z1) / 2, cx = (x0 + x1) / 2, e = corridorEdges(zc), away = Math.abs(zc) > 330, sl = away && x1 < e.left && e.left - x1 < 26, sr = away && x0 > e.right && x0 - e.right < 26;        // beside the line the kerb follows the parapet, a lane's width off
+      const g = new THREE.BoxGeometry(x1 - x0, 0.16, z1 - z0, 1, 1, sl || sr ? Math.ceil((z1 - z0) / 6) : 1), P = g.attributes.position; for (let k = 0; k < P.count; k++) { const X = P.getX(k), Z = P.getZ(k); P.setX(k, sl && X > 0 ? corridorEdges(zc + Z).left - 7.5 - cx : sr && X < 0 ? corridorEdges(zc + Z).right + 7.5 - cx : X + Z * (X < 0 ? tl : tr)); }
+      if (sl || sr) { const X = (u, z) => sl ? corridorEdges(z).left - u : corridorEdges(z).right + u, sg = sl ? -1 : 1;                 // the back lane under the viaduct: edge lines, a few parked cars and vans
+        for (const u of [0.9, 7.15]) for (let z = z0 + 1; z < z1 - 1; z += 6) { const q = Math.min(z1 - 1, z + 6), P2 = [], a = X(u, z), b = X(u, q); P2.push(a, 0.03, z, a + 0.14, 0.03, z, b + 0.14, 0.03, q, b, 0.03, q); laneBits.push(P2); }
+        for (let z = z0 + 5 + rng() * 9; z < z1 - 4; z += 6.2 + rng() * rng() * 34) if (Math.abs(z) < 900) PARKED.push([X(6.0, z), z, Math.atan2(X(6.0, z + 2) - X(6.0, z - 2), 4) + (sg < 0 ? Math.PI : 0)]); } return g.translate((x0 + x1) / 2, 0.08 + (i % 5) * 0.006, (z0 + z1) / 2); });
+    const pave = new THREE.Mesh(mergeGeos([...geos.map(g => g.toNonIndexed()), ...walk]), worldMat(paverTex, 2.4, { color: 0xb7b3aa, roughness: 0.92, side: THREE.DoubleSide }));
     pave.receiveShadow = true; pave.userData.noFade = true;
     cityFar.add(pave);
+    { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(laneBits.flat(), 3)); g.setIndex(laneBits.flatMap((_, i) => [0, 2, 1, 0, 3, 2].map(k => i * 4 + k))); g.computeVertexNormals();
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xc9c8c2, roughness: 0.85 })); m.receiveShadow = true; m.userData.noFade = m.userData.noOcclude = true; cityFar.add(m); }
   }
   // the palace moat and gardens beyond Hibiya-dori
   {
     const water = waterMat;
     const stone = new THREE.MeshStandardMaterial({ color: 0x8e8a80, roughness: 0.95 });
-    const green = worldMat(grassTex, 4.2, { color: 0x9fae86, roughness: 1 });
+    const green = worldMat(grassTex, 4.2, { color: 0x949c80, roughness: 1 });
     const g = [], s2 = [], gr = [];
     for (const [za, zb] of MOATS) {
       g.push(new THREE.BoxGeometry(82, 0.1, zb - za).translate(-352, -3.0, (za + zb) / 2));
