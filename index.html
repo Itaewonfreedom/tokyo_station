@@ -1556,7 +1556,7 @@ float bnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f
   vec3 bc = sampledDiffuseColor.rgb;
   // distant / grazing ballast settles into its average colour, so single
   // bright stones can't sparkle as the camera moves
-  float vd = length(vViewPosition);
+  float vd = 772. * min(length(dFdx(vWP)), length(dFdy(vWP)));      // not metres but how small things are in the picture: a long lens brings the stones close
   bc = mix(bc, uMean, smoothstep(14., 70., vd) * 0.85);
   // macro variation: breaks the 1.6m tile, reads as a calm grey far away
   float mv = bnoise(vWP.xz * 0.09) * 0.6 + bnoise(vWP.xz * 0.41 + 7.3) * 0.4;
@@ -1574,7 +1574,7 @@ float bnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f
   float aa = fwidth(vTrack.y);
   float tieK = 1. - smoothstep(0.12 - aa, 0.12 + aa, d);
   tieK = mix(tieK, 0.24 / ${TIE_PITCH.toFixed(2)}, smoothstep(0.08, 0.35, aa));
-  if (abs(vWP.z) > uTieNear) bc = mix(bc, vec3(0.36, 0.335, 0.31) * (0.85 + 0.25 * mv), tieK * inTie);
+  if (abs(vWP.z) > uTieNear) bc = mix(bc, vec3(0.34, 0.315, 0.285) * (0.85 + 0.25 * mv), tieK * inTie);
   // brake dust / rust under the rails, a slightly oily four-foot
   float rail = (1. - smoothstep(0.06, 0.3, abs(a - 0.62))) * onTrack;
   bc = mix(bc, bc * vec3(0.66, 0.6, 0.55), rail * 0.6);
@@ -1584,7 +1584,7 @@ float bnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f
   bc = mix(bc, dot(bc, vec3(.3, .5, .2)) * vec3(.90, .735, .62), dust * (.50 + .25 * mv + .30 * ls));
   diffuseColor *= vec4(bc, 1.);`)
     .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps
-      .replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale * (1. - smoothstep(5., 26., length(vViewPosition)));'));
+      .replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale * (1. - smoothstep(5., 26., 772. * min(length(dFdx(vWP)), length(dFdy(vWP)))));'));
 };
 const slabMat = new THREE.MeshStandardMaterial({ map: slabTex, roughness: 0.92, metalness: 0 });
 const deckConcreteMat = new THREE.MeshStandardMaterial({ map: concreteTex, color: 0xb9b6ae, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
