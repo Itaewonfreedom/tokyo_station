@@ -1,0 +1,6 @@
+// who stands still, and where: nobody over the yellow line (over), nobody inside a stairwell or a bench (inside: only those just coming up)
+const log={still:0,over:0,inside:0,walkIn:0,n:0,ex:[],exI:{},exW:{}};S.setTod(0);
+for(let k=0;k<14;k++){S.run(4,20);for(const p of S.crowd.people){if(!p.pl)continue;log.n++;const dx=Math.abs(p.x-S.platX(p.pl,p.z)),onDeck=Math.abs(p.y-(S.DECK+(p.pl.up?p.y-S.DECK:1.62)))<.2;const edge=2.6*S.platTaper(p.pl,p.z)-dx;if(edge<0)continue;const still=(p.delay>0||p.i>=p.pts.length)&&p.amp<.05&&onDeck;
+ const b=S.crowd.inMiddle(p.pl).find(b=>Math.abs(b[0]-p.z)<b[1]-.4&&dx<b[2]-.35);const key=()=>[p.board?'board':p.amb?'amb':'other',p.i+'/'+p.pts.length,'hw'+b[2].toFixed(2),'dx'+dx.toFixed(1),'dz'+(p.z-b[0]).toFixed(0)].join(' ');
+ if(still){log.still++;if(edge<1.45&&2.6*S.platTaper(p.pl,p.z)>1.7){log.over++;if(log.ex.length<8)log.ex.push([p.board?'board':p.amb?'amb':'other',p.i,p.pts.length,edge.toFixed(2),p.z|0].join(' '));}if(b){log.inside++;const q=key();log.exI[q]=(log.exI[q]||0)+1}}else if(b&&onDeck&&p.i>1&&p.i<p.pts.length-3){log.walkIn++;const q=key();log.exW[q]=(log.exW[q]||0)+1}}}
+const top=o=>Object.entries(o).sort((a,b)=>b[1]-a[1]).slice(0,9);log.exI=top(log.exI);log.exW=top(log.exW);return{log};
