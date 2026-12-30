@@ -277,7 +277,7 @@ const scene = new THREE.Scene();
 let tod = 0, nightBlend = 0, duskBlend = 0;
 const lightK = () => Math.max(nightBlend, 0.55 * duskBlend);
 let trainProbe = null;          // station reflection probe for the trains (built at boot)
-const TRAIN_GLOW = 0.5;        // lit car windows: warm, never blown out
+const TRAIN_GLOW = 0.43;        // lit car windows: warm, never blown out
 const HEMI_DAY = 0.42, HEMI_NIGHT = 1.9;
 const SUN_DAY = new THREE.Color(0xfff7ec), SUN_MOON = new THREE.Color(0x9ab4f0);
 // the hemisphere fill goes cool-sky over warm-city-ground at night
@@ -1557,6 +1557,7 @@ float bnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f
   bc *= 0.62 + 0.38 * mv;
   float ls = bnoise(vec2(vWP.x * .29 + 3., vWP.z * .010)) * .65 + bnoise(vec2(vWP.x * .29 + 40., vWP.z * .047)) * .35;       // stretches laid, tamped and soiled in different years
   bc *= 0.80 + 0.40 * ls;
+  { float pw = max(fwidth(vWP.x), fwidth(vWP.z)); float g1 = bnoise(vWP.xz * 3.1) - .5, g2 = bnoise(vWP.xz * 1.05 + 9.) - .5; bc *= 1. + smoothstep(8., 40., vd) * (g1 * .34 * smoothstep(.30, .08, pw) + g2 * .26 * smoothstep(.9, .25, pw)); }      // clumps of stone, once the single ones are too small to see
   float a = abs(vTrack.x), onTrack = vTrack.z;
   // sleepers: contact shading around them; painted-in beyond the 3D ones
   float ph = (fract((vTrack.y - ${(TIE_PITCH / 2).toFixed(2)}) / ${TIE_PITCH.toFixed(2)} + 0.5) - 0.5) * ${TIE_PITCH.toFixed(2)};
@@ -1574,14 +1575,14 @@ float bnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f
   bc *= mix(1., 0.9, (1. - smoothstep(0.4, 0.62, a)) * onTrack);
   // years of brake dust: every running line lies in its own brown band
   float dust = (1. - smoothstep(.95 + .5 * mv, 2.5, a)) * onTrack;
-  bc = mix(bc, dot(bc, vec3(.3, .5, .2)) * vec3(.92, .70, .60), dust * (.50 + .25 * mv + .30 * ls));
+  bc = mix(bc, dot(bc, vec3(.3, .5, .2)) * vec3(.90, .735, .62), dust * (.50 + .25 * mv + .30 * ls));
   diffuseColor *= vec4(bc, 1.);`)
     .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps
       .replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale * (1. - smoothstep(5., 26., length(vViewPosition)));'));
 };
 const slabMat = new THREE.MeshStandardMaterial({ map: slabTex, roughness: 0.92, metalness: 0 });
 const deckConcreteMat = new THREE.MeshStandardMaterial({ map: concreteTex, color: 0xb9b6ae, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
-const railHeadMat = new THREE.MeshStandardMaterial({ color: 0xc2c6ca, roughness: 0.28, metalness: 0.9 });
+const railHeadMat = new THREE.MeshStandardMaterial({ color: 0xe4e8ec, roughness: 0.24, metalness: 0.9, envMapIntensity: 1.35 });
 const railWebMat = new THREE.MeshStandardMaterial({ color: 0x5e5048, roughness: 0.85, metalness: 0.25 });
 const tieMat = new THREE.MeshStandardMaterial({ color: 0x7b736b, roughness: 0.92, metalness: 0 });   // weathered PC sleeper
 const padMat = new THREE.MeshStandardMaterial({ color: 0x3a3b3d, roughness: 0.7, metalness: 0.2 });
@@ -2111,8 +2112,8 @@ const STAIRS = PLATFORMS.map(p => {
   // canopy edges and their lamp strips open up together with the roofs
   markOccluder({ traverse: f => [fasciaMat, roofLightMat, tubeMat, trayMat, pipeMat, ...purlinMat].forEach(material => f({ material })) });
   // soft contact shade where each pillar meets the platform
-  const feet = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false, alphaMap: radialShade }), pillarFeet.length);
+  const feet = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.75, 1.75).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.62, depthWrite: false, alphaMap: radialShade, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }), pillarFeet.length);
   pillarFeet.forEach((mm, i) => { feet.setMatrixAt(i, mm); const e = mm.elements; POSTS.push([e[12], e[14], 0.22, e[13] - 0.1, e[13] + 3.6]); });
   feet.renderOrder = 1;
   scene.add(feet);
@@ -2884,7 +2885,7 @@ vec3 personDress(vec3 col) {
     } else if (!arm) {
       if (puff) col *= .62 + .38 * smoothstep(.0, .35, abs(sin((p.y - .02) * 34.)));
       if (!puff && h > .40 && h < .90) {                                          // a jacket or cardigan worn open over something lighter
-        float ax = abs(p.x + .006 * sin(h * 50.)), o = .026 + .034 * smoothstep(1.42, .84, p.y) + .005 * sin(p.y * 19. + h * 40.), q = fract(vHab * 6.1), sh = f * (1. - smoothstep(o - px, o + px, ax));
+        float ax = abs(p.x + .006 * sin(h * 50.)), o = .026 + .034 * smoothstep(1.42, .84, p.y) + .0018 * sin(p.y * 19. + h * 40.), q = fract(vHab * 6.1), sh = f * (1. - smoothstep(o - px, o + px, ax));
         vec3 inn = q < .38 ? vec3(.72, .72, .70) : q < .55 ? vec3(.30, .31, .33) : q < .72 ? vec3(.035, .036, .04) : q < .86 ? vec3(.52, .45, .35) : mix(vec3(.70, .70, .68), vec3(.05, .07, .13), step(.5, fract(p.y * 26.)));
         col = mix(col, inn * (.88 + .12 * sin(p.y * 40. + p.x * 60.)), sh); col *= 1. - .55 * f * (1. - smoothstep(0., .010 + px, abs(ax - o - .004))); col *= 1. + .10 * f * (1. - smoothstep(0., .006 + px, abs(ax - o - .022))); }
       else if (h < .5) col *= 1. - .5 * f * (1. - smoothstep(.002, .005 + px, abs(p.x)));                              // zip
@@ -4060,7 +4061,7 @@ const cityFar = new THREE.Group();
     // after dark it is lit from below: brightest in the valleys, by the floodlights on the masts
     membrane.material.customProgramCacheKey = () => 'membrane'; membrane.material.onBeforeCompile = sh => { patchStation(sh);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvUp = smoothstep(.2, -.6, normal.y) * (.62 + .38 * smoothstep(29.2, 27., position.y)) + .10;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUp;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += vec3(1., .93, .82) * vUp * .36 * uNight;'); };
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUp;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += vec3(1., .93, .82) * vUp * .24 * uNight;'); };
     membrane.castShadow = membrane.receiveShadow = true;
     cityNear.add(membrane);
     cityNear.add(new THREE.Mesh(mergeGeos(mastGeo), new THREE.MeshStandardMaterial({ color: 0xd8d8d4, roughness: 0.5, metalness: 0.3 })));
@@ -7126,6 +7127,11 @@ const gates = (() => {
       furniture[i].push([zm, h + 0.35, what === 'bench' ? 0.95 : 1.15]); place(item[what], P, zm); if (what === 'kiosk') place(item.bins, P, zm + 3.4);
     }
   });
+  // and the shade under and round whatever stands on the platform: benches, machines, kiosks, waiting rooms
+  { const list = furniture.flatMap((F, i) => F.map(f => [PLATFORMS[i], ...f])), soft = canvasTex(64, 64, (g, w, h) => { const im = g.createImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const e = v => { const a = Math.min(1, (1 - Math.abs(v / (w - 1) * 2 - 1)) / 0.42); return a * a * (3 - 2 * a); }, k = 255 * e(x) * e(y); im.data.set([k, k, k, 255], (y * w + x) * 4); } g.putImageData(im, 0, 0); });
+    const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.60, depthWrite: false, alphaMap: soft, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }), list.length), o = new THREE.Object3D();
+    list.forEach(([P, z, hl, hw], i) => { o.position.set(platX(P, z), platY(P) + PLAT_Y + 0.008, z); o.rotation.y = Math.atan2(platX(P, z + 1) - platX(P, z - 1), 2); o.scale.set(hw * 2 + 0.7, 1, hl * 2 + 0.6); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+    im.renderOrder = 1; im.userData.noFade = im.userData.noOcclude = true; detailGroup.add(im); }
   // the stairs themselves: treads with yellow nosings going down between tiled walls to a lit passage
   const well = new PKit();
   PLATFORMS.forEach((P, i) => STAIRS[i].forEach(q => {
@@ -8632,7 +8638,7 @@ const cine = (() => {
     // straight up: a drone over the line, keeping station with the train
     bird(t) {
       if (Math.abs((frameAt(t, ahead(t, 3), F), F.z)) < 175) return null;       // from above there is nothing to see under the canopies
-      const low = Math.random() < 0.68, sg = runSign(t), alt = low ? R(13, 30) : R(30, 58), fore = low ? (Math.random() < 0.72 ? R(38, 88) : -R(48, 95)) : R(-15, 55), side = sgn(), lat = low ? R(8, 30) : R(6, 34), dur = R(7, 11), f = low ? R(28, 42) : R(34, 48), back = low ? (fore > 0 ? R(8, 40) : -R(10, 45)) : R(4, 60), slip = R(-3, 3), climb = low ? R(-0.5, 1.6) : R(-0.8, 1.2);      // mostly oblique, the line running off to the skyline
+      const low = Math.random() < 0.68, sg = runSign(t), alt = low ? R(17, 32) : R(30, 58), fore = low ? (Math.random() < 0.72 ? R(38, 88) : -R(48, 95)) : R(-15, 55), side = sgn(), lat = low ? R(8, 30) : R(6, 34), dur = R(7, 11), f = low ? R(28, 42) : R(34, 48), back = low ? (fore > 0 ? R(8, 40) : -R(10, 45)) : R(4, 60), slip = R(-3, 3), climb = low ? R(-0.5, 1.6) : R(-0.8, 1.2);      // mostly oblique, the line running off to the skyline
       return { dur, stiff: 2.4, hand: 0, pos: (k, s, P) => { frameAt(t, s + sg * (fore + slip * k), G); const e = corridorEdges(G.z), [px, pz] = off(G, side); P.set(clamp(G.x + px * lat, e.left - 2, e.right + 2), G.y + alt + climb * k, G.z + pz * lat); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
     },
     // someone waiting on the platform
@@ -8718,6 +8724,7 @@ const cine = (() => {
       }
       if (!bad && ok >= us.length - (kind === 'platform' ? 0 : 1)) return c; if (!bad && !spare) spare = c; yield;
     }
+    if (!spare && !rig.selType && S.take && S.k > S.take.dur + 3) { const c = make.city(null); if (c) return Object.assign(c, { kind: 'city', where, train: t }); }          // nothing works from here: a look at the town, rather than a bad picture
     return spare;
   }
   const S = { take: null, k: 0, next: null, plan: null, planFor: '', yaw: 0, pitch: 0, vy: 0, vp: 0, py: 0, pp: 0, fov: 45, roll: 0, seed: 1, hid: 0, look: 0, cutIn: 0 };
