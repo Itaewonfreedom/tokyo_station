@@ -1159,6 +1159,7 @@ function packColor(g) {
     else { const n = C.count, b = new Uint16Array(n * 4); for (let i = 0, j = 0, k = 0; i < n; i++, j += 3, k += 4) { b[k] = Math.round(a[j] * 65535); b[k + 1] = Math.round(a[j + 1] * 65535); b[k + 2] = Math.round(a[j + 2] * 65535); b[k + 3] = 65535; } g.setAttribute('color', new THREE.BufferAttribute(b, 4, true)); } }
 }
 const lodList = [];             // [instanced chunk, full geometry, reduced geometry]
+const closeUps = [];            // called with the camera's position now and then: swaps in what is only worth drawing near by
 let farList = null, farTick = 0; const farAt = new THREE.Vector3(1e6, 0, 0);
 /* poles thinner than a pixel from afar, a thousand of them over the whole map: only those within sight are handed over, also to the shadows */
 const thin = [];
@@ -1171,6 +1172,7 @@ const thinOut = im => { im.computeBoundingSphere(); im.frustumCulled = false; th
 function cullFar() {
   if (!farList) { farList = []; const skip = new Set(trains.map(t => t.group)); const walk = o => { if (skip.has(o) || o === skyGroup) return; if (o.isMesh && o.frustumCulled && o.geometry.attributes.position && o.geometry.attributes.position.count > 60) { if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); } else if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const s = (o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere).clone().applyMatrix4(o.matrixWorld); if (s.radius > 0 && s.radius < 700) farList.push([o, s]); } o.children.forEach(walk); }; walk(scene); }
   if (farTick-- > 0 && farAt.distanceToSquared(camera.position) < 144) return; farTick = 14; farAt.copy(camera.position); thinPack(); const far = scene.fog.far + 15;      // (at once after a cut)
+  for (const f of closeUps) f(camera.position);
   for (const [im, near, low, far2 = low] of lodList) { const s = im.boundingSphere, d = camera.position.distanceTo(s.center) - s.radius; im.layers.mask = d < far ? 1 : 0; im.geometry = d < 24 ? near : d < 110 ? low : far2; }
   for (const [o, s] of farList) o.layers.mask = camera.position.distanceTo(s.center) - s.radius < far ? 1 : 0;
 }
@@ -4658,9 +4660,10 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
           const tex = canvasTex(256, 110, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = 'rgba(232,232,228,0)'; g.fillRect(0, 0, w, h); const bar = (y, k) => { const q = g.createLinearGradient(0, y, 0, y + k); q.addColorStop(0, '#f4f4f0'); q.addColorStop(0.45, '#dddcd6'); q.addColorStop(1, '#8f8f8a'); g.fillStyle = q; g.fillRect(0, y, w, k); }; bar(8, 9); bar(44, 8); const q = g.createLinearGradient(118, 0, 134, 0); q.addColorStop(0, '#a5a5a0'); q.addColorStop(0.4, '#f6f6f2'); q.addColorStop(1, '#8b8b86'); g.fillStyle = q; g.fillRect(118, 3, 15, h - 3); });
           const mP = new THREE.Mesh(mergeGeos(pipe), new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.5 })), mB = new THREE.Mesh(mergeGeos(bed), new THREE.MeshStandardMaterial({ color: 0xa9a59b, roughness: 0.85 }));
           { // the azaleas: leaves near by, plain blocks of the same green further off
-            const near = hedgeGeo(-0.40, 0.40, 0, 0.44, -3.95, 3.95, 23), low = hedgeGeo(-0.38, 0.38, 0, 0.43, -3.93, 3.93, 23, true), by = new Map(), c = new THREE.Color();
-            for (const m of leafy) { const k = Math.floor(m.elements[12] / 70) + ',' + Math.floor(m.elements[14] / 70); (by.get(k) || by.set(k, []).get(k)).push(m); }
-            for (const L of by.values()) { const im = new THREE.InstancedMesh(near, leafMat, L.length); L.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, c.setHSL(0.24 + (i * 0.37 % 1) * 0.05, 0.12, 0.72 + (i * 0.61 % 1) * 0.16)); }); im.computeBoundingSphere(); im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; cityFar.add(im); lodList.push([im, near, low]); } }
+            const near = hedgeGeo(-0.40, 0.40, 0, 0.44, -3.95, 3.95, 23), low = hedgeGeo(-0.38, 0.38, 0, 0.43, -3.93, 3.93, 23, true), c = new THREE.Color(), tint = i => c.setHSL(0.24 + (i * 0.37 % 1) * 0.05, 0.12, 0.72 + (i * 0.61 % 1) * 0.16), dress = im => { im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; cityFar.add(im); return im; };
+            const all = dress(new THREE.InstancedMesh(low, leafMat, leafy.length)); leafy.forEach((m, i) => { all.setMatrixAt(i, m); all.setColorAt(i, tint(i)); }); all.computeBoundingSphere();
+            const few = dress(new THREE.InstancedMesh(near, leafMat, 28)); few.frustumCulled = false; few.count = 0; few.setColorAt(0, tint(0)); let cx = 1e9, cz = 0;      // the leaves, only on the couple of dozen beds round the camera
+            closeUps.push(p => { if (Math.hypot(p.x - cx, p.z - cz) < 5) return; cx = p.x; cz = p.z; let n = 0; if (p.y < 30) for (let i = 0; i < leafy.length && n < 28; i++) { const e = leafy[i].elements; if (Math.hypot(e[12] - cx, e[14] - cz) < 42) { few.setMatrixAt(n, leafy[i]); few.setColorAt(n++, tint(i)); } } few.count = n; few.visible = n > 0; few.instanceMatrix.needsUpdate = few.instanceColor.needsUpdate = true; }); }
           for (const m of [mP, mB]) { m.castShadow = m !== mB; m.receiveShadow = true; m.userData.noFade = m.userData.noOcclude = true; }
           mergeStatic([mP, mB].map(m => { cityFar.add(m); return m; }), cityFar);
         }
