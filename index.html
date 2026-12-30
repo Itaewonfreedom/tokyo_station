@@ -7991,7 +7991,7 @@ function applyQuality(q, quiet = false) {
   });
   scene.fog.far = Q.fogFar;
   detailGroup.visible = Q.detail;
-  cityFar.visible = Q.detail;
+  for (const o of cityFar.children) if (o.isInstancedMesh) o.visible = Q.detail;            // low: no trees and street furniture out there, but the roads stay (hidden, they left the cars of the expressways driving on air)
 }
 const likelyLowEnd = isMobile || navigator.hardwareConcurrency <= 4;
 
@@ -8729,6 +8729,9 @@ const cine = (() => {
         { p: [161.7, 2.2, 113], q: [161.9, 2.2, 106], a: [112, 37, 30], b: [112, 35, 20], f: [44, 40] },
         { p: [109, 1.75, 110], q: [109.3, 1.75, 104], a: [121, 15, 20], b: [121, 14, 17], f: [46, 43] },
       ].filter(c => ![0, 0.5, 1].some(u => veiled({ x: lerp(c.p[0], c.q[0], u), y: lerp(c.p[1], c.q[1], u), z: lerp(c.p[2], c.q[2], u) }, { x: lerp(c.a[0], c.b[0], u), y: lerp(c.a[1], c.b[1], u), z: lerp(c.a[2], c.b[2], u) }, lerp(c.f[0], c.f[1], u), 0.7) || HOUSES.some(([x0, x1, z0, z1, y0, y1, O]) => { const X = lerp(c.p[0], c.q[0], u), Z = lerp(c.p[2], c.q[2], u); return X > x0 - 2 && X < x1 + 2 && Z > z0 - 2 && Z < z1 + 2 && lerp(c.p[1], c.q[1], u) < y1 + 2 && inOutline(O, X, Z); })));
+      // a bus or a van standing right in front of the lens? then somewhere else
+      const parked = c => traffic && traffic.cars.some(v => { const dx = v.px - c.p[0], dz = v.pz - c.p[2], d = Math.hypot(dx, dz), ax = c.a[0] - c.p[0], az = c.a[2] - c.p[2]; return c.p[1] < 4 && v.init !== false && d < (v.kind === 'bus' ? 24 : 9) && dx * ax + dz * az > d * Math.hypot(ax, az) * 0.72; });
+      { const open = L.filter(c => !parked(c)); if (open.length) L.splice(0, L.length, ...open); }
       if (!L.length) return null; const fresh = L.filter(q => !cityPast.includes(q.p.join())), c = (fresh.length ? fresh : L)[(Math.random() * (fresh.length || L.length)) | 0], dur = R(6, 9); cine.cityLeft = L.length; cityPast.push(c.p.join()); if (cityPast.length > 9) cityPast.shift();
       return { dur, stiff: 2.2, hand: 0.15, any: true, away: true, pos: (k, s, P) => { const u = k / dur; P.set(lerp(c.p[0], c.q[0], u), lerp(c.p[1], c.q[1], u), lerp(c.p[2], c.q[2], u)); }, aim: (k, s, T) => { const u = k / dur, e = u * u * (3 - 2 * u); T.set(lerp(c.a[0], c.b[0], e), lerp(c.a[1], c.b[1], e), lerp(c.a[2], c.b[2], e)); }, fov: k => lerp(c.f[0], c.f[1], k / dur) };
     },
