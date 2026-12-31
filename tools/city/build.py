@@ -12,7 +12,7 @@ from shapely.strtree import STRtree
 from scipy.ndimage import maximum_filter
 from frame import scene, bend, turned, edge, SOTO, EDGE
 import roads as RD
-from named import NAMED, SKIP
+from named import NAMED, SKIP, DRESSED
 warnings.filterwarnings('ignore')
 D = sys.argv[1]; BOX = [float(v) for v in sys.argv[2:6] if v[:2] != '--'] or [-1000, 1000, -1300, 1300]; X0, X1, Z0, Z1 = BOX; W = shapely.box(X0, Z0, X1, Z1)
 table = lambda f, c: pq.read_table(os.path.join(D, f + '.parquet')).select(c).to_pylist()
@@ -158,7 +158,7 @@ def put(g, y0, h, fam, seed, kind=0):
     for q in polys(g):
         if q.area < 16: continue
         c = ring(q, tol)
-        if 3 <= len(c) <= 60: OUT.append((c, y0, h, fam, seed, kind, g.centroid.x, g.centroid.y))
+        if 3 <= len(c) <= 60: OUT.append((c, y0, h, fam, seed, kind, g.centroid.x, g.centroid.y, who))
 grid = {}
 for b in B:
     g = b['g']; a0 = g.area
@@ -183,7 +183,7 @@ for b in B:
             if s > .4: g = max(polys(g.difference(o)) or [shapely.Polygon()], key=lambda q: q.area)
     if bad or g.is_empty or g.area < 16: continue
     for c in cell(g): grid.setdefault(c, []).append(len(done))
-    done.append(g); a = g.area; h = height(b, a); fam = family(b, h, a); seed = int(rand(b['id'] + 's') * 250); nm = NAMED.get(b['n']) or ()
+    who = b['n']; done.append(g); a = g.area; h = height(b, a); fam = family(b, h, a); seed = int(rand(b['id'] + 's') * 250); nm = NAMED.get(b['n']) or ()
     if b['n'] in KK: put(g, 0, 11, 4, seed); continue
     if len(nm) > 2:          # a tower on its podium, as known
         ph, inset = nm[2]; put(g, 0, ph, 6 if ph > 20 else fam, seed); t = g.buffer(-inset, join_style='mitre') if inset >= 0 else None
@@ -281,6 +281,7 @@ mark('edges'); i16(len(edges)); [(i16(ix[a]), i16(ix[b]), i16(w * 10), i16(k)) f
 mark('houses'); i16(len(OUT))
 OUT.sort(key=lambda o: math.hypot(o[6], o[7]))          # the nearest first
 for c, y0, h, fam, seed, kind, *_ in OUT: i16(len(c) | fam << 8 | kind << 12); i16(seed); i16(y0 * 10); i16(h * 10); [(i16(x * 10), i16(z * 10)) for x, z in c]
+mark('dressed'); D_ = [(i, DRESSED.index(o[8])) for i, o in enumerate(OUT) if o[8] in DRESSED]; i16(len(D_)); [(i16(i), i16(k)) for i, k in D_]; print('dressed', len(D_), [n for k, n in enumerate(DRESSED) if k not in {q for _, q in D_}])
 for nm, L in (('pave', PAVE), ('lawn', LAWN), ('site', SITE), ('water', WATER), ('lot', ground(LOT, .5, 60))):
     mark(nm); i16(len(L))
     for a, H in L: i16(len(H)); [(i16(len(r)), [(i16(x * 10), i16(z * 10)) for x, z in r]) for r in [a, *H]]
