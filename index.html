@@ -203,10 +203,8 @@
   #said { position: fixed; left: 50%; top: calc(14px + var(--st, 0px)); transform: translate(-50%, -8px); z-index: 12; padding: 7px 16px; border-radius: 18px; background: rgba(10,16,28,.62); color: #fff; font-size: 15px; font-weight: 600; line-height: 1.35; text-align: center; width: max-content; max-width: min(92vw, 620px); word-break: keep-all; opacity: 0; transition: opacity .5s, transform .5s; pointer-events: none; }
   #said.on { opacity: 1; transform: translate(-50%, 0); }
   /* left alone, the film crew's pictures get a wide-screen frame */
-  .bar { position: fixed; left: 0; right: 0; height: clamp(0px, calc((100vh - 100vw / 2.25) / 2), 13vh); background: #000; z-index: 9; pointer-events: none; transition: transform 1.6s cubic-bezier(.3,0,.2,1); }
-  #bar-t { top: 0; transform: translateY(-101%); } #bar-b { bottom: 0; transform: translateY(101%); }
-  body.idle.film #bar-t, body.idle.film #bar-b { transform: none; } body.idle.film #dock, body.idle.film #shots, body.idle.film .corner { opacity: 0; } body.idle.film #actions { opacity: .3; }
-  @media (orientation: portrait) { .bar { display: none; } }
+  body.idle.film #dock, body.idle.film #shots, body.idle.film .corner { opacity: 0; } body.idle.film #actions { opacity: .3; }
+  #mix { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; opacity: 0; }          /* the picture before the cut, melting into the one after it */
   @media (prefers-reduced-motion: reduce) {
     #play, .depart[data-st=ready], #b-back.show, .card .st { animation: none !important; }
   }
@@ -232,7 +230,7 @@
 <div id="actions"></div>
 <div id="dock"></div>
 
-<div class="bar" id="bar-t"></div><div class="bar" id="bar-b"></div>
+<canvas id="mix" width="2" height="2"></canvas>
 <div id="overlay" class="loading">
   <button id="play" aria-label="start"><svg class="ico" viewBox="0 0 24 24"><path d="M7 4.5l13 7.5-13 7.5z" fill="currentColor"/></svg><span id="pct"></span></button>
 </div>
@@ -7554,7 +7552,7 @@ function updateTrain(t, dt) {
       crowd.prepare(t, dist < 420);                  // boarders come up to the platform
       if (dist <= 0.08) {
         t.sHead = t.sStop; t.speed = 0;
-        t.state = 'dwell'; t.timer = t.type.dwell; t.dwellT = 0; t.readyT = 0; t.cued = false;
+        t.state = 'dwell'; t.timer = t.type.dwell + (t === rig.train && cine.on && !rig.selType ? 7 : 0); t.dwellT = 0; t.readyT = 0; t.cued = false;          // (a little longer while it is being filmed)
         t.doorTarget = 1; t.doorDirty = true;
         crowd.spawnFor(t);
         sound.arrive(t);
@@ -8556,6 +8554,8 @@ const seenAt = {}; let lastStory = '';
 const storyOf = t => (t.state === 'enter' ? 'in' : t.state === 'dwell' ? '' : 'out');
 function director(now) {
   const cur = rig.train;
+  // it has come in: stay for all of it, doors, people, bell, and out again through the town
+  if (cur && cur.group.visible && now - rig.since < 150 && (/^(dwell|melody|closing)$/.test(cur.state) || /^depart/.test(cur.state) && Math.abs(cur.sHead - cur.sStop) < 820)) return;
   // locked on while its story runs (with a safety cap)
   if (cur && storyActive(cur) && now - rig.since < 46) return;
   if (cur && now < rig.holdUntil && cur.group.visible) return;
@@ -8786,6 +8786,16 @@ const _cf = { x: 0, y: 0, z: 0, fx: 0, fz: 1, slope: 0 };
    zooms late; breathes; and is shaken as it thunders by. Between takes it
    simply cuts — sooner when something hides the train or it changes what
    it is doing. */
+/* Between two places too far apart to walk, one picture melts into the next. The last one is copied off the canvas right after
+   it was drawn (a moment later it is gone), laid over and faded out. */
+const dissolve = (() => {
+  const el = document.getElementById('mix'), g = el.getContext('2d', { alpha: false }); let asked = 0, have = false, a = null;
+  return {
+    ready() { if (!started || !el.animate || paused) return true; if (have) return true; if (++asked > 3) { asked = 0; return true; } return false; },          // (asked for now, there after the next picture)
+    shot(cv) { if (!asked || have) return; const k = Math.min(1, 1100 / Math.max(cv.width, cv.height)), w = Math.round(cv.width * k), h = Math.round(cv.height * k); if (el.width !== w || el.height !== h) { el.width = w; el.height = h; } try { g.drawImage(cv, 0, 0, w, h); have = true; } catch (e) { /* then it is a cut */ } },
+    go() { asked = 0; if (!have) return; have = false; if (a) a.cancel(); a = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 900, easing: 'ease-in-out' }); },
+  };
+})();
 const cine = (() => {
   const R = (a, b) => a + Math.random() * (b - a), sgn = () => (Math.random() < 0.5 ? -1 : 1), RAD = Math.PI / 180, clamp = THREE.MathUtils.clamp;
   const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 1;
@@ -8911,11 +8921,11 @@ const cine = (() => {
   }
   // what suits the moment, and how often
   const DECK_OF = {
-    come:   { roadside: 3.4, lead: 2.6, heli: 14, bird: 24, vantage: 2.2, wheel: 0.8, mount: 1.4, cab: 0.8 },
+    come:   { roadside: 3.0, lead: 2.2, heli: 18, bird: 34, vantage: 2.2, wheel: 0.8, mount: 1.4, cab: 0.35 },
     arrive: { platform: 1.4, roadside: 3, crane: 3, bird: 8, heli: 5, wheel: 1, mount: 1.2, lead: 1.8, vantage: 1.8 },
-    stand:  { doors: 1.6, portrait: 2.4, platform: 1, crane: 2.8, detail: 2.2, glide: 1.6, vantage: 2.2, city: 3 },
+    stand:  { doors: 1.8, portrait: 2.6, platform: 1.4, crane: 3.2, detail: 1.1, glide: 2.6, vantage: 1.8, city: 0.9 },
     start:  { wheel: 2, platform: 0.8, portrait: 1.6, crane: 3, bird: 7, heli: 4, roadside: 1.6, mount: 1.2, vantage: 1.6 },
-    go:     { roadside: 3, mount: 1.8, lead: 2, heli: 14, bird: 24, wheel: 0.8, vantage: 2.5, cab: 0.8 },
+    go:     { roadside: 2.6, mount: 1.6, lead: 1.8, heli: 18, bird: 34, wheel: 0.8, vantage: 2.5, cab: 0.35 },
     none:   { city: 1 },
   };
   /* Each maker returns { dur, pos(τ, s, P), aim(τ, s, T, P), fov, … } or null.
@@ -8924,34 +8934,34 @@ const cine = (() => {
   const make = {
     // planted by the track: a long lens on the headlights, then the whip past
     roadside(t) {
-      const sg = runSign(t), hit = R(2.4, 4.6); let sc = ahead(t, hit); if (t.state === 'enter' && sc > t.sStop - 14) sc = t.sStop + R(5, 18); if (t.state === 'depart' && t.speed < 9) sc += R(10, 40);
+      const sg = runSign(t), hit = R(3.4, 5.6), d0 = untilCut(); let sc = ahead(t, hit + d0); if (t.state === 'enter' && sc > t.sStop - 14) sc = t.sStop + R(5, 18); if (t.state === 'depart' && t.speed < 9) sc += R(10, 40);
       frameAt(t, sc, F); const side = sgn(), d = R(6, 16), [px, pz] = off(F, side), x = F.x + px * d, z = F.z + pz * d, y = floorAt(x, z, F.y) + (Math.random() < 0.4 ? R(1.1, 1.6) : R(1.8, 3.6)), size = R(6.5, 11), fx = F.fx, fz = F.fz;
-      return { dur: hit + R(2.4, 4.2), stiff: R(4, 6), hand: 0, tight: 0.8, track: true, pos: (k, s, P) => P.set(x, y, z),
+      return { dur: hit + R(4.5, 6.5), stiff: R(3.4, 4.8), hand: 0, tight: 0.8, track: true, pos: (k, s, P) => P.set(x, y, z),
         aim: (k, s, T, P) => { frameAt(t, s, G); const q = (G.x - P.x) * fx + (G.z - P.z) * fz; frameAt(t, s - sg * clamp((q + 9) * 0.75, 1, Math.min(60, t.len * 0.4)), G); T.set(G.x, G.y + 1.9, G.z); },
         fov: (k, dist) => clamp(2 * Math.atan(size / dist) / RAD, 14, 58) };
     },
     // running ahead of the face and slowly losing ground
     lead(t, still) {
-      const sg = runSign(t), side = sgn(), a = still ? R(12, 24) : R(18, 34), lat = R(4.5, 11) * side, h = Math.random() < 0.25 ? R(1.7, 2.3) : R(2.6, 5.5), dr = still ? R(-0.2, 0.2) : R(0.3, 1.2), sw = R(-0.3, 0.3), up = R(-0.03, 0.15), f = still ? R(32, 46) : R(36, 50), back = R(3, 10);
+      const sg = runSign(t), side = sgn(), a = still ? R(12, 24) : R(18, 34), lat = R(4.5, 11) * side, h = Math.random() < 0.25 ? R(1.7, 2.3) : R(2.6, 5.5), dr = still ? R(-0.2, 0.2) : R(0.3, 1.2), sw = R(-0.18, 0.18), up = R(-0.02, 0.08), f = still ? R(32, 46) : R(36, 50), back = R(3, 10);
       const y0 = (() => { frameAt(t, leadS(t) + sg * a, F); const [px, pz] = off(F, 1); return Math.max(0, floorAt(F.x + px * lat, F.z + pz * lat, F.y) - F.y); })();
-      return { dur: R(5, 9), stiff: R(3, 4.5), hand: 0, pos: (k, s, P) => { frameAt(t, s + sg * Math.max(9, a - dr * k), G); const [px, pz] = off(G, 1), l = lat + sw * k; P.set(G.x + px * l, G.y + y0 + h + up * k, G.z + pz * l); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 2.0, G.z); }, fov: () => f };
+      return { dur: still ? R(12, 17) : R(9, 13), stiff: R(2.6, 3.8), hand: 0, pos: (k, s, P) => { frameAt(t, s + sg * Math.max(9, a - dr * k), G); const [px, pz] = off(G, 1), l = lat + sw * k; P.set(G.x + px * l, G.y + y0 + h + up * k, G.z + pz * l); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 2.0, G.z); }, fov: () => f };
     },
     portrait: t => make.lead(t, true),
     // low down in the next lane, keeping pace with the wheels
     wheel(t) {
-      const sg = runSign(t), i = 0.5 + ((Math.random() * Math.min(3, t.cars.length)) | 0), h = R(1.5, 2.2), dur = R(5, 8), b = i * t.carLen + 2, L = lane(t, b, dur, h, 1.9, 5.5); if (!L) return null;
+      const sg = runSign(t), i = 0.5 + ((Math.random() * Math.min(3, t.cars.length)) | 0), h = R(1.5, 2.2), dur = R(7, 10), b = i * t.carLen + 2, L = lane(t, b, dur, h, 1.9, 5.5); if (!L) return null;
       const fwd = Math.random() < 0.7 ? 1 : -1, f = R(44, 56), slip = R(-0.6, 0.6), look = R(12, 26);
       return { dur, stiff: 6, hand: 0, ride: true, tight: 0.35, pos: (k, s, P) => { frameAt(t, s - sg * (b - slip * k), G); const [px, pz] = off(G, L.side); P.set(G.x + px * L.w, G.y + h, G.z + pz * L.w); }, aim: (k, s, T) => { frameAt(t, s - sg * (b - slip * k) + sg * fwd * look, G); const [px, pz] = off(G, L.side), l = halfW(t) * 0.8; T.set(G.x + px * l, G.y + 1.9, G.z + pz * l); }, fov: () => f };
     },
     // gliding along at window height, the train curving away in front (or behind)
     mount(t) {
-      const sg = runSign(t), i = R(0.9, 2.6), h = R(2.6, 4.2), dur = R(5, 8.5), b = i * t.carLen, L = lane(t, b, dur, h, 2.2, 6.5); if (!L) return null;
+      const sg = runSign(t), i = R(0.9, 2.6), h = R(2.6, 4.2), dur = R(8, 12), b = i * t.carLen, L = lane(t, b, dur, h, 2.2, 6.5); if (!L) return null;
       const fwd = Math.random() < 0.65 ? 1 : -1, f = R(44, 58), look = R(24, 40);
       return { dur, stiff: 6, hand: 0, ride: true, tight: 0.3, pos: (k, s, P) => { frameAt(t, s - sg * b, G); const [px, pz] = off(G, L.side); P.set(G.x + px * L.w, G.y + h, G.z + pz * L.w); }, aim: (k, s, T) => { frameAt(t, s - sg * b + sg * fwd * look, G); const [px, pz] = off(G, L.side); T.set(G.x + px * 1.2, G.y + 2.0, G.z + pz * 1.2); }, fov: () => f };
     },
     // rising off the ground
     crane(t) {
-      const sg = runSign(t), side = sgn(), a = R(8, 22), lat = R(4.5, 9), h0 = R(1.0, 2.0), dur = R(7, 10), f = R(42, 54), back = R(0, 14), down = Math.random() < 0.3; frameAt(t, ahead(t, 1), F); const f0 = { ...F };
+      const sg = runSign(t), side = sgn(), a = R(8, 22), lat = R(4.5, 9), h0 = R(1.0, 2.0), dur = R(13, 18), f = R(42, 54), back = R(0, 14), down = Math.random() < 0.3; frameAt(t, ahead(t, 1), F); const f0 = { ...F };
       const base = floorAt(f0.x + off(f0, side)[0] * lat, f0.z + off(f0, side)[1] * lat, f0.y); let h1 = R(6.5, 14), out = R(2, 8);
       { const [px, pz] = off(f0, side), l = lat + out; if (roofed({ x: f0.x + f0.fx * a + px * l, y: base + h1, z: f0.z + f0.fz * a + pz * l }, { x: f0.x, y: f0.y + 2, z: f0.z })) { h1 = R(3.4, 4.3); out = R(0, 1.5); } }        // under the platform roofs he stops below them
       return { dur, stiff: 3, hand: 0, pos: (k, s, P) => { let u = clamp(k / dur, 0, 1); u = u * u * (3 - 2 * u); if (down) u = 1 - u; const [px, pz] = off(f0, side), l = lat + out * u; P.set(f0.x + f0.fx * a + px * l, base + h0 + (h1 - h0) * u, f0.z + f0.fz * a + pz * l); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 2, G.z); }, fov: () => f };
@@ -8960,48 +8970,48 @@ const cine = (() => {
     heli(t) {
       const T = openT; if (T < 5) return null;
       const sg = runSign(t), r = R(75, 150), alt = R(34, 78), az = R(0, 6.28), da = R(0.6, 2.4) * RAD * sgn(), f = R(15, 26), back = R(0, 45), lag = R(-2, 3); let ax = 0, az0 = 0, ay = 0, init = false;
-      return { dur: Math.min(R(7, 12), T), stiff: 2.2, hand: 0.08, pos: (k, s, P) => { frameAt(t, s - sg * back, G); if (!init) { ax = G.x; az0 = G.z; ay = G.y; init = true; } P.set(G.x + Math.cos(az + da * k) * r + G.fx * lag * k, G.y + alt, G.z + Math.sin(az + da * k) * r + G.fz * lag * k); void ax; void ay; void az0; }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
+      return { dur: Math.min(R(8.5, 13), T), stiff: 2.0, hand: 0.08, pos: (k, s, P) => { frameAt(t, s - sg * back, G); if (!init) { ax = G.x; az0 = G.z; ay = G.y; init = true; } P.set(G.x + Math.cos(az + da * k) * r + G.fx * lag * k, G.y + alt, G.z + Math.sin(az + da * k) * r + G.fz * lag * k); void ax; void ay; void az0; }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
     },
     // straight up: a drone over the line, keeping station with the train
     bird(t) {
       const T = openT; if (T < 5) return null;       // from above there is nothing to see under the canopies
-      const low = Math.random() < 0.68, sg = runSign(t), alt = low ? R(17, 32) : R(30, 52), fore = low ? (Math.random() < 0.78 ? R(38, 96) : -R(48, 95)) : R(42, 115), side = sgn(), lat = low ? R(8, 30) : R(6, 34), dur = Math.min(R(8, 13), T), f = low ? R(28, 42) : R(34, 48), down = Math.atan(alt / Math.abs(fore)) - R(0.12, 0.66) * f / 2 * RAD, back = Math.sign(fore) * clamp(down > 0.02 ? alt / Math.tan(down) - Math.abs(fore) : 90, 4, 90), slip = R(-3, 3), climb = low ? R(-0.5, 1.6) : R(-0.8, 1.2);      // mostly oblique, the line running off to the skyline
+      const low = Math.random() < 0.68, sg = runSign(t), alt = low ? R(17, 32) : R(30, 52), fore = low ? (Math.random() < 0.78 ? R(38, 96) : -R(48, 95)) : R(42, 115), side = sgn(), lat = low ? R(8, 30) : R(6, 34), dur = Math.min(R(9, 13.5), T), f = low ? R(28, 42) : R(34, 48), down = Math.atan(alt / Math.abs(fore)) - R(0.12, 0.66) * f / 2 * RAD, back = Math.sign(fore) * clamp(down > 0.02 ? alt / Math.tan(down) - Math.abs(fore) : 90, 4, 90), slip = R(-3, 3), climb = low ? R(-0.5, 1.6) : R(-0.8, 1.2);      // mostly oblique, the line running off to the skyline
       return { dur, stiff: 2.4, hand: 0, pos: (k, s, P) => { frameAt(t, s + sg * (fore + slip * k), G); const e = corridorEdges(G.z), [px, pz] = off(G, side); P.set(clamp(G.x + px * lat, e.left - 2, e.right + 2), G.y + alt + climb * k, G.z + pz * lat); }, aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: () => f };
     },
     // someone waiting on the platform
     platform(t) {
-      const p = platformOf(t.line), sg = runSign(t), u = t.state === 'enter' ? R(-6, t.len * 0.55) : R(0, t.len * 0.5), z0 = (frameAt(t, (sg > 0 || t.state === 'enter' ? t.sStop - u : t.sStop - t.len + u), F), F.z), s0 = Math.sign(platX(p, z0) - F.x) || 1, l = Math.random() < 0.6 ? s0 * R(1.45, 1.8) : -s0 * R(1.45, 1.75), h = R(1.35, 1.75), v = R(-0.35, 0.35), f = R(42, 56), y = platY(p) + PLAT_Y; if (platTaper(p, z0) < 0.9) return null;
-      return { dur: R(5, 9), stiff: R(2.6, 4), hand: 0.1, tight: 1, onDeck: true, pos: (k, s, P) => { const z = z0 + v * k; P.set(platX(p, z) + l, y + h, z); }, aim: (k, s, T, P) => { // the face while it comes; its side once it is beside us
+      const p = platformOf(t.line), sg = runSign(t), u = t.state === 'enter' ? R(-6, t.len * 0.55) : R(0, t.len * 0.5), z0 = (frameAt(t, (sg > 0 || t.state === 'enter' ? t.sStop - u : t.sStop - t.len + u), F), F.z), s0 = Math.sign(platX(p, z0) - F.x) || 1, l = Math.random() < 0.6 ? s0 * R(1.45, 1.8) : -s0 * R(1.45, 1.75), h = R(1.35, 1.75), v = R(-0.16, 0.16), f = R(42, 56), y = platY(p) + PLAT_Y; if (platTaper(p, z0) < 0.9) return null;
+      return { dur: R(12, 17), stiff: R(2.2, 3.2), hand: 0.1, tight: 1, onDeck: true, pos: (k, s, P) => { const z = z0 + v * k; P.set(platX(p, z) + l, y + h, z); }, aim: (k, s, T, P) => { // the face while it comes; its side once it is beside us
         frameAt(t, s, G); const q = (G.x - P.x) * G.fx + (G.z - P.z) * G.fz; frameAt(t, s - sg * clamp(q + 16, 0, t.len * 0.5), G); T.set(G.x, G.y + 2.2, G.z); }, fov: () => f };
     },
     // people and open doors
     doors(t) {
       if (t.doorK < 0.5) return null; const p = platformOf(t.line), i = (Math.random() * t.doorLocal.length) | 0, D = doorWorld(t, i, new THREE.Vector3(), 0).clone(); if (D.z < p.z0 + 14 || D.z > p.z1 - 14) return null;
-      const dz = R(6.5, 14) * sgn(), l = (Math.sign(platX(p, D.z) - D.x) || 1) * R(-0.4, 1.7), y = platY(p) + PLAT_Y, h = R(1.05, 1.7), v = -Math.sign(dz) * R(0.1, 0.45), f = R(30, 44);
-      return { dur: R(4.5, 8), stiff: 2.6, hand: 0.1, tight: 1, onDeck: true, pos: (k, s, P) => { const z = D.z + dz + v * k; P.set(platX(p, z) + (Math.abs(l) < 1.35 ? Math.sign(l || 1) * 1.5 : l), y + h, z); }, aim: (k, s, T) => T.set(D.x, y + 1.15, D.z), fov: () => f };
+      const dz = R(6.5, 14) * sgn(), l = (Math.sign(platX(p, D.z) - D.x) || 1) * R(-0.4, 1.7), y = platY(p) + PLAT_Y, h = R(1.05, 1.7), v = -Math.sign(dz) * R(0.08, 0.22), f = R(30, 44);
+      return { dur: R(11, 15), stiff: 2.6, hand: 0.1, tight: 1, onDeck: true, pos: (k, s, P) => { const z = D.z + dz + v * k; P.set(platX(p, z) + (Math.abs(l) < 1.35 ? Math.sign(l || 1) * 1.5 : l), y + h, z); }, aim: (k, s, T) => T.set(D.x, y + 1.15, D.z), fov: () => f };
     },
     // close on one thing, on a long lens, barely moving: lamps, a wheel, the pantograph, the sign on the side
     detail(t) {
       const sg = runSign(t), n = Math.min(4, t.cars.length - 1), i = 1 + ((Math.random() * n) | 0), what = (SHINK[t.carProf[2]] ? ['face', 'face', 'panto', 'side', 'side'] : ['face', 'bogie', 'panto', 'side', 'bogie'])[(Math.random() * 5) | 0]; const h = what === 'bogie' ? R(0.8, 1.25) : R(1.3, 3.2); let b = what === 'face' ? 0.6 : what === 'bogie' ? i * t.carLen + (Math.random() < 0.5 ? 3.2 : t.carLen - 3.2) : what === 'panto' ? (d => sg > 0 ? d : t.len - d)(t.carOff[2] - (SHINK[t.carProf[2]] ? 0 : 6.3)) : i * t.carLen + R(4, 16);
-      const dur = R(5, 7.5), back = b + R(4, 12) * (what === 'face' ? -1 : sgn()), side0 = sgn(), y = what === 'bogie' ? 0.95 : what === 'panto' ? 5.0 : what === 'face' ? 2.6 : 3.0, size = what === 'bogie' ? 2.6 : what === 'panto' ? 3.6 : what === 'face' ? 3.8 : 3.4, sl = R(0.10, 0.28) * sgn(); let L = null;
+      const dur = R(8, 11), back = b + R(4, 12) * (what === 'face' ? -1 : sgn()), side0 = sgn(), y = what === 'bogie' ? 0.95 : what === 'panto' ? 5.0 : what === 'face' ? 2.6 : 3.0, size = what === 'bogie' ? 2.6 : what === 'panto' ? 3.6 : what === 'face' ? 3.8 : 3.4, sl = R(0.06, 0.16) * sgn(); let L = null;
       for (const side of [side0, -side0]) { for (let w = halfW(t) + (what === 'bogie' ? 3 : 2); w < 9 && !L; w += 1.2) { frameAt(t, leadS(t) - sg * back, F); const [px, pz] = off(F, side), hh = what === 'panto' ? h + 1.2 : h; _l.set(F.x + px * w, F.y + hh, F.z + pz * w); const fl = floorAt(_l.x, _l.z, F.y); if ((what === 'bogie' || what === 'side') && fl > F.y + 0.9) continue; _l.y = Math.max(_l.y, fl + (what === 'bogie' ? 0.45 : 1.2)); if (free(_l)) L = { side, w, y: _l.y - F.y }; } if (L) break; } if (!L) return null;
       return { dur, stiff: 3, hand: 0, tight: 1, pos: (k, s, P) => { frameAt(t, s - sg * (back + sl * k), G); const [px, pz] = off(G, L.side); P.set(G.x + px * L.w, G.y + L.y, G.z + pz * L.w); }, aim: (k, s, T) => { frameAt(t, s - sg * (b + sl * k * 0.6), G); const [px, pz] = off(G, L.side), l = what === 'side' || what === 'bogie' ? halfW(t) : 0; T.set(G.x + px * l, G.y + y, G.z + pz * l); }, fov: (k, dist) => clamp(2 * Math.atan(size * (1 - 0.02 * k) / 2 / dist) / RAD, 9, 34) };
     },
     // a slow track along the whole side of a standing train
     glide(t) {
-      if (dealt.slice(-5).includes('glide')) return null; const sg = runSign(t), dur = R(7, 10), v = R(1.0, 2.0) * sgn(), h = R(1.6, 3.4), b = R(0.6, 3) * t.carLen, L = lane(t, b, 0.1, h, 2.6, 8); if (!L) return null; const f = R(36, 50), look = R(16, 34) * Math.sign(-v * sg) * sg * -1;
+      if (dealt.slice(-5).includes('glide')) return null; const sg = runSign(t), dur = R(14, 19), v = R(0.6, 1.1) * sgn(), h = R(1.6, 3.4), b = R(0.6, 3) * t.carLen, L = lane(t, b, 0.1, h, 2.6, 8); if (!L) return null; const f = R(36, 50), look = R(16, 34) * Math.sign(-v * sg) * sg * -1;
       return { dur, stiff: 4, hand: 0, pos: (k, s, P) => { frameAt(t, s - sg * (b + v * k), G); const [px, pz] = off(G, L.side); P.set(G.x + px * L.w, G.y + h, G.z + pz * L.w); }, aim: (k, s, T) => { frameAt(t, s - sg * (b + v * k + look), G); const [px, pz] = off(G, L.side); T.set(G.x + px, G.y + 3.7, G.z + pz); }, fov: () => f };
     },
     // places with a view over the yard
     vantage(t) {
       const spots = [[-84, 33.4, 140], [-79, 32.8, 128], [platX(PLATFORMS[4], PLATFORMS[4].z0) + 1, 14, PLATFORMS[4].z0 - 12], [platX(PLATFORMS[3], PLATFORMS[3].z1), 13.4, PLATFORMS[3].z1 + 16], [26, 30, 190], [-30, 27, -182], [40, 24, -150], [6, 38, 260], [-6, 46, -290], [58, 44, 40]];
       frameAt(t, t.group.visible ? leadS(t) : 0, F); const good = spots.filter(q => Math.hypot(q[0] - F.x, q[2] - F.z) > 2.2 * (q[1] - F.y - 2)); if (!good.length) return null;
-      const v = good[(Math.random() * good.length) | 0], mv = [R(-0.5, 0.5), R(-0.05, 0.12), R(-0.5, 0.5)], sg = runSign(t), back = R(0, t.len * 0.4), z = R(5, 13);
-      return { dur: R(6, 10), stiff: 2.4, hand: 0.1, any: true, pos: (k, s, P) => P.set(v[0] + mv[0] * k, v[1] + mv[1] * k, v[2] + mv[2] * k), aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: (k, dist) => clamp(2 * Math.atan(z / dist) / RAD, 7, 40) };
+      const v = good[(Math.random() * good.length) | 0], mv = [R(-0.3, 0.3), R(-0.03, 0.08), R(-0.3, 0.3)], sg = runSign(t), back = R(0, t.len * 0.4), z = R(5, 13);
+      return { dur: R(11, 15), stiff: 2.0, hand: 0.1, any: true, pos: (k, s, P) => P.set(v[0] + mv[0] * k, v[1] + mv[1] * k, v[2] + mv[2] * k), aim: (k, s, T) => { frameAt(t, s - sg * back, G); T.set(G.x, G.y + 1.5, G.z); }, fov: (k, dist) => clamp(2 * Math.atan(z / dist) / RAD, 7, 40) };
     },
     cab(t) {
       const e = new THREE.Vector3(), g = new THREE.Vector3(), a = new THREE.Vector3();
-      return { dur: R(4.5, 7), stiff: 5, hand: 0, cab: true, any: true, sure: true, pos: (k, s, P) => { const f = rig.shotFov; shotPose(t, 'cab', e, g, a); rig.shotFov = f; P.copy(e); }, aim: (k, s, T) => T.copy(g), fov: () => 60 };
+      return { dur: R(8, 12), stiff: 5, hand: 0, cab: true, any: true, sure: true, pos: (k, s, P) => { const f = rig.shotFov; shotPose(t, 'cab', e, g, a); rig.shotFov = f; P.copy(e); }, aim: (k, s, T) => T.copy(g), fov: () => 60 };
     },
     // the station and the streets round it
 
@@ -9023,7 +9033,7 @@ const cine = (() => {
       // a bus or a van standing right in front of the lens? then somewhere else
       const parked = c => traffic && traffic.cars.some(v => { const dx = v.px - c.p[0], dz = v.pz - c.p[2], d = Math.hypot(dx, dz), ax = c.a[0] - c.p[0], az = c.a[2] - c.p[2]; return c.p[1] < 4 && v.init !== false && d < (v.kind === 'bus' ? 24 : 9) && dx * ax + dz * az > d * Math.hypot(ax, az) * 0.72; });
       { const open = L.filter(c => !parked(c)); if (open.length) L.splice(0, L.length, ...open); }
-      if (!L.length) return null; const fresh = L.filter(q => !cityPast.includes(q.p.join())), c = (fresh.length ? fresh : L)[(Math.random() * (fresh.length || L.length)) | 0], dur = R(6, 9); cine.cityLeft = L.length; cityPast.push(c.p.join()); if (cityPast.length > 9) cityPast.shift();
+      if (!L.length) return null; const fresh = L.filter(q => !cityPast.includes(q.p.join())), c = (fresh.length ? fresh : L)[(Math.random() * (fresh.length || L.length)) | 0], dur = R(9, 13); cine.cityLeft = L.length; cityPast.push(c.p.join()); if (cityPast.length > 9) cityPast.shift();
       return { dur, stiff: 2.2, hand: 0.15, any: true, away: true, pos: (k, s, P) => { const u = k / dur; P.set(lerp(c.p[0], c.q[0], u), lerp(c.p[1], c.q[1], u), lerp(c.p[2], c.q[2], u)); }, aim: (k, s, T) => { const u = k / dur, e = u * u * (3 - 2 * u); T.set(lerp(c.a[0], c.b[0], e), lerp(c.a[1], c.b[1], e), lerp(c.a[2], c.b[2], e)); }, fov: k => lerp(c.f[0], c.f[1], k / dur) };
     },
   };
@@ -9031,27 +9041,28 @@ const cine = (() => {
   function deal(where, t, bans) {
     if (where === 'none') return bans.has('city') ? null : 'city';          // no train: one view of the town after another (every other take needs one)
     const w = { ...DECK_OF[where] }; if (rig.selType && where !== 'none') delete w.city; if (t && t.unitCars.length > 1 && w.mount) w.mount *= 0.7;
+    if (dealt.slice(-6).includes('cab')) delete w.cab;
     for (const k of bans) delete w[k]; dealt.slice(-3).forEach((k, i, a) => { if (w[k]) w[k] *= i === a.length - 1 ? 0 : i === a.length - 2 ? (k === 'bird' || k === 'heli' ? 0.7 : 0.25) : (k === 'bird' || k === 'heli' ? 1 : 0.6); });
     let sum = 0; for (const k in w) sum += w[k]; let r = Math.random() * sum; for (const k in w) if ((r -= w[k]) <= 0) return k; return Object.keys(w)[0];
   }
   // for how long, from the next cut on, does the front of the train stay out in the open?
-  const openRun = t => { const d0 = untilCut(); let d = 0; for (; d < 13; d += 1) if (Math.abs((frameAt(t, ahead(t, d0 + d + 0.6), F), F.z)) < 172) break; return d; };
+  const openRun = t => { const d0 = untilCut(); let d = 0; for (; d < 18; d += 1) if (Math.abs((frameAt(t, ahead(t, d0 + d + 0.6), F), F.z)) < 172) break; return d; };
   let openT = 0;
   const airy = c => !!c && (c.kind === 'bird' || c.kind === 'heli'); let aged = 0;
-  const untilCut = () => S.take ? clamp((S.cutIn || (airy(S.take) ? S.take.dur : Math.min(4.5, S.take.dur))) - S.k, 0.6, 8) : 0.6;          // the take is for when it goes on, not for now
+  const untilCut = () => S.take ? clamp((S.cutIn || S.take.dur) - S.k, 0.6, 8) : 0.6;          // the take is for when it goes on, not for now
   const holds = (c, t, d0 = untilCut()) => [0.02, 0.97, 0.5, 0.25, 0.75].every(u => { const k = u * c.dur, s = ahead(t, k + d0); c.pos(k, s, _p); c.aim(k, s, _t, _p); if (!free(_p) || _p.y - _t.y > 1.05 * Math.hypot(_p.x - _t.x, _p.z - _t.z) || crammed(_p, _t, c.fov(k), frameAt(t, s, G)) || Math.abs(G.z) < 165 || Math.abs(_p.z) < 150) return false; _h.set(G.x, G.y + 2, G.z); if (veiled(_p, _h, c.fov(k), 0.3) || walled(_p, _t, c.kind === 'bird' ? 0 : c.fov(k))) return false; frameAt(t, s - runSign(t) * Math.min(30, t.len * 0.3), G); _h.set(G.x, G.y + 2, G.z); return !chuoOver(_p, _h) && !roadOver(_p, _h); });
   // from the air most draws look into a house or lose the face of the train: draw a few, and put forward one that holds up at both ends and in the middle
   function sky(kind, t) {
     openT = openRun(t); let c = null; if (openT < 5) return null;
     for (let n = 0; n < 32; n++) {
       c = make[kind](t); if (!c) return null; c.kind = kind;
-      if (holds(c, t)) return c;
+      if (holds(c, t)) return c; if (c.dur > 9) { c.dur = R(7.5, 9); if (holds(c, t)) return c; }          // (not for as long as he would like, but it holds)
     }
     return 0;          // none of these: not a reason to give up the air, but nothing to put forward either
   }
   // one step per frame: try takes until one works (or, after many, the least bad)
   function* planner(t, where) {
-    const bans = new Set(); const miss = {}; let spare = null, again = 0, air = '', flights = 0;
+    const bans = new Set(); const miss = {}; let spare = null, again = 0, air = '', flights = 0, walks = 0, far = null;
     for (let n = 0; n < 40; n++) {
       if (again && (!S.take || S.k > S.take.dur)) { again = 0; flights = 9; }          // the picture we have is over: no more time to look for a better one from the air
       if (air && !again) { if (++flights > 1) { bans.add('bird'); bans.add('heli'); } air = ''; }          // two series and nothing: leave the air for now
@@ -9059,11 +9070,11 @@ const cine = (() => {
       const c = kind === 'bird' || kind === 'heli' ? sky(kind, t) : make[kind](kind === "city" ? null : t); if (c === 0) { yield; continue; } if (!c) { if ((miss[kind] = (miss[kind] || 0) + 1) > 2 || again) { bans.add(kind); again = 0; } continue; } c.kind = kind; c.where = where; c.train = t;
       if (c.sure) return c;
       // no take that would have to swing round faster than an eye likes to follow
-      if (!c.away) { const lim = (c.kind === 'roadside' || c.kind === 'platform' ? 1.5 : 0.85) * RAD; let y0 = 0, fast = false; for (let i = 0; i <= 14 && !fast; i++) { const k = i / 14 * c.dur, s = t.group.visible ? ahead(t, k + 0.6) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p); const y = Math.atan2(_t.x - _p.x, _t.z - _p.z); if (i) fast = Math.abs(wrap(y - y0)) / (c.dur / 14) > lim * Math.max(24, c.fov(k, _t.distanceTo(_p))) * Math.min(1.6, camera.aspect); y0 = y; } if (fast) { yield; continue; } }
+      if (!c.away) { const lim = (c.kind === 'roadside' || c.kind === 'platform' ? 1.5 : 0.85) * RAD; let y0 = 0, fast = false; for (let i = 0; i <= 14 && !fast; i++) { const k = i / 14 * c.dur, s = t.group.visible ? ahead(t, k + untilCut()) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p); const y = Math.atan2(_t.x - _p.x, _t.z - _p.z); if (i) fast = Math.abs(wrap(y - y0)) / (c.dur / 14) > lim * Math.max(24, c.fov(k, _t.distanceTo(_p))) * Math.min(1.6, camera.aspect); y0 = y; } if (fast) { yield; continue; } }
       let ok = 0, bad = false;
       const us = c.kind === 'bird' || c.kind === 'heli' ? [0.02, 0.18, 0.34, 0.5, 0.66, 0.82, 0.97] : c.where === 'stand' ? [0.02, 0.3, 0.62, 0.96] : [0.04, 0.45, 0.85];
       for (const u of us) {
-        const k = u * c.dur, s = t && t.group.visible ? ahead(t, k + (airy(c) ? untilCut() : 0.6)) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p);
+        const k = u * c.dur, s = t && t.group.visible ? ahead(t, k + untilCut()) : 0; c.pos(k, s, _p); c.aim(k, s, _t, _p);
         if (!c.any && !free(_p) || inBrick(_p) || c.kind === 'vantage' && domed(_p, _t)) { bad = true; break; }
         if (!c.away && c.kind === 'vantage' && (frameAt(t, s, G), _h.set(G.x, G.y + 2, G.z), roofed(_p, _h))) { bad = true; break; }
         if (c.away) { ok++; continue; }
@@ -9073,8 +9084,10 @@ const cine = (() => {
         if (!lineBlocked(_t, _p) && !(!c.ride && c.kind !== 'roadside' && (veiled(_p, _t, c.fov(k, _t.distanceTo(_p)), c.onDeck ? 0.45 : 1) || masted(_p, _t) || (frameAt(t, s, G), masted(_p, G))))) ok++; else if (u < 0.1 || c.where === 'stand') { bad = true; }
         yield; if (bad) break;
       }
-      if (!bad && ok >= us.length - (kind === 'platform' ? 0 : 1)) return c; if (!bad && !spare) spare = c; yield;
+      if (!bad && ok >= us.length - (kind === 'platform' ? 0 : 1)) { if (where !== 'stand' || !S.take || S.take.away || S.take.train !== t || walks > 9 || walk(c, t)) return c; walks++; bans.delete(kind); far = far || c; yield; continue; }
+      if (!bad && !spare) spare = c; yield;
     }
+    if (far) return far;
     if (!spare && (!rig.selType || t && Math.abs((frameAt(t, leadS(t), G), G.z)) > 620) && (!S.take || S.k > S.take.dur + 3)) { const c = make.city(null); if (c) return Object.assign(c, { kind: 'city', where, train: t }); }          // nothing works from here: a look at the town, rather than a bad picture
     return spare;
   }
@@ -9082,15 +9095,28 @@ const cine = (() => {
   const _P = new THREE.Vector3(), _T = new THREE.Vector3(), _d = new THREE.Vector3(), _hP = new THREE.Vector3(), _hT = new THREE.Vector3();
   const keyOf = t => (t ? trains.indexOf(t) : -1) + sit(t);
   function think(t) {
+    if (S.take && !S.cutIn && S.k < S.take.dur - (/^(come|go)$/.test(sit(t)) && !airy(S.take) ? 9 : 5)) { S.plan = S.next = null; S.planFor = ''; return; }          // the next picture is thought of shortly before it is wanted: by then the train is where it will be
     const key = keyOf(t); if (S.planFor !== key) { S.plan = planner(t, sit(t)); S.planFor = key; S.next = null; }
     if (airy(S.next) && ++aged % 10 === 0 && !holds(S.next, t)) { S.next = S.plan = null; S.planFor = key; S.plan = planner(t, sit(t)); }      // planned for a train that has run on since: think again
     if (S.plan && !S.next) { const r = S.plan.next(); if (r.done) { S.plan = null; S.next = r.value || null; if (!r.value) S.planFor = ''; } }
   }
+  /* From one place to another close by he doesn't cut: he walks (or cranes) over, slowly, looking on the whole time. Only
+     round a train that stands or nearly does, on one side of it, with nothing in between. */
+  const _wP = new THREE.Vector3(), _wT = new THREE.Vector3(), _wM = new THREE.Vector3();
+  function walk(c, t) {
+    const q = S.take; if (!q || q.away || c.away || q.cab || c.cab || q.ride || c.ride || airy(q) || airy(c) || !t || q.train !== t || t.speed > 2.5 || runSign(t) !== S.sg) return null;
+    const s = leadS(t), P = _wP, T = _wT; c.pos(0, s, P); c.aim(0, s, T, P); const L = P.distanceTo(_hP); if (L < 0.5 || L > 30) return null;
+    frameAt(t, s, H); const at = p => (p.x - H.x) * H.fz - (p.z - H.z) * H.fx, a = at(_hP), b = at(P); if (a * b < 0 || Math.min(Math.abs(a), Math.abs(b)) < 1.9) return null;
+    const y1 = Math.atan2(T.x - P.x, T.z - P.z), turn = Math.abs(wrap(y1 - S.yaw)); if (turn > 2.2 || lineBlocked(P, _hP)) return null;
+    for (let i = 1; i < 10; i++) { _wM.lerpVectors(_hP, P, i / 10); if (!free(_wM) || inBrick(_wM) || gated(_wM) || floorAt(_wM.x, _wM.z, _wM.y) > _wM.y - 0.5) return null; }
+    return { P: _hP.clone(), k: 0, dur: Math.max(3.6, 1.2 + L * 0.44, 1.6 + turn * 3.2), yaw: S.yaw, pitch: S.pitch, fov: S.fov, from: S.vy };
+  }
   function cut(t) {
-    const c = S.next; S.take = c; S.next = null; S.planFor = ''; S.k = 0; S.hid = 0; S.cutIn = 0; S.seed = Math.random() * 50; dealt.push(c.kind); if (dealt.length > 6) dealt.shift();
+    const c = S.next; S.mix = walk(c, t); S.take = c; S.next = null; S.planFor = ''; S.k = 0; S.hid = 0; S.cutIn = 0; S.seed = Math.random() * 50; dealt.push(c.kind); if (dealt.length > 6) dealt.shift();
     S.sg = t ? runSign(t) : 1; const s = t && t.group.visible ? leadS(t) : 0; c.pos(0, s, _P); c.aim(0, s, _T, _P); _d.copy(_T).sub(_P); const dist = _d.length();
     S.py = S.yaw = Math.atan2(_d.x, _d.z); S.pp = S.pitch = Math.asin(clamp(_d.y / dist, -1, 1)); S.vy = S.vp = 0; S.fov = c.fov(0, dist);
     // he hasn't quite found it yet
+    if (S.mix) { S.yaw = S.mix.yaw; S.pitch = S.mix.pitch; S.fov = S.mix.fov; S.lean = S.lean || 0; S.fresh = true; return; }
     S.yaw += R(-0.02, 0.02) * S.fov * RAD; S.pitch += R(-0.015, 0.015) * S.fov * RAD; S.lean = c.hand ? R(-0.4, 0.4) : 0; S.cx = R(-0.07, 0.07); S.cyo = R(-0.02, 0.06); S.lx = 0; S.fresh = true;
   }
   return {
@@ -9098,22 +9124,24 @@ const cine = (() => {
     get take() { return S.take; },
     // a slow drift for the plain shots of the yard
     breathe(now, k) { if (!k) return; const a = 0.32 * RAD * k * calm * clamp(camera.fov / 40, 0.4, 1.2); camera.rotateY(a * (n1(now * 0.4, 3) + n1(now * 1.4, 5) * 0.35)); camera.rotateX(a * (n1(now * 0.36, 7) + n1(now * 1.6, 9) * 0.35)); camera.rotateZ(a * n1(now * 0.28, 11)); },
-    reset() { S.take = S.next = S.plan = null; S.planFor = ''; },
+    reset() { S.take = S.next = S.plan = null; S.planFor = ''; S.mix = null; },
     // → true when it has placed the camera
     update(t, dt, now) {
       think(t); const c = S.take;
       if (c) {
         const live = c.away || (c.train === t && t && t.group.visible); if (c.train !== t && !c.away) S.cutIn = S.cutIn || 0.01;
-        if (!c.away && live && sit(t) !== c.where && !S.cutIn && !(c.kind === 'platform' || (c.kind === 'cab' && c.where !== 'come'))) S.cutIn = S.k + R(0.5, 1.8);              // cut on the action
+        // it stops, it starts: he stays with it. The picture he has goes on, and only some time later comes another
+        if (!c.away && live && !c.turned && sit(t) !== c.where && S.hid < 1 && !(c.kind === 'cab' && c.where !== 'come')) { const now = sit(t); c.turned = true; S.cutIn = Math.max(S.k + (now === 'stand' ? R(6, 8) : R(4.5, 6)), Math.min(c.dur, S.k + 9)); }
         if (S.hid > 1.0 || S.k > c.dur) S.cutIn = S.cutIn || S.k; if (!live && !c.away) S.cutIn = 0.01;
       }
-      if (c && airy(S.next) && !airy(c) && !S.cutIn && S.k > 4.5) S.cutIn = S.early = S.k;          // the drone is over the train: go to it
-      if (S.next && (!c || (S.cutIn && S.k >= S.cutIn))) { if (airy(S.next) && !holds(S.next, t, 0)) { S.next = null; S.planFor = ''; } else cut(t); }
-      if (S.early && !S.next) { if (S.cutIn === S.early && S.take === c) S.cutIn = 0; S.early = 0; }          // it came to nothing: the picture we have goes on
-      const q = S.take; if (!q || (!q.away && !(q.train && q.train.group.visible))) return false; if (S.k > q.dur + 6) { S.take = null; return false; }
+      if (c && airy(S.next) && !airy(c) && !S.cutIn && S.k > 7.5) S.cutIn = S.k;          // the drone is over the running train: over to it
+      if (S.next && (!c || (S.cutIn && S.k >= S.cutIn))) { if (airy(S.next) && !holds(S.next, t, 0)) { S.next = null; S.planFor = ''; } else if (!c || dissolve.ready()) { cut(t); if (c && !S.mix) dissolve.go(); } }
+      const q = S.take; if (!q || (!q.away && !(q.train && q.train.group.visible))) return false; if (S.k > q.dur + 14) { S.take = null; return false; }
       S.k += dt; const k = S.k, tr = q.away ? null : q.train, s = tr ? (S.sg > 0 ? tr.sHead : tr.sHead - tr.len) : 0; 
       // it is about to leave the other way: hold the picture until the cut (everything measured from the leading end has just swapped ends)
       if (tr && runSign(tr) !== S.sg) { S.cutIn = S.cutIn || S.k; _P.copy(_hP); _T.copy(_hT); } else { q.pos(k, s, _P); q.aim(k, s, _T, _P); if (!q.away && inBrick(_P)) { S.hid = 9; if (S.k > dt && !inBrick(_hP)) { _P.copy(_hP); _T.copy(_hT); } } _hP.copy(_P); _hT.copy(_T); }       // (never into the brick station: hold, and cut)
+      // on his way over from the place before
+      const M = S.mix; let me = 1; if (M) { M.k += dt; const u = clamp(M.k / M.dur, 0, 1); me = u * u * u * (u * (6 * u - 15) + 10); _P.lerpVectors(M.P, _P, me); _hP.copy(_P); if (u >= 1) S.mix = null; }
       _d.copy(_T).sub(_P); const dist = Math.max(1, _d.length()); let yw = Math.atan2(_d.x, _d.z), pt = Math.asin(clamp(_d.y / dist, -1, 1));
       // from low down, less ground and more train and sky: the horizon goes to the lower third
       if (tr && !q.cab) { frameAt(tr, s, H); pt += clamp((H.y + 4.4 - _P.y) / 2.4, 0, 1) * 0.12 * S.fov * RAD * clamp(1 - (pt - 0.02) * 6, 0, 1); }
@@ -9122,6 +9150,7 @@ const cine = (() => {
       const hf = S.fov * camera.aspect;
       // room in front of a moving train
       let lead = 0; if (tr && tr.speed > 2 && !q.ride && !q.cab) { frameAt(tr, s, H); lead = (Math.cos(yw) * H.fx - Math.sin(yw) * H.fz) * clamp(tr.speed / 14, 0, 1) * 0.11; }
+      if (M && me < 1) { yw = M.yaw + wrap(yw - M.yaw) * me; pt = M.pitch + (pt - M.pitch) * me; S.fov = M.fov + (want - M.fov) * me; }
       S.lx += (lead + S.cx - S.lx) * (1 - Math.exp(-dt * 1.4)); yw += S.lx * Math.min(hf, 70) * RAD; pt -= S.cyo * S.fov * RAD;
       // the operator: a critically damped spring: he lags a touch and never wobbles
       const ry = wrap(yw - S.py) / Math.max(dt, 1e-3), rp = (pt - S.pp) / Math.max(dt, 1e-3); S.py = yw; S.pp = pt; const w = q.stiff, z = 1, ff = 0, vm = 1.15 * clamp(hf, 30, 80) * RAD; S.fresh = false;      // vm: he never swings faster than this
@@ -9134,7 +9163,7 @@ const cine = (() => {
       if (!q.away && Math.abs(wrap(yw - S.yaw)) > 0.62 * hf * RAD) S.hid += dt * 2.5;                       // got away from him: cut
       if (Math.abs(_P.z) > Z_END - 340 && !q.away) S.hid = 9;                       // running out of town
       // lost behind something for more than a moment? cut
-      if (!q.away && !q.cab && !q.ride && (S.look -= dt) <= 0) { S.look = 0.3; S.hid = lineBlocked(_T, _P) || roadOver(_P, _T) || noseBlocked(tr, [_P.x, _P.y, _P.z], _T.x, _T.y, _T.z) ? S.hid + 0.3 : Math.max(0, S.hid - 0.6); }
+      if (!q.away && !q.cab && !q.ride && !S.mix && (S.look -= dt) <= 0) { S.look = 0.3; S.hid = lineBlocked(_T, _P) || roadOver(_P, _T) || noseBlocked(tr, [_P.x, _P.y, _P.z], _T.x, _T.y, _T.z) ? S.hid + 0.3 : Math.max(0, S.hid - 0.6); }
       rig.cur = q.cab ? 'cab' : 'cine'; return true;
     },
   };
@@ -10295,7 +10324,7 @@ function animate(now = performance.now()) {
   if (gov.flat) { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = !sun.shadow.map; if (sun.shadow.map && gov.flat === 1) { emptyShadows(); gov.flat = 2; } }
   else if (nightBlend === 1) renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;      // nothing casts one
   else if (!brisk) { renderer.shadowMap.autoUpdate = false; if (++shadowTick > gov.every || shadowAt.distanceToSquared(camera.position) > 144) { renderer.shadowMap.needsUpdate = true; shadowTick = 0; } shadowAt.copy(camera.position); } else renderer.shadowMap.autoUpdate = true;
-  present(dt); framesDrawn++; gov.frame(now, simMs);
+  present(dt); dissolve.shot(renderer.domElement); framesDrawn++; gov.frame(now, simMs);
 }
 function present(dt) {
   if (fitDue) fit();
