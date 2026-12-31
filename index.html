@@ -1229,6 +1229,7 @@ function packColor(g) {
     if (hi > 1) { const n = C.count, H = THREE.DataUtils.toHalfFloat, b = new Uint16Array(n * 4), one = H(1); for (let i = 0, j = 0, k = 0; i < n; i++, j += 3, k += 4) { b[k] = H(a[j]); b[k + 1] = H(a[j + 1]); b[k + 2] = H(a[j + 2]); b[k + 3] = one; } const h = new THREE.Float16BufferAttribute(b, 4); h.array = b; g.setAttribute('color', h); }
     else { const n = C.count, b = new Uint16Array(n * 4); for (let i = 0, j = 0, k = 0; i < n; i++, j += 3, k += 4) { b[k] = Math.round(a[j] * 65535); b[k + 1] = Math.round(a[j + 1] * 65535); b[k + 2] = Math.round(a[j + 2] * 65535); b[k + 3] = 65535; } g.setAttribute('color', new THREE.BufferAttribute(b, 4, true)); } }
 }
+const lodU = { uLod: { value: 1 } }, TIE_FULL = 40;          // the lens and the fineness of the picture, for all that changes with distance; up to here (m, normal lens) sleepers have sides
 const lodList = [];             // [instanced chunk, full geometry, reduced geometry]
 const closeUps = [];            // called with the camera's position now and then: swaps in what is only worth drawing near by
 /* Beyond the haze nothing can be made out any more, but what stands up against the sky is still seen, as a pale shape:
@@ -1869,7 +1870,9 @@ deckStrip(); mergeStatic(parapets, scene, 520);
 {
   // they lie in the ballast: no underside, and from some way off only the top is worth drawing
   const faces = (g, ...keep) => { const o = new THREE.BufferGeometry(); for (const n of ['position', 'normal', 'uv']) o.setAttribute(n, g.attributes[n]); o.setIndex(keep.flatMap(f => Array.from(g.index.array.slice(f * 6, f * 6 + 6)))); return o; };
-  const chunked = (list, box, mat) => {
+  const chunked = (list, box, mat0) => {
+    // (their sides fold up into the top before the block goes over to tops only: at that moment both look the same)
+    box.computeBoundingBox(); const mat = mat0.clone(), hi = box.boundingBox.max.y, own = mat0.onBeforeCompile; mat.onBeforeCompile = (sh, r) => { own.call(mat, sh, r); sh.uniforms.uLod = lodU.uLod; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uLod;').replace('#include <begin_vertex>', `#include <begin_vertex>\n#ifdef USE_INSTANCING\n\ttransformed.y = mix(transformed.y, ${hi.toFixed(4)}, smoothstep(${(TIE_FULL * 0.5).toFixed(1)}, ${(TIE_FULL * 0.97).toFixed(1)}, distance((modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz, cameraPosition) / uLod));\n#endif`); }; mat.customProgramCacheKey = () => 'tie' + hi.toFixed(4);
     const geo = faces(box, 0, 1, 2, 4, 5), top = faces(box, 2), by = new Map();
     for (const m of list) { const k = Math.floor(m.elements[14] / 55); if (!by.has(k)) by.set(k, []); by.get(k).push(m); }
     const col = new THREE.Color(), rnd = seeded(99);
@@ -1902,9 +1905,10 @@ const seats = (() => {
   const whole = mergeGeos(parts.map(top)), plain = mergeGeos([0, 1, 2, 5, 6].map(i => top(parts[i])));
   const im = new THREE.InstancedMesh(whole, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.35 }), MAX);
   im.count = 0; im.frustumCulled = false; im.receiveShadow = true; scene.add(im);
-  const at = new THREE.Vector3(1e9, 0, 0), c = new THREE.Vector3(), d = new THREE.Vector3(), R = 14;
+  const at = new THREE.Vector3(1e9, 0, 0), c = new THREE.Vector3(), d = new THREE.Vector3(), R = 16;
+  im.material.onBeforeCompile = sh => { patchStation(sh); sh.uniforms.uRing = { value: c }; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uRing;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\ttransformed *= 1. - smoothstep(10., 13.4, distance((modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xz, uRing.xz));'); }; im.material.customProgramCacheKey = () => 'seat';
   return { im, whole, plain, update() {
-    im.geometry = camera.position.y - DECK < 4.5 * grain ? whole : plain;
+    im.geometry = camera.position.y - DECK < 4.5 * grain * (im.geometry === whole ? 1.15 : 1) ? whole : plain;
     camera.getWorldDirection(d); d.y = 0; d.normalize(); c.copy(camera.position).addScaledVector(d, 11); if (c.distanceToSquared(at) < 6) return; at.copy(c);
     let n = 0; if (Math.abs(c.z) < TIE_NEAR + R && camera.position.y < DECK + 12 && c.x > -70 && c.x < 90) for (let k = Math.floor((c.z - R) / 8); k <= Math.floor((c.z + R) / 8); k++) for (const m of seatBins.get(k) || []) { const e = m.elements, a = e[12] - c.x, b = e[14] - c.z; if (a * a + b * b < R * R && Math.abs(e[13] + 0.4 - camera.position.y) < 9 && n < MAX) im.setMatrixAt(n++, m); }
     im.visible = n > 0; if (n) { im.count = n; im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, n * 16); im.instanceMatrix.needsUpdate = true; }
@@ -2364,11 +2368,23 @@ const leafTex = canvasTex(256, 256, (g, w, h) => {
   }
 });
 leafTex.wrapS = leafTex.wrapT = THREE.ClampToEdgeWrapping;
+/* Trees and hedges change to a plainer model with distance. Done by the block, a whole avenue changed shape in one picture. Now
+   every one of them goes by its own distance, over a stretch in which both models are drawn and share the pixels between them
+   (the one leaves out exactly those the other has), so there is no moment at which anything changes.
+   aBand: where a model comes in (from, to) and goes out (from, to), in metres through a normal lens on a fine screen */
+const BANDS = [28, 120, 420], bandOf = (i, n) => [i ? BANDS[i - 1] * 0.78 : -2, i ? BANDS[i - 1] * 1.22 : -1, i < n - 1 ? BANDS[i] * 0.78 : 1e6, i < n - 1 ? BANDS[i] * 1.22 : 2e6];
+const banded = (g, band) => { const n = g.attributes.position.count, A = new Float32Array(n * 4); for (let i = 0; i < n; i++) A.set(band, i * 4); g.setAttribute('aBand', new THREE.BufferAttribute(A, 4)); return g; };
 const leafMat = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true });
-leafMat.onBeforeCompile = sh => { patchStation(sh);          // both faces of a card share the crown's own normal
+leafMat.onBeforeCompile = sh => { patchStation(sh); sh.uniforms.uLod = lodU.uLod;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aBand; uniform float uLod; varying vec2 vBand;').replace('#include <begin_vertex>', `#include <begin_vertex>
+	vBand = vec2(1., 0.);
+#ifdef USE_INSTANCING
+	if (aBand.w > 1.5) { float ld = distance((modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz, cameraPosition) / uLod; vBand = vec2(smoothstep(aBand.x, aBand.y, ld), smoothstep(aBand.z, aBand.w, ld)); if (vBand.x <= 0. || vBand.y >= 1.) transformed = vec3(0.); }
+#endif`);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vBand;');          // both faces of a card share the crown's own normal
   sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <map_fragment>', `#include <map_fragment>
 	if (vMapUv.x > .06 || vMapUv.y < .94) { vec3 cn = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); diffuseColor.a *= smoothstep(.14, .30, abs(dot(cn, normalize(vViewPosition)))); }      // a card seen edge-on is a streak, not leaves
-	{ float nd = length(vViewPosition); if (nd < 5.) diffuseColor.a *= step(fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), smoothstep(1.4, 5., nd)); }          // a bough right in front of the lens thins out
+	{ float nd = length(vViewPosition), dz = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (nd < 5.) diffuseColor.a *= step(dz, smoothstep(1.4, 5., nd)); if (vBand.x < 1. && dz >= vBand.x || dz < vBand.y) discard; }          // a bough right in front of the lens thins out
 	diffuseColor.rgb *= 1. - .40 * uDark;`); };
 leafMat.customProgramCacheKey = () => 'leaf';
 function treeGeo({ rx, ry, cy, n, size, flat = 0, seed = 7, trunk = 0.16, plain = false }) {
@@ -2400,7 +2416,7 @@ const treeCache = new Map();
 function plantTrees(kind, list, parent, hue, rnd = Math.random) {       // list: [x, y, z, scale]
   const id = JSON.stringify(kind); if (!treeCache.has(id)) treeCache.set(id, [treeGeo({ ...kind, n: Math.round(kind.n * 2.4), size: kind.size * 0.64 }), treeGeo(kind), treeGeo({ ...kind, n: Math.round(kind.n * 0.46), size: kind.size * 1.36, plain: true }), treeFar(kind)]);          // (one set of shapes per kind: all of its kind are then drawn together)
   const [geo, low, far, speck] = treeCache.get(id), m = new THREE.Matrix4(), S = new THREE.Vector3(), c = new THREE.Color(), blocks = new Map();
-  for (const q of list) { const k = list.length > 60 ? Math.floor(q[0] / 240) + ',' + Math.floor(q[2] / 240) : ''; (blocks.get(k) || blocks.set(k, []).get(k)).push(q); }
+  for (const q of list) { const k = list.length > 60 ? Math.floor(q[0] / 110) + ',' + Math.floor(q[2] / 110) : ''; (blocks.get(k) || blocks.set(k, []).get(k)).push(q); }
   for (const L of blocks.values()) {
     const im = new THREE.InstancedMesh(geo, leafMat, L.length);
     L.forEach(([x, y, z, k], i) => { m.makeRotationY(rnd() * 6.283).scale(S.set(k * (0.88 + rnd() * 0.24), k * (0.88 + rnd() * 0.26), k * (0.88 + rnd() * 0.24))).setPosition(x, y, z); im.setMatrixAt(i, m); im.setColorAt(i, c.setHSL(hue + (rnd() - 0.5) * 0.045, 0.22 + rnd() * 0.12, (kind === TREE.pine ? 0.25 : 0.40) + rnd() * 0.12)); });
@@ -2569,9 +2585,9 @@ const vehMat = (() => {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
   m.onBeforeCompile = sh => {
     patchStation(sh); sh.uniforms.uLampK = vehU.uLampK; sh.uniforms.uBus = { value: busSigns };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aPart; varying float vPart, vSeed, vOn; varying vec3 vCP, vCN, vCD;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvPart = aPart; vOn = 1.; vCP = position; vCN = normal; vSeed = 0.; vCD = position - cameraPosition;\n#ifdef USE_INSTANCING\n\tvCD = position - transpose(mat3(instanceMatrix)) * (cameraPosition - instanceMatrix[3].xyz); vOn = step(.9995, instanceMatrix[1][1]);\n#endif\n#ifdef USE_INSTANCING_COLOR\n\tvSeed = fract(dot(instanceColor, vec3(7.31, 3.17, 9.73)));\n#endif');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + VEH_GLSL)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + VEH_MAP)
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aPart, iFade; varying float vPart, vSeed, vOn, vFade; varying vec3 vCP, vCN, vCD;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvFade = iFade; vPart = aPart; vOn = 1.; vCP = position; vCN = normal; vSeed = 0.; vCD = position - cameraPosition;\n#ifdef USE_INSTANCING\n\tvCD = position - transpose(mat3(instanceMatrix)) * (cameraPosition - instanceMatrix[3].xyz); vOn = step(.9995, instanceMatrix[1][1]);\n#endif\n#ifdef USE_INSTANCING_COLOR\n\tvSeed = fract(dot(instanceColor, vec3(7.31, 3.17, 9.73)));\n#endif');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFade;\n' + VEH_GLSL)
+      .replace('#include <color_fragment>', '{ float dz = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (vFade >= 0. ? dz < vFade : dz >= -vFade) discard; }\n#include <color_fragment>\n' + VEH_MAP)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = cR;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = cM;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += lampE * vOn;')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n\tmaterial.diffuseColor *= 1. - glassK;');
@@ -3043,8 +3059,8 @@ const personMat = (() => {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0 });
   m.onBeforeCompile = sh => {
     patchStation(sh);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + PERSON_VERT).replace('#include <beginnormal_vertex>', 'vec3 pPose = personPose(position); vec3 objectNormal = pN;').replace('#include <begin_vertex>', 'vec3 transformed = pPose; vWear = personWear(); vPp = position; vTop = iTop; vPt = aPart; vHab = iLook.x;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PERSON_FRAG).replace('#include <map_fragment>', 'diffuseColor.rgb = personDress(vWear);').replace('#include <normal_fragment_maps>', 'normal = personBump(normal);');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float iFade; varying float vFade;\n' + PERSON_VERT).replace('#include <beginnormal_vertex>', 'vec3 pPose = personPose(position); vec3 objectNormal = pN;').replace('#include <begin_vertex>', 'vec3 transformed = pPose; vWear = personWear(); vPp = position; vTop = iTop; vPt = aPart; vHab = iLook.x; vFade = iFade;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFade;\n' + PERSON_FRAG).replace('#include <map_fragment>', '{ float dz = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (vFade >= 0. ? dz < vFade : dz >= -vFade) discard; } diffuseColor.rgb = personDress(vWear);').replace('#include <normal_fragment_maps>', 'normal = personBump(normal);');
   };
   m.customProgramCacheKey = () => 'person'; m.envMapIntensity = 0.7;
   return m;
@@ -3064,19 +3080,21 @@ const makeLook = (trolley = 0.05, r = Math.random) => { const f = r() < 0.48, b 
 /* How fine the picture is: 1 with 860 lines or more, down to 0.55 on a phone drawing few pixels. Models change to the
    plainer ones when they are so many PIXELS high, not so many metres away: on 470 lines somebody 18 m off is 48 pixels
    tall, and two thousand triangles in those can't be told from four hundred. */
-let grain = 1;
+let grain = 1, grainTo = 1; const grainAt = new THREE.Vector3(1e6, 0, 0);
+function grainStep(dt) { const cut = grainAt.distanceToSquared(camera.position) > 900; grainAt.copy(camera.position); const d = grainTo - grain; grain = cut || Math.abs(d) < 0.002 ? grainTo : grain + Math.sign(d) * Math.min(Math.abs(d), dt * 0.04); }
 const sight = { cos: 0, zoom: 1, up: false, fx: 0, fy: 0, fz: 0, x: 0, y: 0, z: 0,
   aim() { const c = camera, tv = Math.tan(c.fov * Math.PI / 360), th = tv * c.aspect; this.cos = Math.cos(Math.atan(Math.hypot(tv, th))); this.zoom = Math.max(1, Math.min(9, (0.466 / tv) ** 2)) * grain * grain;
     c.getWorldDirection(_sg); this.fx = _sg.x; this.fy = _sg.y; this.fz = _sg.z; this.x = c.position.x; this.y = c.position.y; this.z = c.position.z; const e = corridorEdges(this.z); this.up = this.y > DECK + 0.5 && this.y < DECK + 9 && this.x > e.left && this.x < e.right; },
   sees(dx, dy, dz, d, r) { return dx * this.fx + dy * this.fy + dz * this.fz > d * this.cos - r; },
   below(x, z, h) { if (!this.up) return false; let t = 0.5; for (let i = 0; i < 3; i++) { const e = corridorEdges(this.z + (z - this.z) * t), X = x < this.x ? e.left : e.right; if (x < this.x ? x > X : x < X) return false; t = Math.min(1, (X - this.x) / (x - this.x)); } return this.y + (h - this.y) * t < DECK + 1.1; } };
 const _sg = new THREE.Vector3();
+const SOFT = 0.30, shareOf = (d2, at) => { const t = (d2 / at - 1 + SOFT) / (2 * SOFT); return t <= 0 ? 0 : t >= 1 ? 1 : t; };          // how far over the edge between two grades (squares of distances)
 let crowdReach = 72900;                   // squared distance beyond which nobody is drawn (shorter on the low preset)
 function makePeople(N, parent) {
   // three meshes: the full figure near by, a coarse one across the platform, a few dozen triangles for everybody further off
   const mk = (G, n) => {
     const g = G.clone(), A = (nm, k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * k), k); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(nm, a); return a; };
-    const at = { top: A('iTop', 3), bot: A('iBot', 3), look: A('iLook', 4), walk: A('iWalk', 2) }, im = new THREE.InstancedMesh(g, personMat, n);
+    const at = { top: A('iTop', 3), bot: A('iBot', 3), look: A('iLook', 4), walk: A('iWalk', 2), fade: A('iFade', 1) }, im = new THREE.InstancedMesh(g, personMat, n);
     im.frustumCulled = false; im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; parent.add(im); return { im, at, M: im.instanceMatrix.array, n: 0, max: n };
   };
   const near = mk(personGeos[0], Math.min(N, 72)), mid = mk(personGeos[1], Math.min(N, 260)), far = mk(personGeos[2], N), tiny = mk(personGeos[3], N), blob = new THREE.InstancedMesh(personBlobGeo, personBlobMat, N), B = blob.instanceMatrix.array, c = new THREE.Color();
@@ -3084,20 +3102,27 @@ function makePeople(N, parent) {
   let nb = 0, reach = 72900, kn = 0, km = 0, fn = 1, fm = 1; const cp = new THREE.Vector3();
   return {
     near: near.im, mid: mid.im, far: far.im, tiny: tiny.im,
-    begin() { fn = near.n >= near.max ? fn * 0.75 : near.n < near.max * 0.6 ? Math.min(1, fn * 1.08) : fn; fm = mid.n >= mid.max ? fm * 0.8 : mid.n < mid.max * 0.6 ? Math.min(1, fm * 1.08) : fm;      // in a dense crowd the full figures go to whoever stands nearest
+    begin() { fn = near.n >= near.max ? fn * 0.94 : near.n < near.max * 0.7 ? Math.min(1, fn * 1.012) : fn; fm = mid.n >= mid.max ? fm * 0.94 : mid.n < mid.max * 0.7 ? Math.min(1, fm * 1.012) : fm;      // in a dense crowd the full figures go to whoever stands nearest
       near.n = mid.n = far.n = tiny.n = nb = 0; reach = crowdReach; sight.aim(); cp.copy(camera.position); kn = 330 * sight.zoom * fn; km = 2600 * sight.zoom * fm; },
+    one(T, x, y, z, yaw, ph, amp, L, f) {
+      if (T.n >= T.max) return;
+      const n = T.n++, M = T.M, A = T.at, s = L.size, co = Math.cos(yaw) * s, si = Math.sin(yaw) * s, o = n * 16;
+      M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 12] = x; M[o + 13] = y; M[o + 14] = z; M[o + 15] = 1;
+      if (!L.t) { L.t = c.setHex(L.top).toArray(); L.b = c.setHex(L.bot).toArray(); }
+      const n3 = n * 3, n4 = n * 4, ta = A.top.array, ba = A.bot.array, la = A.look.array, wa = A.walk.array, t = L.t, b = L.b;
+      ta[n3] = t[0]; ta[n3 + 1] = t[1]; ta[n3 + 2] = t[2]; ba[n3] = b[0]; ba[n3 + 1] = b[1]; ba[n3 + 2] = b[2]; la[n4] = L.skin; la[n4 + 1] = L.hair; la[n4 + 2] = L.bag; la[n4 + 3] = L.long; wa[n * 2] = ph; wa[n * 2 + 1] = amp; A.fade.array[n] = f;
+    },
     // ground position, heading, stride phase, 0 standing … 1 walking
     put(x, y, z, yaw, ph, amp, L) {
       const dx = x - cp.x, dy = y - cp.y, dz = z - cp.z, d2 = dx * dx + dy * dy + dz * dz;
       if (dx * dx + dz * dz < 4.4 && dy > -2.6 && dy < 1 && !rig.manual && !rig.free) return;                                                  // nobody walks through the lens
       if (dx * dx + dz * dz < 0.36 && dy > -2.6 && dy < 1) return;                                                                          // and in the free camera nobody is cut open by it
       if (d2 > reach || d2 > 400 && !sight.sees(dx, dy, dz, Math.sqrt(d2), 3) || y < 3 && sight.below(x, z, 1.8)) return;                 // behind us, or too far to make out
-      const T = d2 < (L.nr === 2 ? kn * 1.3 : kn) && near.n < near.max ? near : d2 < (L.nr ? km * 1.25 : km) && mid.n < mid.max ? mid : d2 < 20000 * sight.zoom ? far : tiny; L.nr = T === near ? 2 : T === mid ? 1 : 0; if (T.n >= T.max) return;
-      const n = T.n++, M = T.M, A = T.at, s = L.size, co = Math.cos(yaw) * s, si = Math.sin(yaw) * s, o = n * 16;
-      M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 12] = x; M[o + 13] = y; M[o + 14] = z; M[o + 15] = 1;
-      if (!L.t) { L.t = c.setHex(L.top).toArray(); L.b = c.setHex(L.bot).toArray(); }
-      const n3 = n * 3, n4 = n * 4, ta = A.top.array, ba = A.bot.array, la = A.look.array, wa = A.walk.array, t = L.t, b = L.b;
-      ta[n3] = t[0]; ta[n3 + 1] = t[1]; ta[n3 + 2] = t[2]; ba[n3] = b[0]; ba[n3 + 1] = b[1]; ba[n3 + 2] = b[2]; la[n4] = L.skin; la[n4 + 1] = L.hair; la[n4 + 2] = L.bag; la[n4 + 3] = L.long; wa[n * 2] = ph; wa[n * 2 + 1] = amp;
+      const e0 = shareOf(d2, kn), e1 = shareOf(d2, km), e2 = shareOf(d2, 20000 * sight.zoom);
+      if (e0 < 1 && near.n < near.max) { this.one(near, x, y, z, yaw, ph, amp, L, e0); if (e0 > 0) this.one(mid.n < mid.max ? mid : far, x, y, z, yaw, ph, amp, L, -e0); }
+      else if (e1 < 1 && mid.n < mid.max) { this.one(mid, x, y, z, yaw, ph, amp, L, e1); if (e1 > 0) this.one(far, x, y, z, yaw, ph, amp, L, -e1); }
+      else if (e2 < 1) { this.one(far, x, y, z, yaw, ph, amp, L, e2); if (e2 > 0) this.one(tiny, x, y, z, yaw, ph, amp, L, -e2); }
+      else this.one(tiny, x, y, z, yaw, ph, amp, L, 0);
       if (d2 < 10000) { const b = nb++ * 16; B[b] = B[b + 5] = B[b + 10] = B[b + 15] = 1; B[b + 12] = x; B[b + 13] = y + 0.02; B[b + 14] = z; }
     },
     end() {
@@ -4469,7 +4494,7 @@ const cityFar = new THREE.Group();
     for (const k in KINDS) {
       const n = cars.filter(v => v.kind === k).length; if (!n) continue;
       for (const lo of [0, 1, 2]) {
-        const m = new THREE.InstancedMesh(vehicleGeo(k, lo), vehMat, n); m.setColorAt(0, c); m.castShadow = !lo; m.userData.mover = true; m.receiveShadow = true; m.frustumCulled = false; m.userData.noFade = m.userData.noOcclude = true; cityNear.add(m); fleet[k + lo] = m;
+        const m = new THREE.InstancedMesh(vehicleGeo(k, lo), vehMat, n); m.setColorAt(0, c); m.geometry.setAttribute('iFade', new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage)); m.castShadow = lo < 2; m.userData.mover = true; m.receiveShadow = true; m.frustumCulled = false; m.userData.noFade = m.userData.noOcclude = true; cityNear.add(m); fleet[k + lo] = m;
       }
     }
     // light thrown on the road by the headlamps: one soft patch per vehicle, only after dark
@@ -4619,15 +4644,17 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
         const dx = v.px - cx, dz = v.pz - cz, d2 = dx * dx + dz * dz + cy * cy;
         if (d2 > 490000 || d2 > 3600 && !sight.sees(dx, v.py - cy, dz, Math.sqrt(dx * dx + dz * dz + (v.py - cy) ** 2), 9) || v.py < 3 && sight.below(v.px, v.pz, 3.4)) continue;
         // (a hair less than full height: the mark of a parked car, its lamps are out)
-        const m = fleet[v.kind + (d2 < 3600 * sight.zoom ? 0 : d2 < 22500 * sight.zoom ? 1 : 2)], o = m.count * 16, M = m.instanceMatrix.array, co = Math.cos(v.yaw), si = Math.sin(v.yaw);
-        M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 3] = 0; M[o + 4] = 0; M[o + 5] = v.mode === 'park' ? 0.999 : 1; M[o + 6] = 0; M[o + 7] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 11] = 0; M[o + 12] = v.px; M[o + 13] = v.py - 0.29; M[o + 14] = v.pz; M[o + 15] = 1;
-        m.instanceColor.setXYZ(m.count++, ...v.rgb);
+        const co = Math.cos(v.yaw), si = Math.sin(v.yaw), e0 = shareOf(d2, 3600 * sight.zoom), e1 = shareOf(d2, 22500 * sight.zoom); let M, o;
+        const one = (lo, f) => { const m = fleet[v.kind + lo]; o = m.count * 16; M = m.instanceMatrix.array; m.geometry.attributes.iFade.array[m.count] = f;
+          M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 3] = 0; M[o + 4] = 0; M[o + 5] = v.mode === 'park' ? 0.999 : 1; M[o + 6] = 0; M[o + 7] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 11] = 0; M[o + 12] = v.px; M[o + 13] = v.py - 0.29; M[o + 14] = v.pz; M[o + 15] = 1;
+          m.instanceColor.setXYZ(m.count++, ...v.rgb); };
+        if (e0 < 1) { if (e0 > 0) one(1, -e0); one(0, e0); } else if (e1 < 1) { if (e1 > 0) one(2, -e1); one(1, e1); } else one(2, 0);
         if (d2 < 22500) { const q = nu++ * 16, w = VEH[v.kind].W * 1.32, l = VEH[v.kind].L * 1.12; um[q] = co * w; um[q + 2] = -si * w; um[q + 5] = 1; um[q + 8] = si * l; um[q + 10] = co * l; um[q + 12] = v.px; um[q + 13] = v.py - 0.255; um[q + 14] = v.pz; um[q + 15] = 1; }
         if (nightBlend > 0.02 && d2 < 90000 && v.mode !== 'pool' && v.mode !== 'park') { for (let i = 0; i < 16; i++) bm[nb * 16 + i] = M[o + i]; nb++; }
       }
       under.count = nu; under.visible = nu > 0; if (nu) flush(under.instanceMatrix, nu);
       beams.count = nb; beams.visible = nb > 0; if (nb) flush(beams.instanceMatrix, nb);
-      for (const k in fleet) { const m = fleet[k]; m.visible = m.count > 0; if (m.visible) { flush(m.instanceMatrix, m.count); flush(m.instanceColor, m.count); } }
+      for (const k in fleet) { const m = fleet[k]; m.visible = m.count > 0; if (m.visible) { flush(m.instanceMatrix, m.count); flush(m.instanceColor, m.count); flush(m.geometry.attributes.iFade, m.count); } }
       if (sigUpdate) sigUpdate();
     }
     // road markings: dashed centre lines, zebra crossings at junctions
@@ -4759,7 +4786,7 @@ if (P.timer <= 0 && P.out.length < 3 && P.q.length && P.q[0].v < 0.2) { const f 
             const near = hedgeGeo(-0.40, 0.40, 0, 0.44, -3.95, 3.95, 23), low = hedgeGeo(-0.38, 0.38, 0, 0.43, -3.93, 3.93, 23, true), c = new THREE.Color(), tint = i => c.setHSL(0.24 + (i * 0.37 % 1) * 0.05, 0.12, 0.72 + (i * 0.61 % 1) * 0.16), dress = im => { im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; cityFar.add(im); return im; };
             const all = dress(new THREE.InstancedMesh(low, leafMat, leafy.length)); leafy.forEach((m, i) => { all.setMatrixAt(i, m); all.setColorAt(i, tint(i)); }); all.computeBoundingSphere();
             const few = dress(new THREE.InstancedMesh(near, leafMat, 28)); few.frustumCulled = false; few.count = 0; few.setColorAt(0, tint(0)); let cx = 1e9, cz = 0;      // the leaves, only on the couple of dozen beds round the camera
-            closeUps.push(p => { if (Math.hypot(p.x - cx, p.z - cz) < 5) return; cx = p.x; cz = p.z; let n = 0; if (p.y < 30) for (let i = 0; i < leafy.length && n < 28; i++) { const e = leafy[i].elements; if (Math.hypot(e[12] - cx, e[14] - cz) < 42) { few.setMatrixAt(n, leafy[i]); few.setColorAt(n++, tint(i)); } } few.count = n; few.visible = n > 0 && !few.userData.off; few.instanceMatrix.needsUpdate = few.instanceColor.needsUpdate = true; }); }
+            banded(few.geometry, [-2, -1, 24, 38]); closeUps.push(p => { const near = 38 * lodU.uLod.value + 5; if (Math.hypot(p.x - cx, p.z - cz) < 4.5) return; cx = p.x; cz = p.z; let n = 0; if (p.y < 30) for (let i = 0; i < leafy.length && n < 28; i++) { const e = leafy[i].elements; if (Math.hypot(e[12] - cx, e[14] - cz) < near) { few.setMatrixAt(n, leafy[i]); few.setColorAt(n++, tint(i)); } } few.count = n; few.visible = n > 0 && !few.userData.off; few.instanceMatrix.needsUpdate = few.instanceColor.needsUpdate = true; }); }
           for (const m of [mP, mB]) { m.castShadow = m !== mB; m.receiveShadow = true; m.userData.noFade = m.userData.noOcclude = true; }
           mergeStatic([mP, mB].map(m => { cityFar.add(m); return m; }), cityFar);
         }
@@ -8282,7 +8309,7 @@ let fitDue = false, calmAt = 0;          // calmAt: when something last kept the
 function fit() {
   fitDue = false; const w = window.innerWidth, h = window.innerHeight, px = gov.px(), el = renderer.domElement, now = renderer.getSize(new THREE.Vector2()); if (!w || !h) return;
   if (now.x !== w || now.y !== h || renderer.getPixelRatio() !== px) { renderer.setDrawingBufferSize(w, h, px); el.style.width = w + 'px'; el.style.height = h + 'px'; }
-  sizeComposer(); grain = Math.max(0.55, Math.min(1, el.height / 860));
+  sizeComposer(); grainTo = Math.max(0.55, Math.min(1, el.height / 860)); if (grainAt.x > 1e5) grain = grainTo;
 }
 const sizeComposer = () => { if (composer) { composer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1.8)); composer.setSize(window.innerWidth, window.innerHeight); } };
 let held = 0;          // while set, the last picture stays up: shaders are being built for the next one
@@ -10005,10 +10032,10 @@ const shelves = { all: [], set: false };
   const look = cam => { const f = renderer.info.render.frame; if (who === cam && when === f) return; who = cam; when = f; fr.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); zoom = grain * Math.max(1, 0.4663 / Math.tan(camera.fov * 0.00872665)); };
   // the stretch of shelves from the first in view to the last
   function range(o, cam) {
-    look(cam); const { B, from, reach } = o.userData.shelf, n = from.length - 1, wide = !!o.material.userData.metres, P = fr.planes, c = camera.position, far = Math.min(reach * zoom, scene.fog.far + 15), far2 = far * far; let a = -1, b = -1;
+    look(cam); const { B, from, reach } = o.userData.shelf, n = from.length - 1, wide = !!o.material.userData.metres, P = fr.planes, c = camera.position, far = Math.min(reach * zoom, scene.fog.far + 15), far2 = far * far, S_ = o.userData.shelf, on = S_.on || (S_.on = new Uint8Array(n)); let a = -1, b = -1;
     for (let i = 0; i < n; i++) {
       const k = i * 6; let ok = true;
-      { const dx = Math.max(B[k] - c.x, 0, c.x - B[k + 3]), dy = Math.max(B[k + 1] - c.y, 0, c.y - B[k + 4]), dz = Math.max(B[k + 2] - c.z, 0, c.z - B[k + 5]); if (dx * dx + dy * dy + dz * dz > (reach > 1e6 && (wide || B[k + 4] > SKYLINE) ? 1e12 : far2)) continue; }
+      { const dx = Math.max(B[k] - c.x, 0, c.x - B[k + 3]), dy = Math.max(B[k + 1] - c.y, 0, c.y - B[k + 4]), dz = Math.max(B[k + 2] - c.z, 0, c.z - B[k + 5]); if (dx * dx + dy * dy + dz * dz > (reach > 1e6 && (wide || B[k + 4] > SKYLINE) ? 1e12 : on[i] ? far2 * 1.15 : far2)) { on[i] = 0; continue; } on[i] = 1; }
       for (let p = 0; p < 6; p++) { const { normal: q, constant: d } = P[p]; if (q.x * (q.x > 0 ? B[k + 3] : B[k]) + q.y * (q.y > 0 ? B[k + 4] : B[k + 1]) + q.z * (q.z > 0 ? B[k + 5] : B[k + 2]) + d < 0) { ok = false; break; } }
       if (ok) { if (a < 0) a = i; b = i; }
     }
@@ -10135,22 +10162,25 @@ function fuse(moving) {
    detail) are put together in one list, and that is one draw per grade, instead of one per block. */
 const pools = [];
 function poolUp(list, levels, material, where, name) {          // list: { M, C, n, sphere, reach, casts }
-  const total = list.reduce((a, b) => a + b.n, 0), colour = list.some(b => b.C), uniq = [...new Set(levels)];
-  const mesh = uniq.map((g, i) => { const m = new THREE.InstancedMesh(shell(g), material, total); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (colour) { m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(total * 3).fill(1), 3); m.instanceColor.setUsage(THREE.DynamicDrawUsage); } m.count = 0; m.frustumCulled = false; m.matrixAutoUpdate = false; m.castShadow = list[0].casts && i < 2; m.receiveShadow = list[0].recv; m.renderOrder = list[0].order || 0; m.userData = { noFade: true, noOcclude: true, pool: true, off: false }; m.name = name || ''; where.add(m); return m; });
-  pools.push({ list, mesh, at: levels.map(g => uniq.indexOf(g)), state: new Int8Array(list.length).fill(-2) });
+  const total = list.reduce((a, b) => a + b.n, 0), colour = list.some(b => b.C), uniq = [...new Set(levels)], soft = material === leafMat && uniq.length > 1;
+  const mesh = uniq.map((g, i) => { const m = new THREE.InstancedMesh(soft ? banded(shell(g), bandOf(i, uniq.length)) : shell(g), material, total); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (colour) { m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(total * 3).fill(1), 3); m.instanceColor.setUsage(THREE.DynamicDrawUsage); } m.count = 0; m.frustumCulled = false; m.matrixAutoUpdate = false; m.castShadow = list[0].casts && i < (soft ? 3 : 2); m.receiveShadow = list[0].recv; m.renderOrder = list[0].order || 0; m.userData = { noFade: true, noOcclude: true, pool: true, off: false }; m.name = name || ''; where.add(m); return m; });
+  pools.push({ list, mesh, soft, bands: uniq.map((_, i) => bandOf(i, uniq.length)), at: levels.map(g => uniq.indexOf(g)), state: new Int8Array(list.length).fill(-2) });
 }
 function poolsUpdate() {
-  const c = camera.position, far = scene.fog.far + 15, zoom = grain * Math.max(1, 0.4663 / Math.tan(camera.fov * 0.00872665)), box = sun.castShadow && !gov.flat && nightBlend < 1 ? sunBox.want * 1.5 : 0, t = controls.target;
+  const c = camera.position, far = scene.fog.far + 15, zoom = lodU.uLod.value = grain * Math.max(1, 0.4663 / Math.tan(camera.fov * 0.00872665)), box = sun.castShadow && !gov.flat && nightBlend < 1 ? sunBox.want * 1.5 : 0, t = controls.target;
   for (const p of pools) {
-    let dirty = false; const { list, state, mesh, at } = p;
+    let dirty = false; const { list, state, mesh, at, soft } = p;
     for (let i = 0; i < list.length; i++) {
       const b = list[i], s = b.sphere, d = c.distanceTo(s.center) - s.radius; let k = -1;
-      if (d < Math.min(far, b.reach * zoom)) { _ps2.center.copy(s.center); _ps2.radius = s.radius + 14; if (packAll || _pf.intersectsSphere(_ps2) || b.casts && box && d < 90 && t.distanceTo(s.center) - s.radius < box) k = at.length === 1 ? 0 : d < 24 * zoom ? 0 : d < 110 * zoom || at.length < 3 ? 1 : d < 420 * zoom || at.length < 4 ? 2 : 3; }
+      const was = state[i], ease = was >= 0 ? 1.07 : 1;          // (what is there stays a little longer than it took to come: at the very edge nothing goes back and forth)
+      if (d < Math.min(far, b.reach * zoom) * ease) { _ps2.center.copy(s.center); _ps2.radius = s.radius + 14; if (packAll || _pf.intersectsSphere(_ps2) || b.casts && box && d < 90 && t.distanceTo(s.center) - s.radius < box) {
+        if (soft) { const a = d / zoom, z = (d + s.radius * 2) / zoom; let held = was > 0 ? was : 0; k = 0; for (let q = 0; q < mesh.length; q++) { const B = p.bands[q], w = held >> q & 1 ? 1.06 : 1.02; if (z * w > B[0] && a < B[3] * w) k |= 1 << q; } }          // (every grade that somebody in the block may be in)
+        else k = at.length === 1 ? 0 : d < TIE_FULL * zoom * (was === 0 ? 1.12 : 1) ? 0 : d < 110 * zoom * (was >= 0 && was < 2 ? 1.08 : 1) || at.length < 3 ? 1 : 2; } }
       if (state[i] !== k) { state[i] = k; dirty = true; }
     }
     if (!dirty && !p.stale) continue; p.stale = false;
     for (let q = 0; q < mesh.length; q++) {
-      const m = mesh[q], A = m.instanceMatrix.array, C = m.instanceColor && m.instanceColor.array; let n = 0; for (let i = 0; i < list.length; i++) if (state[i] >= 0 && at[state[i]] === q) { A.set(list[i].M, n * 16); if (C && list[i].C) C.set(list[i].C, n * 3); n += list[i].n; }
+      const m = mesh[q], A = m.instanceMatrix.array, C = m.instanceColor && m.instanceColor.array; let n = 0; for (let i = 0; i < list.length; i++) if (state[i] >= 0 && (soft ? state[i] >> q & 1 : at[state[i]] === q)) { A.set(list[i].M, n * 16); if (C && list[i].C) C.set(list[i].C, n * 3); n += list[i].n; }
       m.count = n; m.visible = n > 0 && !m.userData.off; if (!n) continue; for (const [a, w] of [[m.instanceMatrix, 16], [m.instanceColor, 3]]) if (a) { a.clearUpdateRanges(); a.addUpdateRange(0, n * w); a.needsUpdate = true; }
     }
   }
@@ -10477,7 +10507,7 @@ function step(dt) {
   camera.updateMatrixWorld();
   clearNear(); updateCut(dt);                  // after the camera and world matrices are final
   packAll = false; packView(); for (const t of trains) if (t.group.visible) packTrain(t);
-  fleetUpdate(); poolsUpdate();
+  grainStep(dt); fleetUpdate(); poolsUpdate();
   cullFar(); seats.update(); spill();
   updateCameo(dt);
   updateFlashes(dt);
