@@ -1128,13 +1128,23 @@ function patchCut(shader) {
 }
 // flag every material under root as an occluder (its own state untouched)
 const occluderMats = new Set();
+/* A shader that may throw a pixel away keeps a phone's graphics chip from leaving out what is hidden anyway. So the materials
+   of the station carry the opening only while one is really wanted (never in the film): the second set of shaders is built
+   the first time, on the side, and until it is there nothing is opened. */
+const cutSet = { on: false, ready: false, busy: false, idle: 0 };
+function setCut(on) { for (const m of occluderMats) { if (on) m.defines.OCCLUDER = ''; else delete m.defines.OCCLUDER; m.needsUpdate = true; } cutSet.on = on; }
+function wantCut(want, dt) {
+  if (want) {
+    cutSet.idle = 0; if (cutSet.on || cutSet.busy) return; if (cutSet.ready || !renderer.compileAsync) { setCut(true); return; }
+    cutSet.busy = true; setCut(true); const done = renderer.compileAsync(scene, camera), go = () => { cutSet.ready = true; cutSet.busy = false; }; setCut(false); done.then(go, go);
+  } else if (cutSet.on && (cutSet.idle += dt) > 20) setCut(false);
+}
 function markOccluder(root) {
   root.traverse(o => {
     if (!o.material || (o.userData && o.userData.noOcclude)) return;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
       if (!m.isMeshStandardMaterial || occluderMats.has(m)) continue;
-      m.defines = Object.assign({}, m.defines, { OCCLUDER: '' });
-      m.needsUpdate = true;
+      m.defines = Object.assign({}, m.defines);
       occluderMats.add(m);
     }
     if (o.isMesh && !o.isInstancedMesh) occluderMeshes.push(o);
@@ -1261,6 +1271,7 @@ function updateCut(dt) {
   const k = cutU.uCutK;
   k.value += (cutTarget - k.value) * (1 - Math.exp(-dt / 0.18));
   if (Math.abs(cutTarget - k.value) < 0.004) k.value = cutTarget;
+  wantCut(cutTarget > 0 || k.value > 0, dt);
 }
 
 /* ================================================================
@@ -8135,7 +8146,7 @@ const gov = (() => {
   const st = { fps: 0, sim: 0, cap: 0, g: 0, c: 0, target: 50, log: [], ms: 0, px0: 0, cal: null };
   let steps = '', acc = 0, n = 0, sim = 0, last = 0, hold = 3, low = 0, good = 0, wait = 10, spike = false, skip = 0, raised = -1e9, clock = 0, probe = null, probedAt = -1e9, trial = null, dead = {}, restTill = 0, base0 = null, hurt = false;
   const live = () => prefs.smooth !== false && (!/[?&]debug\b/.test(location.search) || window.__gov);
-  const top = () => Math.min(devicePixelRatio, hurt || currentQuality === 'low' ? 1.5 : isMobile ? 2.4 : 2), floor = () => Math.min(qualities[currentQuality].px, devicePixelRatio >= 2 ? 1.1 : devicePixelRatio * 0.6);
+  const top = () => Math.min(devicePixelRatio, hurt || currentQuality === 'low' ? 1.5 : 2), floor = () => Math.min(qualities[currentQuality].px, devicePixelRatio >= 2 ? 1.1 : devicePixelRatio * 0.6);
   const sharp = () => st.px0 ? Math.max(floor(), Math.min(st.px0, top())) : Math.min(qualities[currentQuality].px, top());
   const count = (k, s = steps) => s.split(k).length - 1, pxOf = s => Math.max(floor(), sharp() * STEP ** count('g', s));
   // one step further down of this kind, or null
@@ -8162,7 +8173,7 @@ const gov = (() => {
       change(next, 'down'); return;
     }
     if (dead.g || dead.c) { restTill = clock + 60; dead = {}; if (base !== steps) change(base, 'no use'); return; }
-    if (DOWN[currentQuality] && st.fps < 42) { currentQuality = DOWN[currentQuality]; trial = null; dead = {}; steps = ''; easeQuality(currentQuality); change('', 'preset'); hold = 4; }
+    if (DOWN[currentQuality] && st.fps < (currentQuality === 'high' ? 42 : 28)) { currentQuality = DOWN[currentQuality]; trial = null; dead = {}; steps = ''; easeQuality(currentQuality); change('', 'preset'); hold = 4; }
   }
   function second() {
     st.fps = n * 1000 / acc; st.sim = sim / n; clock += acc / 1000; acc = n = sim = 0;
@@ -8187,7 +8198,9 @@ const gov = (() => {
     calibrate() {
       const lo = floor(), hi = Math.max(lo * 1.3, Math.min(qualities[currentQuality].px, top())); let px0 = 9, ms = 0; st.cal = [];
       for (const v of HEAVY) { const A = bench(v, lo, 4), B = bench(v, hi, 4), b = Math.max(1e-3, (B - A) / (hi * hi - lo * lo)), a = Math.max(0, A - b * lo * lo); st.cal.push([+a.toFixed(1), +b.toFixed(1)]); px0 = Math.min(px0, Math.sqrt(Math.max(0, BUDGET - a) / b)); }
-      if (live()) st.px0 = Math.max(lo, Math.min(top(), px0)); for (const [a, b] of st.cal) ms = Math.max(ms, a + b * pxOf('') ** 2); st.ms = ms; apply(); fitDue = true;
+      if (live()) st.px0 = Math.max(lo, Math.min(top(), px0)); for (const [a, b] of st.cal) ms = Math.max(ms, a + b * pxOf('') ** 2); st.ms = ms;
+      if (live() && !steps) { const a = Math.max(...st.cal.map(c => c[0])); if (a > BUDGET) steps = a > 1.6 * BUDGET ? 'cc' : 'c'; }          // the shapes alone take too long: fewer of them from the start
+      apply(); fitDue = true;
     },
     // true: draw nothing this time, the screen itself is being timed
     idle(now) {
@@ -10296,7 +10309,7 @@ async function benchAll(say) {
   const row = async (name, ...a) => { const ms = Math.min(bench(...a), bench(...a)); out.push(f(ms) + f(benchOf.js) + '  ' + name); say(out.join('\n')); await rest(60); return ms; };
   const hide = async (list, fn) => { const v = list.map(o => o.visible); for (const o of list) o.visible = false; await fn(); list.forEach((o, i) => { o.visible = v[i]; }); };
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-  out.push('TOKYO BENCH 98', (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') + ' ' + window.innerWidth + 'x' + window.innerHeight + ' @' + devicePixelRatio, `${live.toFixed(0)} FPS ${currentQuality} ${was0.toFixed(2)}x ${gov.steps || '-'}${gov.hurt ? ' R' : ''} sim ${gov.st.sim.toFixed(1)} cap ${gov.st.cap.toFixed(0)}`, 'cal ' + JSON.stringify(gov.st.cal), '    ms    js');
+  out.push('TOKYO BENCH 108', (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') + ' ' + window.innerWidth + 'x' + window.innerHeight + ' @' + devicePixelRatio, `${live.toFixed(0)} FPS ${currentQuality} ${was0.toFixed(2)}x ${gov.steps || '-'}${gov.hurt ? ' R' : ''} sim ${gov.st.sim.toFixed(1)} cap ${gov.st.cap.toFixed(0)}`, 'cal ' + JSON.stringify(gov.st.cal), '    ms    js');
   await row('empty', null, px, 4, { still: 1, draw: () => R.clear() });
   await row('yard 1.1x', Y, 1.1); await row('yard ' + X, Y, px); if (devicePixelRatio > 2.3) await row('yard 2.4x', Y, 2.4);
   await row('yard, shadows kept', Y, px, 4, { still: 1 }); await row('platform ' + X, D, px); await row('street ' + X, HEAVY[1], px); await row('as seen now', null, px);
@@ -10376,7 +10389,7 @@ if (/[?&]debug\b/.test(location.search)) window.__sim = { occluderMeshes, statio
     ui.refresh();
   },
   get now() { return simNow; },
-  gov, bench, benchAll, shelves, shelve, weld, full, rig, cine, makePeople, makeLook, selectType, departPress, pickTrain, onTap, boarded, blocks,
+  cutSet, setCut, occluderMats, gov, bench, benchAll, shelves, shelve, weld, full, rig, cine, makePeople, makeLook, selectType, departPress, pickTrain, onTap, boarded, blocks,
   buildTrain, layoutStraight, envMaps, CAR_GAP, DECK, updateSunShadow, updateCut, sun,
   setNight(v) { tod = v ? 2 : 0; nightBlend = v ? 1 : 0; duskBlend = 0; },
   setTod(v) { tod = v; nightBlend = v === 2 ? 1 : 0; duskBlend = v === 1 ? 1 : 0; },
