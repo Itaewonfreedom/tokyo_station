@@ -1228,7 +1228,7 @@ function thinPack() {
 }
 const thinOut = im => { im.computeBoundingSphere(); im.frustumCulled = false; thin.push({ im, all: im.instanceMatrix.array.slice() }); };
 function cullFar() {
-  if (!farList) { farList = []; const skip = new Set(trains.map(t => t.group)); const walk = o => { if (skip.has(o) || o === skyGroup) return; if (o.isMesh && o.frustumCulled && o.geometry.attributes.position && o.geometry.attributes.position.count > 60) { if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); } else if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const s = (o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere).clone().applyMatrix4(o.matrixWorld); if (s.radius > 0 && s.radius < 700) farList.push([o, s]); } o.children.forEach(walk); }; walk(scene); }
+  if (!farList) { farList = []; const skip = new Set(trains.map(t => t.group)); const walk = o => { if (skip.has(o) || o === skyGroup) return; if (o.isMesh && !o.userData.shelved && o.frustumCulled && o.geometry.attributes.position && o.geometry.attributes.position.count > 60) { if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); } else if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const s = (o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere).clone().applyMatrix4(o.matrixWorld); if (s.radius > 0 && s.radius < 700) farList.push([o, s]); } o.children.forEach(walk); }; walk(scene); }
   if (farTick-- > 0 && farAt.distanceToSquared(camera.position) < 144) return; farTick = 14; farAt.copy(camera.position); thinPack(); const far = scene.fog.far + 15;      // (at once after a cut)
   for (const f of closeUps) f(camera.position);
   for (const [im, near, low, far2 = low] of lodList) { const s = im.boundingSphere, d = camera.position.distanceTo(s.center) - s.radius; im.layers.mask = d < far ? 1 : 0; im.geometry = d < 24 ? near : d < 110 ? low : far2; }
@@ -6645,20 +6645,34 @@ function buildTrain(typeKey, solo = false) {
 }
 // put every body / bogie / gangway instance where its car is
 const _gb = new THREE.Matrix4();
-const NOWHERE = new THREE.Matrix4().makeScale(0, 0, 0);
+const allOf = m => m.userData.all || m.instanceMatrix.array;
 function placeInstances(t) {
   t.cars.forEach((car, i) => {
     const b = t.bodyOf[i], g = t.gapAfter[i];
     if (b) {
-      if (i === t.cabCar) { b.body.setMatrixAt(b.k, NOWHERE); b.gear.setMatrixAt(b.k, NOWHERE); }      // we are sitting in it
-      else { b.body.setMatrixAt(b.k, _gb.multiplyMatrices(car.matrix, car.userData.bn.matrix)); b.gear.setMatrixAt(b.k, car.matrix); }
+      if (i !== t.cabCar) { _gb.multiplyMatrices(car.matrix, car.userData.bn.matrix).toArray(allOf(b.body), b.k * 16); car.matrix.toArray(allOf(b.gear), b.k * 16); }      // (else we are sitting in it)
     }
-    if (g && g.mesh) g.mesh.setMatrixAt(g.k, _gb.multiplyMatrices(car.matrix, g.m));
+    if (g && g.mesh) _gb.multiplyMatrices(car.matrix, g.m).toArray(allOf(g.mesh), g.k * 16);
   });
+  t._moved = true; packTrain(t);
+}
+/* Of a train of 160 m only a few cars are in the picture as a rule: only those are handed over (with a margin, for the
+   shadows they throw into it), and only the ones close by with every pipe under the floor. */
+const _pf = new THREE.Frustum(), _pm = new THREE.Matrix4(), _ps = new THREE.Sphere(new THREE.Vector3(), 27); let packAll = true;
+function packView() { _pf.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, _pm.copy(camera.matrixWorld).invert())); }
+function packTrain(t) {
+  let key = 0; const n = t.cars.length, near = t._near || (t._near = new Uint8Array(n)), see = t._see || (t._see = new Uint8Array(n));
+  for (let i = 0; i < n; i++) {
+    _ps.center.setFromMatrixPosition(t.cars[i].matrix); const d = _ps.center.distanceTo(camera.position);
+    const s = packAll || _pf.intersectsSphere(_ps) ? 1 : 0, c = d < (near[i] ? 44 : 36) ? 1 : 0; if (see[i] !== s || near[i] !== c) { see[i] = s; near[i] = c; key = 1; }
+  }
+  if (!key && !t._moved) return; t._moved = false;
   for (const m of t.instanced) {
-    m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere();                // culling / picking bounds
-    const L = m.userData.lod;
-    if (L) { const d = camera.position.distanceTo(m.boundingSphere.center) - m.boundingSphere.radius, far = d > (m.geometry === L[1] ? 30 : 42); if ((m.geometry === L[1]) !== far) { m.geometry = L[far ? 1 : 0]; m.castShadow = !far; } }
+    const L = m.userData.lod; let fine = m.userData.fine; if (!m.userData.all) { m.userData.all = m.instanceMatrix.array; m.instanceMatrix.array = new Float32Array(m.userData.all.length); m.userData.car = []; t.bodyOf.forEach((b, i) => { if (b && (b.body === m || b.gear === m)) m.userData.car[b.k] = i; }); t.gapAfter.forEach((g, i) => { if (g && g.mesh === m) m.userData.car[g.k] = i; });
+      m.frustumCulled = false; if (L) { m.geometry = L[1]; m.castShadow = false; fine = m.userData.fine = new THREE.InstancedMesh(L[0], m.material, m.instanceMatrix.count); fine.castShadow = true; fine.receiveShadow = m.receiveShadow; fine.frustumCulled = false; fine.userData.noFade = m.userData.noFade; fine.userData.noOcclude = m.userData.noOcclude; fine.matrixAutoUpdate = false; m.parent.add(fine); } }
+    const { all, car } = m.userData, A = m.instanceMatrix.array, B = fine && fine.instanceMatrix.array; let a = 0, b = 0;
+    for (let k = 0; k < car.length; k++) { const i = car[k]; if (i === undefined || !see[i] || all[k * 16 + 15] === 0 || i === t.cabCar && !t.gapAfter.some(g => g && g.mesh === m)) continue; if (B && near[i]) { for (let j = 0; j < 16; j++) B[b + j] = all[k * 16 + j]; b += 16; } else { for (let j = 0; j < 16; j++) A[a + j] = all[k * 16 + j]; a += 16; } }
+    m.count = a / 16; m.visible = a > 0; m.instanceMatrix.needsUpdate = true; m.boundingSphere = null; if (B) { fine.count = b / 16; fine.visible = b > 0; fine.instanceMatrix.needsUpdate = true; fine.boundingSphere = null; }
   }
 }
 
@@ -7353,7 +7367,7 @@ const gates = (() => {
     }
   }
   { const m = well.mesh(mat); m.receiveShadow = true; m.matrixAutoUpdate = false; scene.add(m); }
-  frames.forEach((list, k) => { const im = new THREE.InstancedMesh(frameGeo(k ? C(0xd9dcdc) : CREAM), mat, list.length); list.forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; scene.add(im); });
+  frames.forEach((list, k) => { const im = new THREE.InstancedMesh(frameGeo(k ? C(0xd9dcdc) : CREAM), mat, list.length); list.forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = im.receiveShadow = true; scene.add(im); });
 
   // the fence at each end of a platform, past the last door
   PLATFORMS.forEach((P, i) => { for (const s of [-1, 1]) {
@@ -9839,6 +9853,103 @@ scene.traverse(o => { if (o.isMesh && [].concat(o.material).every(m => m.isMeshS
   for (const [, ...G] of lodList) G.forEach(packColor);
   scene.traverse(o => { for (const g of [].concat(o.userData.lod || [], o.userData.geos || [])) if (g && g.isBufferGeometry && g.attributes.color) packColor(g); });
 }
+/* ---------- shelves ----------
+   A phone's graphics chip sorts every triangle it is given into tiles before it draws one, so what counts there is less how
+   many pixels there are than how many corners. Three things are done to all that was built above, once:
+   · weld: corners that are alike in every respect become one (most of it was built triangle by triangle);
+   · shelve: a big mesh that stands still is put in order, by how small its parts are and then, in steps of 40 m, by where
+     they are. Only the stretch that is in view is drawn (one draw as before, from the first shelf to the last),
+     and parts too small to be seen from here are left out: a bolt from 50 m, a bracket from 130 m, a box from 380 m;
+   · small parts cast no shadow. */
+function weld(g) {
+  const names = Object.keys(g.attributes), A = names.map(n => g.attributes[n]), P = g.attributes.position; if (!P || g.userData.welded) return; g.userData.welded = true;
+  if (Object.keys(g.morphAttributes).length || g.groups.length) return;
+  const own = A.filter(a => !a.isInstancedBufferAttribute); if (own.some(a => a.isInterleavedBufferAttribute || a.usage !== THREE.StaticDrawUsage || !a.array || a.array.length < a.count * a.itemSize || a.count !== P.count)) return;
+  const n = P.count, W = own.map(a => a.itemSize * a.array.BYTES_PER_ELEMENT / 4); if (n < 24 || W.some(w => w % 1)) return;
+  const w = W.reduce((a, b) => a + b, 0), R = new Uint32Array(n * w), F = new Float32Array(R.buffer); let o = 0;
+  own.forEach((a, k) => { const c = W[k], q = a.array; if (q instanceof Float32Array) for (let i = 0; i < n; i++) for (let j = 0; j < c; j++) F[i * w + o + j] = q[i * c + j] + 0; else { const u = new Uint32Array(q.buffer, q.byteOffset, n * c); for (let i = 0; i < n; i++) for (let j = 0; j < c; j++) R[i * w + o + j] = u[i * c + j]; } o += c; });
+  let size = 1; while (size < n * 2) size *= 2; const T = new Int32Array(size).fill(-1), to = new Uint32Array(n), first = new Uint32Array(n); let m = 0;
+  for (let i = 0; i < n; i++) {
+    const b = i * w; let h = 2166136261; for (let j = 0; j < w; j++) h = Math.imul(h ^ R[b + j], 16777619) ^ (h >>> 15); h = Math.imul(h ^ (h >>> 13), 1274126177); let k = (h ^ (h >>> 16)) & (size - 1);
+    for (;;) { const e = T[k]; if (e < 0) { T[k] = m; first[m] = i; to[i] = m++; break; } const c = first[e] * w; let j = 0; while (j < w && R[b + j] === R[c + j]) j++; if (j === w) { to[i] = e; break; } k = (k + 1) & (size - 1); }
+  }
+  if (g.index && m > n * 0.95) return;
+  const ix = g.index ? g.index.array : null, N = ix ? g.index.count : n, I = m < 65536 ? new Uint16Array(N) : new Uint32Array(N); for (let i = 0; i < N; i++) I[i] = to[ix ? ix[i] : i];
+  own.forEach(a => { const c = a.itemSize, q = new a.array.constructor(m * c), z = a.array; for (let i = 0; i < m; i++) { const b = first[i] * c; for (let j = 0; j < c; j++) q[i * c + j] = z[b + j]; } const name = names[A.indexOf(a)], f = a.isFloat16BufferAttribute ? new THREE.Float16BufferAttribute(q, c) : new THREE.BufferAttribute(q, c, a.normalized); f.array = q; g.setAttribute(name, f); });
+  g.setIndex(new THREE.BufferAttribute(I, 1));
+}
+const SHELF = 40, SMALL = [[0.12, 50], [0.35, 130], [1.0, 380], [1e9, 1e9]];          // [parts up to this size, m; seen up to this far, m, through a normal lens]
+const shelves = { on: true, drawn: 0 };
+{
+  const fr = new THREE.Frustum(), M = new THREE.Matrix4(); let who = null, when = -1, zoom = 1;
+  const look = cam => { const f = renderer.info.render.frame; if (who === cam && when === f) return; who = cam; when = f; fr.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); zoom = Math.max(1, 0.4663 / Math.tan(camera.fov * 0.00872665)); };
+  // the stretch of shelves from the first in view to the last
+  function range(o, cam) {
+    look(cam); const { B, from, reach } = o.userData.shelf, n = from.length - 1, P = fr.planes, c = camera.position, far = reach * zoom, far2 = far * far; let a = -1, b = -1;
+    for (let i = 0; i < n; i++) {
+      const k = i * 6; let ok = true;
+      if (far < 1e6) { const dx = Math.max(B[k] - c.x, 0, c.x - B[k + 3]), dy = Math.max(B[k + 1] - c.y, 0, c.y - B[k + 4]), dz = Math.max(B[k + 2] - c.z, 0, c.z - B[k + 5]); if (dx * dx + dy * dy + dz * dz > far2) continue; }
+      for (let p = 0; p < 6; p++) { const { normal: q, constant: d } = P[p]; if (q.x * (q.x > 0 ? B[k + 3] : B[k]) + q.y * (q.y > 0 ? B[k + 4] : B[k + 1]) + q.z * (q.z > 0 ? B[k + 5] : B[k + 2]) + d < 0) { ok = false; break; } }
+      if (ok) { if (a < 0) a = i; b = i; }
+    }
+    const g = o.geometry; if (a < 0) g.setDrawRange(0, 0); else g.setDrawRange(from[a], from[b + 1] - from[a]);
+  }
+  shelves.main = function (r, s, cam) { range(this, cam); }; shelves.shadow = function (r, o, cam, sc) { if (sc.right > 100 && this.userData.shelf.reach < 1e6) this.geometry.setDrawRange(0, 0); else range(this, sc); };          // (wide views: only big things throw one)
+}
+function shelve(mesh) {
+  const g = mesh.geometry; if (!g.index) return false; const ix = g.index.array, N = g.index.count, P = g.attributes.position, A = P.array, n = P.count, nt = N / 3;
+  // which triangles hang together: corners in the same place are the same place
+  const F = new Uint32Array(new Float32Array(A).buffer); let size = 1; while (size < n * 2) size *= 2; const T = new Int32Array(size).fill(-1), up = new Int32Array(n);
+  for (let i = 0; i < n; i++) { const b = i * 3; let h = Math.imul(Math.imul(F[b] ^ 0x9e3779b9, 16777619) ^ F[b + 1], 16777619) ^ F[b + 2]; h = Math.imul(h ^ (h >>> 13), 1274126177); let k = (h ^ (h >>> 16)) & (size - 1); for (;;) { const e = T[k]; if (e < 0) { T[k] = i; up[i] = i; break; } const c = e * 3; if (F[c] === F[b] && F[c + 1] === F[b + 1] && F[c + 2] === F[b + 2]) { up[i] = e; break; } k = (k + 1) & (size - 1); } }
+  const root = i => { while (up[i] !== i) { up[i] = up[up[i]]; i = up[i]; } return i; };
+  for (let i = 0; i < N; i += 3) { const a = root(ix[i]), b = root(ix[i + 1]); if (a !== b) up[b] = a; const c = root(ix[i + 2]), d = root(ix[i]); if (c !== d) up[c] = d; }
+  const X = new Float32Array(n * 6); for (let i = 0; i < n; i++) { X[i * 6] = X[i * 6 + 1] = X[i * 6 + 2] = 1e9; X[i * 6 + 3] = X[i * 6 + 4] = X[i * 6 + 5] = -1e9; }
+  for (let i = 0; i < n; i++) { const q = root(i) * 6; for (let j = 0; j < 3; j++) { const v = A[i * 3 + j]; if (v < X[q + j]) X[q + j] = v; if (v > X[q + 3 + j]) X[q + 3 + j] = v; } }
+  mesh.updateMatrixWorld(); if (!g.boundingBox) g.computeBoundingBox(); if (!g.boundingSphere) g.computeBoundingSphere(); const bb = g.boundingBox, ax = bb.max.x - bb.min.x > bb.max.z - bb.min.z ? 0 : 2, lo = ax ? bb.min.z : bb.min.x, len = (ax ? bb.max.z : bb.max.x) - lo, cells = Math.max(1, Math.ceil(len / SHELF)), key = new Uint32Array(nt), count = new Uint32Array(SMALL.length * cells + 1);
+  for (let t = 0; t < nt; t++) {
+    const i = t * 3, q = root(ix[i]) * 6, d = Math.max(X[q + 3] - X[q], X[q + 4] - X[q + 1], X[q + 5] - X[q + 2]); let c = 0; while (d > SMALL[c][0]) c++;
+    const at = d < SHELF / 2 ? (X[q + ax] + X[q + 3 + ax]) / 2 : (A[ix[i] * 3 + ax] + A[ix[i + 1] * 3 + ax] + A[ix[i + 2] * 3 + ax]) / 3, k = c * cells + Math.min(cells - 1, Math.max(0, Math.floor((at - lo) / SHELF))); key[t] = k; count[k + 1]++;
+  }
+  // a class with next to nothing in it isn't worth a draw of its own: it goes with the next bigger
+  const inC = c => { let k = 0; for (let i = 0; i < cells; i++) k += count[c * cells + i + 1]; return k; }, goes = SMALL.map((_, c) => c); for (let c = 0; c < SMALL.length - 1; c++) if (inC(c) < 700) goes[c] = c + 1; for (let c = SMALL.length - 2; c >= 0; c--) goes[c] = goes[goes[c]] ?? goes[c];
+  for (let c = 0; c < SMALL.length; c++) while (goes[goes[c]] !== goes[c]) goes[c] = goes[goes[c]];
+  if (cells < 3 && goes.every(c => c === SMALL.length - 1)) return false;
+  count.fill(0); for (let t = 0; t < nt; t++) { const c = key[t] / cells | 0; key[t] = goes[c] * cells + key[t] % cells; count[key[t] + 1]++; }
+  for (let i = 1; i < count.length; i++) count[i] += count[i - 1]; const at = count.slice(), I = new ix.constructor(N), box = new Float32Array(SMALL.length * cells * 6); for (let i = 0; i < box.length; i += 6) { box[i] = box[i + 1] = box[i + 2] = 1e9; box[i + 3] = box[i + 4] = box[i + 5] = -1e9; }
+  for (let t = 0; t < nt; t++) { const k = key[t], w = at[k]++ * 3; for (let j = 0; j < 3; j++) { const v = I[w + j] = ix[t * 3 + j]; for (let q = 0; q < 3; q++) { const x = A[v * 3 + q]; if (x < box[k * 6 + q]) box[k * 6 + q] = x; if (x > box[k * 6 + 3 + q]) box[k * 6 + 3 + q] = x; } } }
+  const bw = new THREE.Box3(), still = mesh.matrixWorld;
+  for (let c = 0; c < SMALL.length; c++) {
+    const a = count[c * cells], e = count[(c + 1) * cells]; if (a === e) continue;
+    const G = new THREE.BufferGeometry(); for (const k in g.attributes) G.setAttribute(k, g.attributes[k]); G.setIndex(new THREE.BufferAttribute(I.slice(a * 3, e * 3), 1)); G.boundingBox = bb; G.boundingSphere = g.boundingSphere; G.userData.welded = true;
+    const from = new Uint32Array(cells + 1), B = new Float32Array(cells * 6); for (let i = 0; i <= cells; i++) from[i] = (count[c * cells + i] - a) * 3;
+    for (let i = 0; i < cells; i++) { const k = (c * cells + i) * 6; if (box[k] > box[k + 3]) { B[i * 6] = 1e9; B[i * 6 + 3] = 1e9; continue; } bw.min.set(box[k], box[k + 1], box[k + 2]); bw.max.set(box[k + 3], box[k + 4], box[k + 5]); bw.applyMatrix4(still); B.set([bw.min.x, bw.min.y, bw.min.z, bw.max.x, bw.max.y, bw.max.z], i * 6); }
+    const m = new THREE.Mesh(G, mesh.material); m.castShadow = mesh.castShadow && c > 1; m.receiveShadow = mesh.receiveShadow; m.renderOrder = mesh.renderOrder; m.frustumCulled = mesh.frustumCulled; m.matrixAutoUpdate = false; m.userData = { noFade: mesh.userData.noFade, noOcclude: mesh.userData.noOcclude, shelf: { B, from, reach: SMALL[c][1] } };
+    m.onBeforeRender = shelves.main; m.onBeforeShadow = shelves.shadow; mesh.add(m); m.matrixWorld.copy(still);
+  }
+  mesh.layers.mask = 0; mesh.userData.shelved = true; return true;          // (the whole mesh stays: lines of sight are tested against it)
+}
+// the same thing standing in many places all over the map: in blocks, so that those out of view are not drawn
+function block(im) {
+  const n = im.count, g = im.geometry, M = im.instanceMatrix.array, by = new Map(); if (n < 12 || n * g.attributes.position.count < 6000 || im.instanceMatrix.usage !== THREE.StaticDrawUsage) return false;
+  if (Object.values(g.attributes).some(a => a.isInstancedBufferAttribute)) return false;
+  const D = Math.max(90, 90 * Math.sqrt(9000 / (n * g.attributes.position.count / 12))); for (let i = 0; i < n; i++) { const k = Math.floor(M[i * 16 + 14] / D) * 1000 + Math.floor(M[i * 16 + 12] / D / 2); if (!by.has(k)) by.set(k, []); by.get(k).push(i); } if (by.size < 3) return false;
+  for (const l of by.values()) {
+    const m = new THREE.InstancedMesh(g, im.material, l.length), A = m.instanceMatrix.array; l.forEach((i, k) => { for (let j = 0; j < 16; j++) A[k * 16 + j] = M[i * 16 + j]; });
+    if (im.instanceColor) { const C = im.instanceColor, D = new Float32Array(l.length * 3); l.forEach((i, k) => { for (let j = 0; j < 3; j++) D[k * 3 + j] = C.array[i * 3 + j]; }); m.instanceColor = new THREE.InstancedBufferAttribute(D, 3); }
+    m.castShadow = im.castShadow; m.receiveShadow = im.receiveShadow; m.renderOrder = im.renderOrder; m.matrixAutoUpdate = false; m.userData = { noFade: im.userData.noFade, noOcclude: im.userData.noOcclude }; m.computeBoundingSphere(); im.add(m); m.matrixWorld.copy(im.matrixWorld);
+  }
+  im.layers.mask = 0; im.userData.shelved = true; return true;
+}
+{
+  const t0 = performance.now(), all = new Set(), still = [], moving = new Set(trains.map(t => t.group));
+  const walk = (o, moves) => { moves = moves || moving.has(o) || o === skyGroup; if (o.isMesh && o.geometry && o.geometry.isBufferGeometry) { for (const g of [o.geometry, ...[].concat(o.userData.lod || [], o.userData.geos || [])]) if (g && g.isBufferGeometry) all.add(g); if (!moves && !o.isInstancedMesh && !o.isSkinnedMesh && !Array.isArray(o.material) && o.material.isMaterial && !o.userData.live) still.push(o); } for (const c of o.children) walk(c, moves); };
+  walk(scene, false); for (const [, ...G] of lodList) for (const g of G) if (g) all.add(g);
+  shelves.before = 0; shelves.after = 0; for (const g of all) { const a = g.attributes.position; if (!a) continue; shelves.before += a.count; weld(g); shelves.after += g.attributes.position.count; }
+  const t1 = performance.now(); shelves.n = 0; const once = new Map(); for (const o of still) once.set(o.geometry, (once.get(o.geometry) || 0) + 1);
+  for (const o of still) if (o.geometry.index && o.geometry.index.count > 2400 && once.get(o.geometry) === 1 && o.geometry.drawRange.count === Infinity && !o.geometry.groups.length && o.geometry.attributes.position.array instanceof Float32Array && o.onBeforeRender === THREE.Object3D.prototype.onBeforeRender && shelve(o)) shelves.n++;
+  { const known = new Set([...lodList.map(l => l[0]), ...thin.map(l => l.im)]), L = []; const go = o => { if (moving.has(o) || o === skyGroup) return; if (o.isInstancedMesh && o.frustumCulled && !known.has(o) && !o.userData.live) L.push(o); for (const c of o.children) go(c); }; go(scene); shelves.blocks = 0; for (const o of L) if (block(o)) shelves.blocks++; }
+  shelves.ms = [Math.round(t1 - t0), Math.round(performance.now() - t1)];
+}
 applyQuality(currentQuality, true);
 
 let targetsWarm = false;
@@ -9867,7 +9978,7 @@ async function sendShapes(share) {
   const LAYER = 30, jobs = [], Q = qualities[currentQuality], el = renderer.domElement, size = g => { let n = 0; for (const k in g.attributes) { const a = g.attributes[k]; n += (a.array || a.data && a.data.array || { byteLength: 0 }).byteLength; } return n; }, seen = new Set(), met = new Set();
   const spare = new Map(lodList.map(([o, ...G]) => [o, G]));
   scene.traverse(o => {
-    if (!o.geometry || !o.material || o.userData.off) return; if (!Q.detail) for (let p = o; p; p = p.parent) if (p === detailGroup) return;
+    if (!o.geometry || !o.material || o.userData.off || o.userData.shelved) return; if (!Q.detail) for (let p = o; p; p = p.parent) if (p === detailGroup) return;
     for (const g of new Set([o.geometry, ...(spare.get(o) || []), ...(o.userData.lod || []), ...(o.userData.geos || [])])) if (g && g.isBufferGeometry) { jobs.push([o, g, seen.has(g) ? 0 : size(g)]); seen.add(g); }
   });
   const vp = renderer.getViewport(new THREE.Vector4()), mask = camera.layers.mask, auto = renderer.shadowMap.autoUpdate;
@@ -10097,6 +10208,7 @@ function step(dt) {
   { const inCab = rig.cur === 'cab' && followTrain && !rig.trans && !rig.manual && !rig.free; cab.set(inCab ? followTrain : null, rig.eye); if (inCab) setNear(0.2); }
   camera.updateMatrixWorld();
   updateCut(dt);                  // after the camera and world matrices are final
+  packAll = false; packView(); for (const t of trains) if (t.group.visible) packTrain(t);
   cullFar(); seats.update(); spill();
   updateCameo(dt);
   updateFlashes(dt);
@@ -10229,7 +10341,7 @@ if (/[?&]debug\b/.test(location.search)) window.__sim = { occluderMeshes, statio
     ui.refresh();
   },
   get now() { return simNow; },
-  gov, bench, benchAll, full, rig, cine, makePeople, makeLook, selectType, departPress, pickTrain, onTap, boarded, blocks,
+  gov, bench, benchAll, shelves, shelve, weld, full, rig, cine, makePeople, makeLook, selectType, departPress, pickTrain, onTap, boarded, blocks,
   buildTrain, layoutStraight, envMaps, CAR_GAP, DECK, updateSunShadow, updateCut, sun,
   setNight(v) { tod = v ? 2 : 0; nightBlend = v ? 1 : 0; duskBlend = 0; },
   setTod(v) { tod = v; nightBlend = v === 2 ? 1 : 0; duskBlend = v === 1 ? 1 : 0; },
