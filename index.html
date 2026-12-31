@@ -2352,15 +2352,23 @@ function treeGeo({ rx, ry, cy, n, size, flat = 0, seed = 7, trunk = 0.16, plain 
   const t = mergeGeos(T), nt = t.attributes.position.count; t.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(nt * 2).map((v, i) => (i % 2 ? 0.975 : 0.025)), 2)); t.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nt * 3).map((v, i) => [1.05, 0.72, 0.85][i % 3]), 3));
   return mergeGeos([g, t]);
 }
+// … from afar one lumpy body and a stem, of the mean colour of the leaves (the bark patch of the sheet is the one solid colour in it)
+function treeFar({ rx, ry, cy, flat = 0, seed = 7, trunk = 0.16 }) {
+  const b = new THREE.IcosahedronGeometry(1, 0).attributes.position, id = new Map(), P = [], N = [], C = [], I = [];
+  for (let i = 0; i < b.count; i++) { const x = b.getX(i), y = b.getY(i), z = b.getZ(i), k = [x, y, z].map(v => v.toFixed(3)).join(); if (!id.has(k)) { id.set(k, P.length / 3); const f = 0.92 + 0.13 * Math.sin(x * 5.1 + seed) + 0.10 * Math.sin(z * 4.3 + y * 3.7 + seed * 1.7), sh = 0.40 + 0.50 * Math.min(1, (y + 1) / 1.6); P.push(x * rx * f, cy + y * ry * f * (1 - flat * 0.4), z * rx * f); N.push(x, y, z); C.push(0.62 * sh, 1.06 * sh, 0.38 * sh); } I.push(id.get(k)); }
+  for (let i = 0; i < 3; i++) for (const y of [0, cy - ry * 0.4]) { const a = i * 2.094; P.push(Math.cos(a) * trunk, y, Math.sin(a) * trunk); N.push(Math.cos(a), 0, Math.sin(a)); C.push(0.9, 0.62, 0.72); }
+  for (let i = 0; i < 3; i++) { const a = 12 + i * 2, c = 12 + (i + 1) % 3 * 2; I.push(a, a + 1, c, c, a + 1, c + 1); }
+  const g = new THREE.BufferGeometry(), n = P.length / 3; g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2).map((v, i) => (i % 2 ? 0.975 : 0.025)), 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I); return g;
+}
 const treeCache = new Map();
 function plantTrees(kind, list, parent, hue, rnd = Math.random) {       // list: [x, y, z, scale]
-  const id = JSON.stringify(kind); if (!treeCache.has(id)) treeCache.set(id, [treeGeo({ ...kind, n: Math.round(kind.n * 2.4), size: kind.size * 0.64 }), treeGeo(kind), treeGeo({ ...kind, n: Math.round(kind.n * 0.46), size: kind.size * 1.36, plain: true })]);          // (one set of shapes per kind: all of its kind are then drawn together)
-  const [geo, low, far] = treeCache.get(id), m = new THREE.Matrix4(), S = new THREE.Vector3(), c = new THREE.Color(), blocks = new Map();
+  const id = JSON.stringify(kind); if (!treeCache.has(id)) treeCache.set(id, [treeGeo({ ...kind, n: Math.round(kind.n * 2.4), size: kind.size * 0.64 }), treeGeo(kind), treeGeo({ ...kind, n: Math.round(kind.n * 0.46), size: kind.size * 1.36, plain: true }), treeFar(kind)]);          // (one set of shapes per kind: all of its kind are then drawn together)
+  const [geo, low, far, speck] = treeCache.get(id), m = new THREE.Matrix4(), S = new THREE.Vector3(), c = new THREE.Color(), blocks = new Map();
   for (const q of list) { const k = list.length > 60 ? Math.floor(q[0] / 240) + ',' + Math.floor(q[2] / 240) : ''; (blocks.get(k) || blocks.set(k, []).get(k)).push(q); }
   for (const L of blocks.values()) {
     const im = new THREE.InstancedMesh(geo, leafMat, L.length);
     L.forEach(([x, y, z, k], i) => { m.makeRotationY(rnd() * 6.283).scale(S.set(k * (0.88 + rnd() * 0.24), k * (0.88 + rnd() * 0.26), k * (0.88 + rnd() * 0.24))).setPosition(x, y, z); im.setMatrixAt(i, m); im.setColorAt(i, c.setHSL(hue + (rnd() - 0.5) * 0.045, 0.22 + rnd() * 0.12, (kind === TREE.pine ? 0.25 : 0.40) + rnd() * 0.12)); });
-    im.computeBoundingSphere(); im.castShadow = im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; parent.add(im); lodList.push([im, geo, low, far]);
+    im.computeBoundingSphere(); im.castShadow = im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; parent.add(im); lodList.push([im, geo, low, far, speck]);
   }
 }
 // a clipped hedge: a dark core under sprays of leaves lying on its faces
@@ -2838,18 +2846,19 @@ scene.add(detailGroup);
    vertex shader swings legs and arms from each person's phase and bends a
    forearm to look at a phone; the fragment shader draws what is too small
    to model: eyes, brows, mouth or a face mask, shirt and tie, zips, hems. */
-const personGeos = [0, 1, 2].map(lo => {                    // near, across the platform, a few pixels tall
+const personGeos = [0, 1, 2, 3].map(lo => {                 // near, across the platform, a few pixels tall, a dozen pixels and less
   const pos = [], part = [], limb = [], idx = [];
   // stacked elliptical rings [y, rx, rz, cx, cz]; limb = [pivot height, swing, which]
   const tube = (rings, seg, p, L = [0, 0], close = true, sq = 1) => {       // sq < 1: squarer than an ellipse
-    if (lo === 2) { if (p > 3 && p !== 9 || p === 0 && rings[0][0] < 1.47 || rings[0][0] === 1.553) return; seg = 4; close = false; rings = p === 1 && !L[1] || p === 3 || p === 0 ? [rings[0], rings[(rings.length / 2) | 0], rings[rings.length - 1]] : [rings[0], rings[rings.length - 1]]; }
+    if (lo === 3) { if (p !== 0 && p !== 1 && p !== 2 && p !== 3 && p !== 9 || L[1] && p !== 2 || p === 0 && rings.length !== 7 || rings[0][0] === 1.553) return; seg = p === 1 || p === 9 ? 4 : 3; close = false; rings = [p === 0 ? rings[1] : rings[0], rings[rings.length - (p === 1 ? 3 : p === 3 ? 2 : 1)]]; }
+    else if (lo === 2) { if (p > 3 && p !== 9 || p === 0 && rings[0][0] < 1.47 || rings[0][0] === 1.553) return; seg = 4; close = false; rings = p === 1 && !L[1] || p === 3 || p === 0 ? [rings[0], rings[(rings.length / 2) | 0], rings[rings.length - 1]] : [rings[0], rings[rings.length - 1]]; }
     else if (lo) { if (p === 4 || p === 5 || p === 6 || p === 10 || p === 11) return; seg = Math.max(4, seg - 5); close = false; if (rings.length > 3) rings = [rings[0], rings[(rings.length / 2) | 0], rings[rings.length - (p === 3 ? 2 : 1)]]; if (p === 3) close = true; }
     const b0 = pos.length / 3;
     for (const [y, rx, rz, cx = 0, cz = 0] of rings) for (let i = 0; i < seg; i++) { const a = i / seg * Math.PI * 2; const k = v => Math.sign(v) * Math.abs(v) ** sq; pos.push(cx + k(Math.cos(a)) * rx, y, cz + k(Math.sin(a)) * rz); part.push(p); limb.push(...L); }
     for (let r = 0; r < rings.length - 1; r++) for (let i = 0; i < seg; i++) { const a = b0 + r * seg + i, b = b0 + r * seg + (i + 1) % seg, c = a + seg, d = b + seg; if (rings[0][0] < rings[rings.length - 1][0]) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c); }
     if (close) for (const r of [0, rings.length - 1]) { const [y, , , cx = 0, cz = 0] = rings[r], n = pos.length / 3; pos.push(cx, y, cz); part.push(p); limb.push(...L); for (let i = 0; i < seg; i++) { const a = b0 + r * seg + i, b = b0 + r * seg + (i + 1) % seg, up = (r === 0) !== (rings[0][0] < rings[rings.length - 1][0]); if (up) idx.push(n, b, a); else idx.push(n, a, b); } }
   };
-  const box = (x0, x1, y0, y1, z0, z1, p, L = [0, 0]) => { if (lo === 2 && y1 !== 0.60) return; const b = pos.length / 3; for (const [x, y, z] of [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]) { pos.push(x, y, z); part.push(p); limb.push(...L); } for (const [a, c, d, e] of [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6], [0, 4, 7, 3], [7, 6, 2, 3], [0, 1, 5, 4]]) idx.push(b + a, b + c, b + d, b + a, b + d, b + e); };
+  const box = (x0, x1, y0, y1, z0, z1, p, L = [0, 0]) => { if (lo === 3 || lo === 2 && y1 !== 0.60) return; const b = pos.length / 3; for (const [x, y, z] of [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]) { pos.push(x, y, z); part.push(p); limb.push(...L); } for (const [a, c, d, e] of [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6], [0, 4, 7, 3], [7, 6, 2, 3], [0, 1, 5, 4]]) idx.push(b + a, b + c, b + d, b + a, b + d, b + e); };
   for (const s of [-1, 1]) {
     const L = [0.88, s];
     tube([[0.90, 0.060, 0.076, s * 0.068], [0.74, 0.077, 0.088, s * 0.080], [0.56, 0.064, 0.075, s * 0.084, 0.006], [0.47, 0.057, 0.067, s * 0.086, 0.008], [0.34, 0.054, 0.065, s * 0.088, -0.008], [0.16, 0.049, 0.060, s * 0.091, -0.004], [0.062, 0.052, 0.071, s * 0.092, 0.006]], 9, 2, L, false);
@@ -3034,20 +3043,20 @@ function makePeople(N, parent) {
     const at = { top: A('iTop', 3), bot: A('iBot', 3), look: A('iLook', 4), walk: A('iWalk', 2) }, im = new THREE.InstancedMesh(g, personMat, n);
     im.frustumCulled = false; im.receiveShadow = true; im.userData.noFade = im.userData.noOcclude = true; parent.add(im); return { im, at, M: im.instanceMatrix.array, n: 0, max: n };
   };
-  const near = mk(personGeos[0], Math.min(N, 72)), mid = mk(personGeos[1], Math.min(N, 260)), far = mk(personGeos[2], N), blob = new THREE.InstancedMesh(personBlobGeo, personBlobMat, N), B = blob.instanceMatrix.array, c = new THREE.Color();
+  const near = mk(personGeos[0], Math.min(N, 72)), mid = mk(personGeos[1], Math.min(N, 260)), far = mk(personGeos[2], N), tiny = mk(personGeos[3], N), blob = new THREE.InstancedMesh(personBlobGeo, personBlobMat, N), B = blob.instanceMatrix.array, c = new THREE.Color();
   blob.frustumCulled = false; blob.renderOrder = 1; blob.userData.noFade = blob.userData.noOcclude = true; parent.add(blob);
   let nb = 0, reach = 72900, kn = 0, km = 0, fn = 1, fm = 1; const cp = new THREE.Vector3();
   return {
-    near: near.im, mid: mid.im, far: far.im,
+    near: near.im, mid: mid.im, far: far.im, tiny: tiny.im,
     begin() { fn = near.n >= near.max ? fn * 0.75 : near.n < near.max * 0.6 ? Math.min(1, fn * 1.08) : fn; fm = mid.n >= mid.max ? fm * 0.8 : mid.n < mid.max * 0.6 ? Math.min(1, fm * 1.08) : fm;      // in a dense crowd the full figures go to whoever stands nearest
-      near.n = mid.n = far.n = nb = 0; reach = crowdReach; sight.aim(); cp.copy(camera.position); kn = 330 * sight.zoom * fn; km = 2600 * sight.zoom * fm; },
+      near.n = mid.n = far.n = tiny.n = nb = 0; reach = crowdReach; sight.aim(); cp.copy(camera.position); kn = 330 * sight.zoom * fn; km = 2600 * sight.zoom * fm; },
     // ground position, heading, stride phase, 0 standing … 1 walking
     put(x, y, z, yaw, ph, amp, L) {
       const dx = x - cp.x, dy = y - cp.y, dz = z - cp.z, d2 = dx * dx + dy * dy + dz * dz;
       if (dx * dx + dz * dz < 4.4 && dy > -2.6 && dy < 1 && !rig.manual && !rig.free) return;                                                  // nobody walks through the lens
       if (dx * dx + dz * dz < 0.36 && dy > -2.6 && dy < 1) return;                                                                          // and in the free camera nobody is cut open by it
       if (d2 > reach || d2 > 400 && !sight.sees(dx, dy, dz, Math.sqrt(d2), 3) || y < 3 && sight.below(x, z, 1.8)) return;                 // behind us, or too far to make out
-      const T = d2 < (L.nr === 2 ? kn * 1.3 : kn) && near.n < near.max ? near : d2 < (L.nr ? km * 1.25 : km) && mid.n < mid.max ? mid : far; L.nr = T === near ? 2 : T === mid ? 1 : 0; if (T.n >= T.max) return;
+      const T = d2 < (L.nr === 2 ? kn * 1.3 : kn) && near.n < near.max ? near : d2 < (L.nr ? km * 1.25 : km) && mid.n < mid.max ? mid : d2 < 20000 * sight.zoom ? far : tiny; L.nr = T === near ? 2 : T === mid ? 1 : 0; if (T.n >= T.max) return;
       const n = T.n++, M = T.M, A = T.at, s = L.size, co = Math.cos(yaw) * s, si = Math.sin(yaw) * s, o = n * 16;
       M[o] = co; M[o + 1] = 0; M[o + 2] = -si; M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 8] = si; M[o + 9] = 0; M[o + 10] = co; M[o + 12] = x; M[o + 13] = y; M[o + 14] = z; M[o + 15] = 1;
       if (!L.t) { L.t = c.setHex(L.top).toArray(); L.b = c.setHex(L.bot).toArray(); }
@@ -3056,7 +3065,7 @@ function makePeople(N, parent) {
       if (d2 < 10000) { const b = nb++ * 16; B[b] = B[b + 5] = B[b + 10] = B[b + 15] = 1; B[b + 12] = x; B[b + 13] = y + 0.02; B[b + 14] = z; }
     },
     end() {
-      for (const T of [near, mid, far]) { T.im.count = T.n; T.im.visible = T.n > 0; if (T.n) for (const a of [T.im.instanceMatrix, ...Object.values(T.at)]) flush(a, T.n); }
+      for (const T of [near, mid, far, tiny]) { T.im.count = T.n; T.im.visible = T.n > 0; if (T.n) for (const a of [T.im.instanceMatrix, ...Object.values(T.at)]) flush(a, T.n); }
       blob.count = nb; blob.visible = nb > 0; if (nb) flush(blob.instanceMatrix, nb);
     },
   };
@@ -3667,7 +3676,7 @@ cityMat.customProgramCacheKey = () => 'city';
 /* walls and roofs are written straight into a few big chunks (≈250 m of
    the corridor each): the whole city is a dozen draw calls */
 // near the station the pieces are slices of 250 m; beyond, tiles of 500 m: however large the map grows, what is drawn stays what is in view
-const cityChunks = new Map(), tileOf = (far, x, z) => far ? 'f' + Math.floor(x / 500 + 0.5) + ',' + Math.floor(z / 500 + 0.5) : 'n' + Math.floor(z / 250);
+const cityChunks = new Map(), tileOf = (far, x, z) => far ? 'f' + Math.floor(x / 500 + 0.5) + ',' + Math.floor(z / 500 + 0.5) : 'n' + Math.floor(z / 250), sideOf = key => key[0] === 'f' ? Math.sign(parseInt(key.slice(1))) : 0;
 let citySeed = 0;
 // is (x, z) inside the outline, which its box only covers roughly?
 const inOutline = (P, x, z) => { if (!P) return true; let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, az] = P[i], [bx, bz] = P[j]; if (az > z !== bz > z && x < (bx - ax) * (z - az) / (bz - az) + ax) c = !c; } return c; };
@@ -3676,7 +3685,7 @@ const HOUSES = [];                                // [x0, x1, z0, z1, foot, head
 // a soft dark skirt on the ground along every wall: buildings stand on the pavement instead of hovering over it
 const shadeChunks = new Map();
 function groundShade(P, key) {
-  if (!shadeChunks.has(key)) shadeChunks.set(key, { far: key[0] === 'f', p: [], c: [] }); const C = shadeChunks.get(key), W = 5, n = P.length;
+  if (!shadeChunks.has(key)) shadeChunks.set(key, { far: key[0] === 'f', side: sideOf(key), p: [], c: [] }); const C = shadeChunks.get(key), W = 5, n = P.length;
   const nor = i => { const [ax, az] = P[i], [bx, bz] = P[(i + 1) % n], l = Math.hypot(bx - ax, bz - az) || 1; return [-(bz - az) / l, (bx - ax) / l]; };
   for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.5) continue; const m = nor(i), k = nor((i + n - 1) % n), l = nor((i + 1) % n), A = [a[0] + (m[0] + k[0]) * W, a[1] + (m[1] + k[1]) * W], B = [b[0] + (m[0] + l[0]) * W, b[1] + (m[1] + l[1]) * W], cl = (q, o) => { const d = Math.hypot(q[0] - o[0], q[1] - o[1]); return d > W * 1.5 ? [o[0] + (q[0] - o[0]) * W * 1.5 / d, o[1] + (q[1] - o[1]) * W * 1.5 / d] : q; }, AA = cl(A, a), BB = cl(B, b);
     for (const [q, s] of [[a, 1], [b, 1], [BB, 0], [a, 1], [BB, 0], [AA, 0]]) { C.p.push(q[0], 0.205, q[1]); C.c.push(s); } }
@@ -3684,7 +3693,7 @@ function groundShade(P, key) {
 function cityWalls(pts, y0, h, fam, { far = false, seed = (citySeed = (citySeed + 1) % 251), base = y0, cap = true, blank = null } = {}) {   // pts: ground outline [[x, z], …]
   const solid = fam !== FAM.plant && fam !== FAM.plain; let S = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; S += a[0] * b[1] - b[0] * a[1]; }
   const P = S > 0 ? pts.slice().reverse() : pts, zc = P.reduce((s, p) => s + p[1], 0) / P.length, key = tileOf(far, P.reduce((s, p) => s + p[0], 0) / P.length, zc);
-  if (!cityChunks.has(key)) cityChunks.set(key, { far, p: [], n: [], m: [], b: [] });
+  if (!cityChunks.has(key)) cityChunks.set(key, { far, side: sideOf(key), p: [], n: [], m: [], b: [] });
   { const X = P.map(p => p[0]), Z = P.map(p => p[1]); if (solid && h > 5) HOUSES.push([Math.min(...X), Math.max(...X), Math.min(...Z), Math.max(...Z), y0, y0 + h, P.length !== 4 || Math.min(Math.abs(P[0][0] - P[1][0]), Math.abs(P[0][1] - P[1][1])) > 1 ? P : null]); }
   if (y0 < 0.3 && solid) groundShade(P, key);
   const C = cityChunks.get(key), y1 = y0 + h, put = (x, y, z, nx, ny, nz, u, n, f) => { C.p.push(x, y, z); C.n.push(nx, ny, nz); C.m.push(u, n); C.b.push(f, seed, y1, base); };
@@ -3706,7 +3715,7 @@ function cityWalls(pts, y0, h, fam, { far = false, seed = (citySeed = (citySeed 
 }
 // a board standing out from a wall at (x, z): (nx, nz) away from it, k: words + 32 × colours
 function signBoard(x, z, nx, nz, wide, y0, y1, k, far) {
-  const key = tileOf(far, x, z); if (!cityChunks.has(key)) cityChunks.set(key, { far, p: [], n: [], m: [], b: [] }); const C = cityChunks.get(key), t = 0.11, a = [x + nx * 0.25, z + nz * 0.25], b = [x + nx * (0.25 + wide), z + nz * (0.25 + wide)], tx = -nz * t, tz = nx * t;
+  const key = tileOf(far, x, z); if (!cityChunks.has(key)) cityChunks.set(key, { far, side: sideOf(key), p: [], n: [], m: [], b: [] }); const C = cityChunks.get(key), t = 0.11, a = [x + nx * 0.25, z + nz * 0.25], b = [x + nx * (0.25 + wide), z + nz * (0.25 + wide)], tx = -nz * t, tz = nx * t;
   const quad = (p, q, mx, mz, text) => { for (const [e, v] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) { const c = e ? q : p; C.p.push(c[0], v ? y1 : y0, c[1]); C.n.push(mx, 0, mz); C.m.push(text ? e : -1, v); C.b.push(FAM.sign, k, y1, y0); } };
   const A = [a[0] + tx, a[1] + tz], B = [b[0] + tx, b[1] + tz], c = [b[0] - tx, b[1] - tz], D = [a[0] - tx, a[1] - tz]; quad(A, B, -nz, nx, true); quad(c, D, nz, -nx, true); quad(B, c, nx, nz, false);
 }
@@ -3722,13 +3731,13 @@ function cityBuild(near, farG) {
     const g = new THREE.BufferGeometry(), n = C.p.length / 3, N = new Int8Array(n * 4); for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) N[i * 4 + k] = Math.round(C.n[i * 3 + k] * 127);
     g.setAttribute('position', new THREE.Float32BufferAttribute(C.p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 4, true));
     g.setAttribute('aMod', new THREE.Float32BufferAttribute(C.m, 2)); g.setAttribute('aB', new THREE.Float32BufferAttribute(C.b, 4));
-    const m = new THREE.Mesh(g, cityMat); m.castShadow = m.receiveShadow = true; m.userData.noFade = true; (C.far ? farG : near).add(m);
+    const m = new THREE.Mesh(g, cityMat); m.castShadow = m.receiveShadow = true; m.userData.noFade = true; m.userData.side = C.side; (C.far ? farG : near).add(m);
   }
   // dark close to the wall; after dark the shop windows light the pavement in front of them (premultiplied: glow + ground × (1 − shade))
   const mS = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     uniforms: { uNight: stationU.uNight, uFar: { get value() { return scene.fog.far; } } }, vertexShader: 'attribute float aS; varying float vS, vD; varying vec2 vW; void main() { vS = aS; vec4 q = modelViewMatrix * vec4(position, 1.); vD = -q.z; vW = position.xz; gl_Position = projectionMatrix * q; }',
     fragmentShader: `varying float vS, vD; varying vec2 vW; uniform float uNight, uFar; void main() { float f = 1. - smoothstep(180., 640., vD), v = clamp(vS, 0., 1.), a = .42 * smoothstep(.55, 1., v), g = v * v * uNight * (.6 + .4 * sin(vW.x * .9) * sin(vW.y * .9)); gl_FragColor = vec4(vec3(1., .74, .46) * g * .42 * f, a * f * (1. - .6 * uNight)); }` });
-  for (const C of shadeChunks.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(C.p, 3)); g.setAttribute('aS', new THREE.Float32BufferAttribute(C.c, 1)); const m = new THREE.Mesh(g, mS); m.renderOrder = 1; m.userData.noFade = m.userData.noOcclude = true; m.userData.reach = 640; (C.far ? farG : near).add(m); }
+  for (const C of shadeChunks.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(C.p, 3)); g.setAttribute('aS', new THREE.Float32BufferAttribute(C.c, 1)); const m = new THREE.Mesh(g, mS); m.renderOrder = 1; m.userData.noFade = m.userData.noOcclude = true; m.userData.reach = 640; m.userData.side = C.side; (C.far ? farG : near).add(m); }
   cityChunks.clear(); shadeChunks.clear();
 }
 let traffic = null;            // street vehicles (built with the city)
@@ -9995,13 +10004,13 @@ function castAll(moving) {
     if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.visible && o.layers.mask === 1 && o.frustumCulled && !o.renderOrder && !o.userData.live && o.material.isMeshStandardMaterial && !o.material.isMeshPhysicalMaterial && o.onBeforeRender === THREE.Object3D.prototype.onBeforeRender) {
       const m = o.material, g = o.geometry, P = g.attributes.position;
       if ((kinOf(m) || m.onBeforeCompile === patchStation && !textured(m) && m.emissive.getHex() === 0) && !m.transparent && !m.flatShading && !m.alphaTest && !m.polygonOffset && m.depthWrite && m.visible && !station.userData.glowMats.includes(m) && !boardMats.includes(m) && Math.max(m.color.r, m.color.g, m.color.b) <= 1 && P && g.attributes.normal && !g.groups.length && g.drawRange.count === Infinity && !Object.keys(g.morphAttributes).length && Object.keys(m.defines || {}).every(d => d === 'STANDARD' || d === 'PALE')) {
-        const e = o.matrixWorld.elements, k = [where.uuid, kinOf(m), m.side, occluderMats.has(m) ? 1 : 0, o.castShadow ? 1 : 0, o.receiveShadow ? 1 : 0].join(); if (!by.has(k)) by.set(k, { where, m, list: [], cast: o.castShadow, recv: o.receiveShadow }); by.get(k).list.push(o); void e;
+        const e = o.matrixWorld.elements, k = [where.uuid, kinOf(m), m.side, occluderMats.has(m) ? 1 : 0, o.castShadow ? 1 : 0, o.receiveShadow ? 1 : 0, o.userData.reach || 0].join(); if (!by.has(k)) by.set(k, { where, m, list: [], cast: o.castShadow, recv: o.receiveShadow, reach: o.userData.reach }); by.get(k).list.push(o); void e;
       }
     }
     for (const c of o.children.slice()) go(c, where);
   };
   scene.updateMatrixWorld(true); go(scene, scene); let gone = 0; const v = new THREE.Vector3(), N3 = new THREE.Matrix3(), away = [];
-  for (const { where, m, list, cast, recv } of by.values()) {
+  for (const { where, m, list, cast, recv, reach } of by.values()) {
     if (list.length < 2) continue; let nv = 0, ni = 0; for (const o of list) { const g = o.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
     const P = new Float32Array(nv * 3), N = new Int8Array(nv * 4), C = new Uint16Array(nv * 4), R = new Uint8Array(nv * 4), U = kinOf(m).startsWith('roof') ? new Float32Array(nv * 2) : null, I = new Uint32Array(ni); let a = 0, b = 0;
     for (const o of list) {
@@ -10014,7 +10023,7 @@ function castAll(moving) {
       a += p.count; b += n0; gone++; o.layers.mask = 0; o.userData.shelved = o.userData.merged = true; if (!sight.has(o)) away.push(o);
     }
     const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.BufferAttribute(P, 3)); G.setAttribute('normal', new THREE.BufferAttribute(N, 4, true)); G.setAttribute('color', new THREE.BufferAttribute(C, 4, true)); G.setAttribute('aRM', new THREE.BufferAttribute(R, 4, true)); if (U) G.setAttribute('uv', new THREE.BufferAttribute(U, 2)); G.setIndex(new THREE.BufferAttribute(I, 1));
-    const M = new THREE.Mesh(G, castMat(m, occluderMats.has(m) ? 1 : 0)); M.castShadow = cast; M.receiveShadow = recv; M.userData.noFade = M.userData.noOcclude = true; M.name = 'cast'; where.add(M); M.updateMatrixWorld(true);
+    const M = new THREE.Mesh(G, castMat(m, occluderMats.has(m) ? 1 : 0)); M.castShadow = cast; M.receiveShadow = recv; M.userData.noFade = M.userData.noOcclude = true; M.userData.reach = reach; M.name = 'cast'; where.add(M); M.updateMatrixWorld(true);
   }
   for (const o of away) if (!o.children.length && o.parent) o.parent.remove(o);
   return gone;
@@ -10027,7 +10036,7 @@ function fuse(moving) {
     if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.visible && o.layers.mask === 1 && o.frustumCulled && !o.userData.live && !o.userData.shelf && o.material.isMaterial && o.onBeforeRender === THREE.Object3D.prototype.onBeforeRender && o.name !== 'cast') {
       const g = o.geometry, P = g.attributes.position, e = o.matrixWorld.elements, same = e.every((v, i) => Math.abs(v - (i % 5 ? 0 : 1)) < 1e-6), names = Object.keys(g.attributes).sort();
       if (same && P && P.array instanceof Float32Array && !g.groups.length && g.drawRange.count === Infinity && !Object.keys(g.morphAttributes).length && names.every(n => { const a = g.attributes[n]; return !a.isInterleavedBufferAttribute && !a.isInstancedBufferAttribute && a.usage === THREE.StaticDrawUsage && a.array && a.array.length >= a.count * a.itemSize && a.count === P.count; })) {
-        const k = [where.uuid, o.material.uuid, o.castShadow, o.receiveShadow, o.renderOrder, ...names.map(n => { const a = g.attributes[n]; return n + a.itemSize + a.array.constructor.name + a.normalized; })].join(); if (!by.has(k)) by.set(k, { where, list: [], names }); by.get(k).list.push(o);
+        const k = [where.uuid, o.material.uuid, o.castShadow, o.receiveShadow, o.renderOrder, o.userData.side || 0, o.userData.reach || 0, ...names.map(n => { const a = g.attributes[n]; return n + a.itemSize + a.array.constructor.name + a.normalized; })].join(); if (!by.has(k)) by.set(k, { where, list: [], names }); by.get(k).list.push(o);
       }
     }
     for (const c of o.children.slice()) go(c, where);
@@ -10037,7 +10046,7 @@ function fuse(moving) {
     if (list.length < 2) continue; const f = list[0]; let nv = 0, ni = 0; for (const o of list) { const g = o.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
     const G = new THREE.BufferGeometry(); for (const n of names) { const a0 = f.geometry.attributes[n], A = new a0.array.constructor(nv * a0.itemSize); let at = 0; for (const o of list) { const a = o.geometry.attributes[n]; A.set(a.array.length === a.count * a.itemSize ? a.array : a.array.subarray(0, a.count * a.itemSize), at); at += a.count * a.itemSize; } const b = a0.isFloat16BufferAttribute ? new THREE.Float16BufferAttribute(A, a0.itemSize) : new THREE.BufferAttribute(A, a0.itemSize, a0.normalized); b.array = A; G.setAttribute(n, b); }
     const I = new Uint32Array(ni); let a = 0, b = 0; for (const o of list) { const g = o.geometry, ix = g.index ? g.index.array : null, n0 = ix ? g.index.count : g.attributes.position.count; for (let i = 0; i < n0; i++) I[b + i] = a + (ix ? ix[i] : i); a += g.attributes.position.count; b += n0; }
-    G.setIndex(new THREE.BufferAttribute(I, 1)); const M = new THREE.Mesh(G, f.material); M.castShadow = f.castShadow; M.receiveShadow = f.receiveShadow; M.renderOrder = f.renderOrder; M.userData = { noFade: true, noOcclude: true }; M.name = 'fused'; where.add(M); M.updateMatrixWorld(true);
+    G.setIndex(new THREE.BufferAttribute(I, 1)); const M = new THREE.Mesh(G, f.material); M.castShadow = f.castShadow; M.receiveShadow = f.receiveShadow; M.renderOrder = f.renderOrder; M.userData = { noFade: true, noOcclude: true, reach: f.userData.reach }; M.name = 'fused'; where.add(M); M.updateMatrixWorld(true);
     for (const o of list) { gone++; if (sight.has(o)) { o.layers.mask = 0; o.userData.shelved = o.userData.merged = true; } else if (o.children.length) { o.layers.mask = 0; o.userData.shelved = o.userData.merged = true; } else o.parent.remove(o); }
   }
   return gone;
@@ -10057,7 +10066,7 @@ function poolsUpdate() {
     let dirty = false; const { list, state, mesh, at } = p;
     for (let i = 0; i < list.length; i++) {
       const b = list[i], s = b.sphere, d = c.distanceTo(s.center) - s.radius; let k = -1;
-      if (d < Math.min(far, b.reach * zoom)) { _ps2.center.copy(s.center); _ps2.radius = s.radius + 14; if (packAll || _pf.intersectsSphere(_ps2) || b.casts && box && d < 90 && t.distanceTo(s.center) - s.radius < box) k = at.length === 1 ? 0 : d < 24 * zoom ? 0 : d < 110 * zoom || at.length < 3 ? 1 : 2; }
+      if (d < Math.min(far, b.reach * zoom)) { _ps2.center.copy(s.center); _ps2.radius = s.radius + 14; if (packAll || _pf.intersectsSphere(_ps2) || b.casts && box && d < 90 && t.distanceTo(s.center) - s.radius < box) k = at.length === 1 ? 0 : d < 24 * zoom ? 0 : d < 110 * zoom || at.length < 3 ? 1 : d < 420 * zoom || at.length < 4 ? 2 : 3; }
       if (state[i] !== k) { state[i] = k; dirty = true; }
     }
     if (!dirty && !p.stale) continue; p.stale = false;
@@ -10090,7 +10099,7 @@ function block(im) {
   shelves.before = 0; shelves.after = 0; for (const g of all) { const a = g.attributes.position; if (!a) continue; shelves.before += a.count; weld(g); shelves.after += g.attributes.position.count; }
   const t1 = performance.now(); shelves.n = 0; const once = new Map(); for (const o of still) once.set(o.geometry, (once.get(o.geometry) || 0) + 1);
   for (const o of still) if (!o.userData.shelved && o.geometry.index && o.geometry.index.count > 2400 && once.get(o.geometry) === 1 && o.geometry.drawRange.count === Infinity && !o.geometry.groups.length && o.geometry.attributes.position.array instanceof Float32Array && o.onBeforeRender === THREE.Object3D.prototype.onBeforeRender && shelve(o)) shelves.n++;
-  { const by = new Map(); scene.updateMatrixWorld(true); for (const [im, near, low, far2 = low] of lodList) { const k = [im.material.uuid, near.uuid, low.uuid, far2.uuid, im.castShadow, im.parent.uuid].join(); if (!by.has(k)) by.set(k, { L: [near, low, far2], im, list: [] }); im.geometry = near; by.get(k).list.push(blockOf(im, [...Array(im.count).keys()], reachOf(im))); }
+  { const by = new Map(); scene.updateMatrixWorld(true); for (const [im, near, low, far2 = low, speck] of lodList) { const k = [im.material.uuid, near.uuid, low.uuid, far2.uuid, speck ? speck.uuid : '', im.castShadow, im.parent.uuid].join(); if (!by.has(k)) by.set(k, { L: speck ? [near, low, far2, speck] : [near, low, far2], im, list: [] }); im.geometry = near; by.get(k).list.push(blockOf(im, [...Array(im.count).keys()], reachOf(im))); }
     for (const { L, im, list } of by.values()) poolUp(list, L, im.material, im.parent, 'grades'); for (const [im] of lodList) im.parent.remove(im); lodList.length = 0; }
   for (const t of trains) for (const m of t.instanced) { const L = m.userData.lod; if (L) { m.userData.lod = L.map(shell); m.geometry = m.userData.lod[Math.max(0, L.indexOf(m.geometry))]; } else m.geometry = shell(m.geometry); }
   { const known = new Set([...lodList.map(l => l[0]), ...thin.map(l => l.im)]), L = []; const go = o => { if (moving.has(o) || o === skyGroup) return; if (o.isInstancedMesh && o.frustumCulled && !known.has(o) && !o.userData.live) L.push(o); for (const c of o.children) go(c); }; go(scene); shelves.blocks = 0; for (const o of L) if (block(o)) shelves.blocks++; }
