@@ -192,10 +192,15 @@ for b in B:
         continue
     ps = [(p, r) for p, r in pt if g.buffer(1).contains(p.centroid)] if b['parts'] else []
     if ps and max(r['height'] or 0 for _, r in ps) > 20:
-        for p, r in ps:
-            y0 = r['min_height'] or 0; y1 = r['height'] or (r['num_floors'] or 0) * 4 + 1
-            if y1 - y0 > 2 and p.area > 25: put(p.intersection(g.buffer(.5)), y0, y1 - y0, fam, seed, 1 if y1 > 45 else 0)
-        put(g, 0, min([r['height'] for _, r in ps if r['height'] and not r['min_height']] + [18]), fam, seed); continue
+        low = min([r['height'] for _, r in ps if r['height'] and not r['min_height']] + [18])
+        ps = sorted(((p.intersection(g.buffer(.5)), r['min_height'] or 0, r['height'] or (r['num_floors'] or 0) * 4 + 1) for p, r in ps), key=lambda q: -q[2]); up = shapely.Polygon()
+        for p, y0, y1 in ps:          # the higher part keeps the wall where two meet: never two walls in one place
+            if y0 < 1: p = p.difference(up.buffer(.05)); up = up.union(p)
+            if y1 - y0 > 2 and p.area > 25:
+                for q in polys(p): put(q, y0, y1 - y0, fam, seed, 1 if y1 > 45 else 0)
+        g = g.buffer(-.35, join_style='mitre').difference(up.buffer(.05)); g = max(polys(g) or [None], key=lambda q: q.area if q else 0)
+        if g is None or g.area < 30: continue
+        put(g, 0, low, fam, seed); continue
     if h > 75 and a > 1300: put(g, 0, 31, 6, seed); t = g.buffer(-5.5, join_style='mitre'); [put(q, 31, h - 31, fam, seed, 1) for q in sorted(polys(t), key=lambda q: -q.area)[:1]]
     else: put(g, 0, h, fam, seed, 1 if a > 160 else 0)
 print('prisms', len(OUT), 'corners', sum(len(o[0]) for o in OUT))

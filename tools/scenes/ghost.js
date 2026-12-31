@@ -1,14 +1,9 @@
-// a train whose bogies show but whose bodies do not: per sample, hide the bodies of each nearby train; if the picture stays the same while hiding the bogies changes it, something is wrong
-const img = {}, log = { n: 0, tested: 0, bad: [] }; const R = S.renderer, gl = R.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
-for (let i = 0; i < (globalThis.SEED || 0) * 37; i++) Math.random();
-S.selectType(globalThis.TYPE || 'komachi'); S.rig.manual = false; S.rig.free = false; S.run(4, 30); R.shadowMap.autoUpdate = false;
-const grab = () => { R.render(S.scene, S.camera); const a = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; }, diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 30) n++; return n; };
-const T0 = performance.now(); const fr = new S.THREE.Frustum(), M = new S.THREE.Matrix4();
-while (performance.now() - T0 < (globalThis.SECS || 55) * 1000 && log.bad.length < 3) {
-  S.run(.7, 20); log.n++; const c = S.camera; c.updateMatrixWorld(); fr.setFromProjectionMatrix(M.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse));
-  const near = S.trains.filter(t => t.group.visible && t.cars.some(q => q.position.distanceTo(c.position) < 60 && fr.containsPoint(q.position)));
-  if (!near.length) continue; let base = null;
-  for (const t of near) for (let k = 0; k + 1 < t.instanced.length; k += 3) { const body = t.instanced[k], gear = t.instanced[k + 1]; base = base || grab(); gear.visible = false; const g = diff(base, grab()); gear.visible = true; if (g < 25) continue; body.visible = false; const b = diff(base, grab()); body.visible = true; log.tested++;
-    if (b < g * .5) { const m = body.instanceMatrix.array, e = gear.instanceMatrix.array; log.bad.push({ t: +S.now.toFixed(1), take: S.cine.take && S.cine.take.kind, type: t.typeKey, line: t.line, state: t.state, g, b, cab: t.cabCar, lod: gear.geometry === gear.userData.lod[1], cut: S.cutU.uCutK.value, body: [m[0], m[5], m[12], m[13], m[14]].map(v => +v.toFixed(2)), gear: [e[0], e[5], e[12], e[13], e[14]].map(v => +v.toFixed(2)), car0: t.cars[0].position.toArray().map(v => +v.toFixed(1)), occ: [].concat(body.material).map(q => q.defines && 'OCCLUDER' in q.defines), bs: [body.boundingSphere.radius, gear.boundingSphere.radius].map(v => +v.toFixed(1)), frustumCulled: body.frustumCulled }); img['bad' + log.bad.length] = R.domElement.toDataURL('image/jpeg', .9); R.render(S.scene, c); img['bad' + log.bad.length] = R.domElement.toDataURL('image/jpeg', .9); } }
-}
-return { img, log };
+const img={},log={};S.setTod(0);S.rig.shot='auto';S.selectType('yamanote');for(let i=0;i<200;i++){S.run(.5,20);const f=S.follow;if(f&&f.typeKey==='yamanote'&&f.speed>6&&Math.abs(f.cars[0].position.z)<330)break;}
+const t=S.follow;S.rig.manual=true;S.rig.trans=null;S.camera.fov=50;S.camera.updateProjectionMatrix();log.t=t.id||t.typeKey;
+const put=(dx,dy,dz)=>{const p=t.cars[0].position;S.controls.target.set(p.x,p.y+2,p.z);S.camera.position.set(p.x+dx,p.y+dy,p.z+dz);S.rig.hasCarry=false;S.rig.lastTouch=S.now;};
+const V={w:[-190,45,30],e:[230,80,-30],far:[-380,170,120],n:[-90,20,-130]};const wait=ms=>new Promise(r=>setTimeout(r,ms));
+for(const k in V){put(...V[k]);S.run(.3,30);await wait(k==='w'?9000:300);for(let i=0;i<8;i++){put(...V[k]);S.run(.2,30);}S.camera.updateMatrixWorld();S.updateSunShadow();S.renderer.shadowMap.needsUpdate=true;S.renderer.render(S.scene,S.camera);img[k]=S.renderer.domElement.toDataURL('image/jpeg',.9);log[k]=[S.cutSet.on,+S.camera.near.toFixed(2),S.camera.position.toArray().map(v=>Math.round(v)),S.follow===t];}
+// under the ground from everywhere: the view goes down for two seconds at a hundred places
+S.rig.manual=false;let low=1e9,at=null,n=0;const C=S.controls,cam0=S.camera;S.rig.free=true;S.run(.2,30);log.free=S.rig.free;
+for(let i=0;i<120;i++){const x=-600+((i*0.618)%1)*1200,z=-1000+((i*0.324)%1)*2000,y=30;C.target.set(x+8,y-60,z+8);cam0.position.set(x,y,z);S.run(.05,30);for(let k=0;k<12;k++){cam0.position.y-=6;C.target.y-=6;S.run(1/15,30);}const p=cam0.position,e=S.corridorEdges?S.corridorEdges(p.z):null,on=e&&p.x>e.left&&p.x<e.right;const fl=on?8.5:-2.6;if(p.y-fl<low){low=p.y-fl;at=[p.x|0,+p.y.toFixed(1),p.z|0,on];}if(p.y<(on&&p.y>3?9.5:-1.5))n++;}
+log.under={n,low:+low.toFixed(2),at};return{img,log};
