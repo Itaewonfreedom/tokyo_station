@@ -1,0 +1,8 @@
+// the layered shadows against the whole map drawn anew, in the same instant
+while(document.getElementById("overlay").classList.contains("loading"))await new Promise(r=>setTimeout(r,200));
+const log={d:[]},img={};S.setTod(0);S.run(5,20);const R=S.renderer,gl=R.getContext(),W=gl.drawingBufferWidth,H=gl.drawingBufferHeight,rd=()=>{const b=new Uint8Array(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,b);return b};let now=performance.now()+1e5;
+for(const [n,ty,lo,hi] of [['yard','yamanote',150,300],['far','keihin',300,900],['shink','tohoku',150,500],['plat','yamanote',0,60]]){let t;for(let i=0;i<1500;i++){S.run(.2,20);t=S.trains.find(q=>q.group.visible&&q.typeKey===ty&&q.speed>(n==='plat'?-1:8)&&Math.abs(q.cars[1].position.z)>=lo&&Math.abs(q.cars[1].position.z)<hi);if(t)break;}if(!t){log.d.push(n+' -');continue}
+ for(let i=0;i<9;i++){const c=t.cars[1].position;S.rig.manual=true;S.rig.lastTouch=S.now;S.rig.hasCarry=false;S.camera.position.set(c.x-16,c.y+15,c.z+18);S.controls.target.set(c.x,c.y,c.z);S.camera.lookAt(c.x,c.y,c.z);now+=17;S.animate(now);}
+ const a=rd();img[n]=R.domElement.toDataURL('image/jpeg',.85);R.shadowMap.needsUpdate=true;R.render(S.scene,S.camera);const b=rd();R.shadowMap.needsUpdate=false;let k=0;for(let i=0;i<a.length;i+=4)if(Math.abs(a[i]-b[i])>10)k++;
+ for(const g of S.trains)g.group.visible=false;const v=S.trains.map(()=>1);R.shadowMap.needsUpdate=true;R.render(S.scene,S.camera);log.d.push(n+' off '+(100*k/(W*H)).toFixed(3)+'% z'+(t.cars[1].position.z|0));for(const g of S.trains)g.group.visible=g.state!=='wait';}
+log.p=[S.shadowPass.full,S.shadowPass.light];return{log,img};

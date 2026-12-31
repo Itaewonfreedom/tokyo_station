@@ -4434,7 +4434,7 @@ const cityFar = new THREE.Group();
     for (const k in KINDS) {
       const n = cars.filter(v => v.kind === k).length; if (!n) continue;
       for (const lo of [0, 1, 2]) {
-        const m = new THREE.InstancedMesh(vehicleGeo(k, lo), vehMat, n); m.setColorAt(0, c); m.castShadow = !lo; m.receiveShadow = true; m.frustumCulled = false; m.userData.noFade = m.userData.noOcclude = true; cityNear.add(m); fleet[k + lo] = m;
+        const m = new THREE.InstancedMesh(vehicleGeo(k, lo), vehMat, n); m.setColorAt(0, c); m.castShadow = !lo; m.userData.mover = true; m.receiveShadow = true; m.frustumCulled = false; m.userData.noFade = m.userData.noOcclude = true; cityNear.add(m); fleet[k + lo] = m;
       }
     }
     // light thrown on the road by the headlamps: one soft patch per vehicle, only after dark
@@ -8132,7 +8132,7 @@ const qualities = {
    the time there is: a phone that works at its limit gets hot, and then slows down to a third.
    In play, once a second: how many frames were drawn. Under 50 for two seconds and the picture gives something up, one step
    at a time (far under: at once, and as much as it takes); with room to spare it takes the last step back, and waits longer
-   each time that turns out to be too early. It never goes above the measured size. The steps, written as letters:
+   each time that turns out to be too early. Where that was too careful it gets sharper by and by, until a step proves too much. The steps, written as letters:
      g  fewer pixels, never below a floor at which it looks soft (then no bloom, plain ground textures)
      c  shadows redrawn less often, people drawn less far, nearer haze, no wires and small props, crowd and traffic moved
         every other frame
@@ -8144,9 +8144,9 @@ const qualities = {
 const gov = (() => {
   const FOG = [1, 1, 0.78, 0.6], REACH = [1, 0.6, 0.4, 0.3], SKIP = [1, 3, 6, 6], CMAX = FOG.length - 1, DOWN = { high: 'med', med: 'low' }, UP = { low: 'med', med: 'high' }, STEP = 0.87, BUDGET = 9;
   const st = { fps: 0, sim: 0, cap: 0, g: 0, c: 0, target: 50, log: [], ms: 0, px0: 0, cal: null };
-  let steps = '', acc = 0, n = 0, sim = 0, last = 0, hold = 3, low = 0, good = 0, wait = 10, spike = false, skip = 0, raised = -1e9, clock = 0, probe = null, probedAt = -1e9, trial = null, dead = {}, restTill = 0, base0 = null, hurt = false;
+  let steps = '', acc = 0, n = 0, sim = 0, last = 0, hold = 3, low = 0, good = 0, wait = 10, spike = false, skip = 0, raised = -1e9, clock = 0, probe = null, probedAt = -1e9, trial = null, dead = {}, restTill = 0, base0 = null, hurt = false, proved = 0, climbed = -1e9, lid = 9;
   const live = () => prefs.smooth !== false && (!/[?&]debug\b/.test(location.search) || window.__gov);
-  const top = () => Math.min(devicePixelRatio, hurt || currentQuality === 'low' ? 1.5 : 2), floor = () => Math.min(qualities[currentQuality].px, devicePixelRatio >= 2 ? 1.1 : devicePixelRatio * 0.6);
+  const top = () => Math.min(devicePixelRatio, lid, hurt || currentQuality === 'low' ? 1.5 : 2), floor = () => Math.min(qualities[currentQuality].px, devicePixelRatio >= 2 ? 1.1 : devicePixelRatio * 0.6);
   const sharp = () => st.px0 ? Math.max(floor(), Math.min(st.px0, top())) : Math.min(qualities[currentQuality].px, top());
   const count = (k, s = steps) => s.split(k).length - 1, pxOf = s => Math.max(floor(), sharp() * STEP ** count('g', s));
   // one step further down of this kind, or null
@@ -8157,11 +8157,13 @@ const gov = (() => {
     scene.fog.far = Q.fogFar * FOG[st.c]; crowdReach = (currentQuality === 'low' ? 25600 : 72900) * REACH[st.c]; farAt.set(1e6, 0, 0); farTick = 0;
     detailGroup.visible = Q.detail && st.c < 3; stationU.uRich.value = Q.detail && st.g < 5 ? 1 : 0;
   }
-  const keep = () => savePref('perf', { v: 4, base: prefs.quality || '', q: currentQuality, steps, at: Date.now(), ...(hurt && { hurt }) });
+  const keep = () => savePref('perf', { v: 5, base: prefs.quality || '', q: currentQuality, steps, at: Date.now(), px: st.px0, ...(hurt && { hurt }) });
   function change(next, why) { steps = next; apply(); keep(); hold = 1; low = good = 0; skip = 3; st.log.push([+clock.toFixed(0), why, currentQuality, steps, +st.fps.toFixed(0)].join(' ')); if (st.log.length > 40) st.log.shift(); }
   function worsen() {
     if (clock < restTill) return;
     if (clock - raised < 14) wait = Math.min(300, wait * 2);
+    // it was sharpened a moment ago, and that was too much: back, and no further today
+    if (clock - climbed < 30 && !steps) { climbed = -1e9; st.px0 = lid = Math.max(floor(), st.px0 / 1.1); change('', 'too sharp'); return; }
     let base = steps;
     if (trial) { if (st.fps > trial.fps * 1.04) trial = null; else if (trial.n >= 3 || !lower(steps, trial.kind)) { dead[trial.kind] = true; base = trial.from; trial = null; } }
     // the simulation is timed by itself: drawing calls also take long when it is the graphics chip that is behind
@@ -8188,6 +8190,8 @@ const gov = (() => {
       if (steps) { raised = clock; change(steps.slice(0, -1), 'up'); hold = 2; }
       // the preset had gone down: back up (while its shaders are still those with shadows, nothing has to be built)
       else if (!hurt && base0 && currentQuality !== base0 && (qualities[currentQuality].shadows || gov.flat)) { raised = clock; currentQuality = UP[currentQuality]; gov.flat = 0; easeQuality(currentQuality); change('gg', 'preset up'); hold = 4; }
+      // the measurement was on the careful side: sharper, a little at a time
+      else if (st.px0 && !hurt && pxOf('') < Math.min(1.9, top()) * 0.98) { climbed = clock; st.px0 = Math.min(1.9, top(), pxOf('') * 1.1); change('', 'sharper'); hold = 2; }
     }
   }
   return {
@@ -8197,9 +8201,9 @@ const gov = (() => {
     // milliseconds per picture at two sizes, per view: what each takes whatever its size, and what the pixels add
     calibrate() {
       const lo = floor(), hi = Math.max(lo * 1.3, Math.min(qualities[currentQuality].px, top())); let px0 = 9, ms = 0; st.cal = [];
-      for (const v of HEAVY) { const A = bench(v, lo, 4), B = bench(v, hi, 4), b = Math.max(1e-3, (B - A) / (hi * hi - lo * lo)), a = Math.max(0, A - b * lo * lo); st.cal.push([+a.toFixed(1), +b.toFixed(1)]); px0 = Math.min(px0, Math.sqrt(Math.max(0, BUDGET - a) / b)); }
-      if (live()) st.px0 = Math.max(lo, Math.min(top(), px0)); for (const [a, b] of st.cal) ms = Math.max(ms, a + b * pxOf('') ** 2); st.ms = ms;
-      if (live() && !steps) { const a = Math.max(...st.cal.map(c => c[0])); if (a > BUDGET) steps = a > 1.6 * BUDGET ? 'cc' : 'c'; }          // the shapes alone take too long: fewer of them from the start
+      for (const v of HEAVY) { const A = bench(v, lo, 5, { warm: 180 }), B = bench(v, hi, 5),          // (a phone's chip takes a moment to wake up)
+        b = Math.max(1e-3, (B - A) / (hi * hi - lo * lo)), a = Math.max(0, A - b * lo * lo); st.cal.push([+a.toFixed(1), +b.toFixed(1)]); px0 = Math.min(px0, Math.sqrt(Math.max(0, BUDGET - a) / b)); }
+      if (live()) st.px0 = Math.max(lo, Math.min(top(), Math.max(px0, proved))); for (const [a, b] of st.cal) ms = Math.max(ms, a + b * pxOf('') ** 2); st.ms = ms;
       apply(); fitDue = true;
     },
     // true: draw nothing this time, the screen itself is being timed
@@ -8214,12 +8218,12 @@ const gov = (() => {
       if (d > 250 && !spike) { spike = true; return; } spike = false;                   // … nor does a single hitch
       acc += d; n++; sim += ms; if (acc >= 1000) second();
     },
-    reset() { hurt = false; base0 = currentQuality; steps = ''; st.cap = 0; probedAt = -1e9; trial = null; dead = {}; restTill = 0; wait = 10; hold = 3; low = good = 0; savePref('perf', null); },
+    reset() { hurt = false; lid = 9; proved = 0; climbed = -1e9; base0 = currentQuality; steps = ''; st.cap = 0; probedAt = -1e9; trial = null; dead = {}; restTill = 0; wait = 10; hold = 3; low = good = 0; savePref('perf', null); },
     // the graphics chip gave up: next time a good deal lighter
     lighter() { const q = DOWN[currentQuality] || 'low'; hurt = true; steps = q === currentQuality ? 'ggcc' : 'g'; currentQuality = q; keep(); },
     // what this phone settled on last time
-    recall() { base0 = currentQuality; const p = prefs.perf; if (!p || p.v !== 4 || !live() && !p.hurt || p.base !== (prefs.quality || '') || Date.now() - p.at > 14 * 864e5 || !qualities[p.q] || !/^[gc]*$/.test(p.steps)) return;
-      hurt = !!p.hurt; if (p.q !== currentQuality && !hurt) return;          // it had gone down a preset: start afresh, perhaps it was only hot
+    recall() { base0 = currentQuality; const p = prefs.perf; if (!p || p.v !== 5 || !live() && !p.hurt || p.base !== (prefs.quality || '') || Date.now() - p.at > 14 * 864e5 || !qualities[p.q] || !/^[gc]*$/.test(p.steps)) return;
+      hurt = !!p.hurt; if (p.q === currentQuality && !hurt && p.px > 0 && p.px < 4) proved = p.px * 0.95; if (p.q !== currentQuality && !hurt) return;          // it had gone down a preset: start afresh, perhaps it was only hot
       currentQuality = p.q; if (hurt || Date.now() - p.at < 18e5) steps = p.steps; },
   };
 })();
@@ -10164,14 +10168,36 @@ function updateSunShadow() {
   }
   LIGHT_R.crossVectors(_up, curSun).normalize();
   LIGHT_U.crossVectors(curSun, LIGHT_R).normalize();
-  const texel = (2 * cam.right) / sun.shadow.mapSize.x;
-  const t = controls.target;
-  const a = Math.round(t.dot(LIGHT_R) / texel) * texel;
-  const b = Math.round(t.dot(LIGHT_U) / texel) * texel;
-  const c = t.dot(curSun);
-  _sc.set(0, 0, 0).addScaledVector(LIGHT_R, a).addScaledVector(LIGHT_U, b).addScaledVector(curSun, c);
+  // the box stays where it is until what we look at nears its side; then it moves on, a little ahead
+  const t = controls.target, a0 = t.dot(LIGHT_R), b0 = t.dot(LIGHT_U), c0 = t.dot(curSun), X = sunBox, m = want * 0.17, da = a0 - X.a, db = b0 - X.b;
+  if (X.want === want && Math.abs(da) < m && Math.abs(db) < m && Math.abs(c0 - X.c) < 60 && X.sun.dot(curSun) > 0.999996) return;
+  const on = X.want === want && Math.abs(da) < 2 * m && Math.abs(db) < 2 * m ? 0.6 : 0, texel = (2 * want) / sun.shadow.mapSize.x;
+  X.a = Math.round((a0 + on * da) / texel) * texel; X.b = Math.round((b0 + on * db) / texel) * texel; X.c = c0; X.want = want; X.sun.copy(curSun); X.moved = true; X.n = (X.n || 0) + 1;
+  _sc.set(0, 0, 0).addScaledVector(LIGHT_R, X.a).addScaledVector(LIGHT_U, X.b).addScaledVector(curSun, c0);
   sun.target.position.copy(_sc);
   sun.position.copy(_sc).addScaledVector(curSun, 380);
+}
+const sunBox = { a: 1e9, b: 0, c: 0, want: 0, sun: new THREE.Vector3(), moved: true, age: 0 };
+/* ---------- shadows in two layers ----------
+   Buildings, platforms and trees throw the same shadow from one frame to the next: it is drawn once for as long as the box
+   above stands still, and kept. What moves, the trains and the cars, is drawn over a copy of it for every single picture,
+   so its shadow runs as smoothly as it does itself, for a small part of what the whole map cost every other frame. */
+const shadowPass = { live: false, kept: null, full: 0, light: 0 };
+{
+  const SM = renderer.shadowMap, draw = SM.render; let movers = null; const only = { visible: true, layers: { test: () => false }, children: [] };
+  const copy = (A, B) => { const gl = renderer.getContext(), st = renderer.state, fb = q => renderer.properties.get(q).__webglFramebuffer; if (!fb(B)) renderer.setRenderTarget(B); st.setScissorTest(false); st.bindFramebuffer(gl.READ_FRAMEBUFFER, fb(A)); st.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fb(B)); gl.blitFramebuffer(0, 0, A.width, A.height, 0, 0, B.width, B.height, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST); st.bindFramebuffer(gl.READ_FRAMEBUFFER, null); };
+  SM.render = function (lights, sc, cam) {
+    if (!SM.enabled || !SM.autoUpdate && !SM.needsUpdate && !shadowPass.live) return;
+    if (sc !== scene || lights.length !== 1 || lights[0] !== sun) { draw.call(SM, lights, sc, cam); return; }
+    if (!movers) { movers = trains.map(t => t.group); scene.traverse(o => { if (o.userData.mover) movers.push(o); }); }
+    let map = sun.shadow.map, K = shadowPass.kept; const back = renderer.getRenderTarget();
+    if (SM.autoUpdate || SM.needsUpdate || !map || !K || K.width !== map.width) {
+      const was = movers.map(o => o.visible); for (const o of movers) o.visible = false; SM.needsUpdate = true; draw.call(SM, lights, sc, cam); movers.forEach((o, i) => { o.visible = was[i]; }); map = sun.shadow.map; shadowPass.full++;
+      if (shadowPass.live) { if (!K || K.width !== map.width) { if (K) K.dispose(); K = shadowPass.kept = new THREE.WebGLRenderTarget(map.width, map.height, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); } copy(map, K); }
+    } else copy(K, map);
+    only.children = movers; const clear = renderer.clear; renderer.clear = () => {}; SM.needsUpdate = true; try { draw.call(SM, lights, only, cam); } finally { renderer.clear = clear; } shadowPass.light++;
+    SM.needsUpdate = false; renderer.setRenderTarget(back);
+  };
 }
 
 /* ---------- night bloom (high preset only) ----------
@@ -10285,8 +10311,7 @@ document.addEventListener('visibilitychange', () => {
 // early, which made a 60 Hz screen stutter down towards 30–40 fps.
 let lastFrame = performance.now(), frameAcc = 0, rafId = 0;
 const MIN_FRAME_MS = 1000 / 60, FRAME_TOL_MS = 1.6;
-const shadowAt = new THREE.Vector3();
-let shadowTick = 0, timeScale = 1, uiAcc = 0;   // debug fast-forward (?debug → __sim.timeScale)
+let timeScale = 1, uiAcc = 0;   // debug fast-forward (?debug → __sim.timeScale)
 const HEAVY = [[-20, 24, 330, 0, 9, 200, 50], [-137, 14, 120, -80, 6, 10, 55]];
 let framesDrawn = 0;
 /* the time one picture takes, all of it: reading a pixel back makes the page wait until the chip has really finished.
@@ -10296,8 +10321,8 @@ function bench(v, px, n = 4, how = {}) {
   const gl = renderer.getContext(), keepP = camera.position.clone(), keepQ = camera.quaternion.clone(), keepF = camera.fov, auto = renderer.shadowMap.autoUpdate;
   if (v) { camera.position.set(v[0], v[1], v[2]); camera.lookAt(v[3], v[4], v[5]); camera.fov = v[6] * (camera.aspect < 1 ? 1.3 : 1); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); farAt.set(1e6, 0, 0); farTick = 0; cullFar(); }
   if (px) renderer.setDrawingBufferSize(window.innerWidth, window.innerHeight, px);
-  renderer.shadowMap.autoUpdate = false; const draw = i => { renderer.shadowMap.needsUpdate = renderer.shadowMap.enabled && !gov.flat && !how.still && !(i & 1); (how.draw || (() => renderer.render(scene, camera)))(i); const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, _px); return t; };
-  draw(0); draw(1); const t0 = performance.now(); let js = 0, m = 0; for (; m < n; m++) { const t = performance.now(); js += draw(m) - t; if (performance.now() - t0 > 400) { m++; break; } }
+  renderer.shadowMap.autoUpdate = false; let first = true; const draw = i => { shadowPass.live = renderer.shadowMap.enabled && !gov.flat && nightBlend < 1 && !how.still; renderer.shadowMap.needsUpdate = shadowPass.live && (first || !!how.anew); first = false; (how.draw || (() => renderer.render(scene, camera)))(i); shadowPass.live = false; const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, _px); return t; };
+  const w0 = performance.now(); do draw(0); while (performance.now() - w0 < (how.warm || 0)); draw(1); const t0 = performance.now(); let js = 0, m = 0; for (; m < n; m++) { const t = performance.now(); js += draw(m) - t; if (performance.now() - t0 > 400) { m++; break; } }
   const ms = (performance.now() - t0) / m; benchOf.js = js / m;
   camera.position.copy(keepP); camera.quaternion.copy(keepQ); camera.fov = keepF; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); farAt.set(1e6, 0, 0); farTick = 0; renderer.shadowMap.autoUpdate = auto; renderer.shadowMap.needsUpdate = true; fitDue = true;
   return ms;
@@ -10309,10 +10334,10 @@ async function benchAll(say) {
   const row = async (name, ...a) => { const ms = Math.min(bench(...a), bench(...a)); out.push(f(ms) + f(benchOf.js) + '  ' + name); say(out.join('\n')); await rest(60); return ms; };
   const hide = async (list, fn) => { const v = list.map(o => o.visible); for (const o of list) o.visible = false; await fn(); list.forEach((o, i) => { o.visible = v[i]; }); };
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-  out.push('TOKYO BENCH 108', (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') + ' ' + window.innerWidth + 'x' + window.innerHeight + ' @' + devicePixelRatio, `${live.toFixed(0)} FPS ${currentQuality} ${was0.toFixed(2)}x ${gov.steps || '-'}${gov.hurt ? ' R' : ''} sim ${gov.st.sim.toFixed(1)} cap ${gov.st.cap.toFixed(0)}`, 'cal ' + JSON.stringify(gov.st.cal), '    ms    js');
+  out.push('TOKYO BENCH 109', (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') + ' ' + window.innerWidth + 'x' + window.innerHeight + ' @' + devicePixelRatio, `${live.toFixed(0)} FPS ${currentQuality} ${was0.toFixed(2)}x ${gov.steps || '-'}${gov.hurt ? ' R' : ''} sim ${gov.st.sim.toFixed(1)} cap ${gov.st.cap.toFixed(0)}`, 'cal ' + JSON.stringify(gov.st.cal), '    ms    js');
   await row('empty', null, px, 4, { still: 1, draw: () => R.clear() });
   await row('yard 1.1x', Y, 1.1); await row('yard ' + X, Y, px); if (devicePixelRatio > 2.3) await row('yard 2.4x', Y, 2.4);
-  await row('yard, shadows kept', Y, px, 4, { still: 1 }); await row('platform ' + X, D, px); await row('street ' + X, HEAVY[1], px); await row('as seen now', null, px);
+  await row('yard, shadows kept', Y, px, 4, { still: 1 }); await row('yard, all shadows anew', Y, px, 4, { anew: 1 }); await row('platform ' + X, D, px); await row('street ' + X, HEAVY[1], px); await row('as seen now', null, px);
   { const m = new THREE.MeshBasicMaterial({ color: 0x888888 }); scene.overrideMaterial = m; await row('yard, shapes only', Y, px, 4, { still: 1 }); await row('platform, shapes only', D, px, 4, { still: 1 }); scene.overrideMaterial = null; m.dispose(); }
   { const k = stationU.uRich.value; stationU.uRich.value = 0; await row('yard, plain ground', Y, px); stationU.uRich.value = k; }
   await hide(trains.map(t => t.group), () => row('platform, no trains', D, px)); { const l = scene.children.filter(o => o.isInstancedMesh || o.isGroup && o !== skyGroup); await hide(l, () => row('platform, no instances', D, px)); }
@@ -10337,13 +10362,10 @@ function animate(now = performance.now()) {
   if (held) return;
   if (fitDue) fit();
   updateSunShadow();
-  // the shadow map is drawn anew every other frame: always on the medium preset, on the high one while no train is moving fast nearby
-  // (a shadow half a metre behind its train would show; one of somebody strolling does not)
-  const brisk = gov.every < 2 && currentQuality !== 'med' && trains.some(t => t.group.visible && t.speed > 4 && t.cars.some(c => Math.abs(c.matrixWorld.elements[14] - camera.position.z) + Math.abs(c.matrixWorld.elements[12] - camera.position.x) < 140));
   if (gov.flat) { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = !sun.shadow.map; if (sun.shadow.map && gov.flat === 1) { emptyShadows(); gov.flat = 2; } }
   else if (nightBlend === 1) renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;      // nothing casts one
-  else if (!brisk) { renderer.shadowMap.autoUpdate = false; if (++shadowTick > gov.every || shadowAt.distanceToSquared(camera.position) > 144) { renderer.shadowMap.needsUpdate = true; shadowTick = 0; } shadowAt.copy(camera.position); } else renderer.shadowMap.autoUpdate = true;
-  present(dt); framesDrawn++; gov.frame(now, simMs);
+  else { renderer.shadowMap.autoUpdate = false; shadowPass.live = true; if (sunBox.moved || ++sunBox.age > 200) { renderer.shadowMap.needsUpdate = true; sunBox.moved = false; sunBox.age = 0; } }
+  present(dt); shadowPass.live = false; framesDrawn++; gov.frame(now, simMs);
 }
 function present(dt) {
   if (fitDue) fit();
@@ -10389,7 +10411,7 @@ if (/[?&]debug\b/.test(location.search)) window.__sim = { occluderMeshes, statio
     ui.refresh();
   },
   get now() { return simNow; },
-  cutSet, setCut, occluderMats, gov, bench, benchAll, shelves, shelve, weld, full, rig, cine, makePeople, makeLook, selectType, departPress, pickTrain, onTap, boarded, blocks,
+  sunBox, shadowPass, cutSet, setCut, occluderMats, gov, bench, benchAll, shelves, shelve, weld, full, rig, cine, makePeople, makeLook, selectType, departPress, pickTrain, onTap, boarded, blocks,
   buildTrain, layoutStraight, envMaps, CAR_GAP, DECK, updateSunShadow, updateCut, sun,
   setNight(v) { tod = v ? 2 : 0; nightBlend = v ? 1 : 0; duskBlend = 0; },
   setTod(v) { tod = v; nightBlend = v === 2 ? 1 : 0; duskBlend = v === 1 ? 1 : 0; },
