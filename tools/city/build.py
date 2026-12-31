@@ -73,6 +73,18 @@ UNDER.sort(key=lambda u: -u[2]); ok = []
 for u in UNDER:          # the arches need some wall between them; nothing under the platforms
     z = (N[u[0]][1] + N[u[1]][1]) / 2
     if abs(z) > 230 and abs(z) < 1235 and all(abs(z - (N[o[0]][1] + N[o[1]][1]) / 2) > (u[2] + o[2]) / 2 + 26 for o in ok): ok.append(u); keep.append((u[0], u[1], u[2], u[3]))
+fixed = {q for u in ok for q in u[:2]} | {min(range(len(N)), key=lambda q: math.dist(N[q], p)) for p in HAND['ports']}
+while True:          # two crossings a few steps apart are one
+    dg = collections.Counter(q for e in keep for q in e[:2]); short = [(math.dist(P(e[0]), P(e[1])), i) for i, e in enumerate(keep) if (e[0], e[1]) not in {(u[0], u[1]) for u in ok} and not (e[0] in fixed and e[1] in fixed)]; short = [(d, i) for d, i in short if d < (6 if min(dg[keep[i][0]], dg[keep[i][1]]) < 3 else 17)]
+    if not short: break
+    d, i = min(short); a, b, *_ = keep[i]
+    if b in fixed: a, b = b, a
+    if a not in fixed: N[a] = [round((N[a][0] * dg[a] + N[b][0] * dg[b]) / (dg[a] + dg[b]), 1), round((N[a][1] * dg[a] + N[b][1] * dg[b]) / (dg[a] + dg[b]), 1)]
+    seen_, out = set(), []
+    for e in keep:
+        e = (a if e[0] == b else e[0], a if e[1] == b else e[1], *e[2:])
+        if e[0] != e[1] and tuple(sorted(e[:2])) not in seen_: seen_.add(tuple(sorted(e[:2]))); out.append(e)
+    keep = out
 under_e = {(u[0], u[1]) for u in ok}; UNDER = sorted([round(N[a][1], 1), round(N[b][1], 1), round(w, 1)] for a, b, w, k in ok); edges = keep
 houses_raw = []
 KK = ['北有楽ビル', '中有楽ビル', '南有楽ビル', '西京橋ビル', '紺屋ビル', '東京橋ビル', '西銀座', '南数寄屋ビル', '山下ビル']
@@ -127,7 +139,8 @@ def height(b, a):
     else: f = 9 + r * 5 + (r > .85) * 8
     if south: f = max(f, 5 + r * 6)
     if palace.contains(b['g'].centroid) or b['c'] in ('public', 'hospital', 'school', 'museum') and a < 3000: f = 2 + r * 2.5 if palace.contains(b['g'].centroid) else 4 + r * 2
-    return round(f) * 3.7 + 1.5
+    q = shapely.get_coordinates(shapely.minimum_rotated_rectangle(b['g'])); thin = min(math.dist(q[0], q[1]), math.dist(q[1], q[2]))
+    return max(5, min(round(f) * 3.7 + 1.5, thin * 5.2))          # nothing on a plot like that stands taller
 def family(b, h, a):          # curtain 0 stone 1 ribbon 2 fins 3 tile 4 frame 5 podium 6
     nm = NAMED.get(b['n']); r = rand(b['id'] + 'f')
     if nm and len(nm) > 1 and nm[1] is not None: return nm[1]
@@ -191,6 +204,27 @@ HOUSE = shapely.union_all(done)
 back = RAIL.buffer(7.5); rest = W.difference(shapely.union_all([ROAD, water.buffer(.6), back, FORE]))
 lawn = shapely.union_all([green, palace.difference(shp(next(r for r in LU if (r['names'] or {}).get('primary') == '皇居前広場')['geometry']))]).intersection(rest).difference(HOUSE.buffer(.5)); pave = rest.difference(lawn)
 sites = shapely.union_all(site).intersection(pave).difference(HOUSE.buffer(1)); pave = pave.difference(sites)
+# ---- car parks in the open, and trees where a pavement widens into a square
+lots, bays = [], []
+for x in table('infrastructure', ['class', 'geometry']):
+    if x['class'] != 'parking' or not shapely.from_wkb(x['geometry']).geom_type.endswith('Polygon'): continue
+    q = shp(x['geometry']); 
+    if not q.intersects(W) or not 90 < q.area < 9000 or q.intersection(HOUSE).area > .3 * q.area: continue
+    q = q.intersection(pave).difference(HOUSE.buffer(.8)); q = max(polys(q) or [None], key=lambda v: v.area if v else 0)
+    if q is None or q.area < 80: continue
+    lots.append(q); c = shapely.get_coordinates(shapely.minimum_rotated_rectangle(q)); u, v = c[1] - c[0], c[2] - c[1]
+    if np.hypot(*u) < np.hypot(*v): u, v = v, u
+    L, B_ = np.hypot(*u), np.hypot(*v); u, v = u / L, v / B_; o = c.mean(0) if False else np.array(q.centroid.coords[0]) * 0 + (c[0] + c[2]) / 2; rows = [-B_ / 2 + 2.9 + 16.4 * i + d for i in range(9) for d in (0, 10.6)]; rows = [r_ for r_ in rows if r_ < B_ / 2 - 2.4]
+    for n, r_ in enumerate(rows):
+        for i in range(int((L - 2) // 2.55)):
+            p = o + u * (-L / 2 + 1 + 2.55 * (i + .5)) + v * r_; t = shapely.Point(*p).buffer(2.3)
+            if q.buffer(.4).contains(t): h = v if n % 2 else -v; bays.append((p[0], p[1], math.atan2(h[0], h[1])))
+LOT = shapely.union_all(lots) if lots else shapely.Point(1e6, 1e6); spots = []
+gx, gz = np.meshgrid(np.arange(X0 + 5, X1, 8.5), np.arange(Z0 + 5, Z1, 8.5)); gx = gx + (np.sin(gz * 12.9 + gx * 7.7) * 1.9); gz = gz + np.sin(gx * 5.1 + gz * 3.3) * 1.9; pt_ = shapely.points(gx.ravel(), gz.ravel()); shapely.prepare(pave); pt_ = pt_[shapely.contains(pave, pt_)]
+HT, RT = STRtree(done), STRtree([street(e) for e in edges]); solid = STRtree([shapely.box(a, c, b, d) for a, b, c, d in HAND['buildings'] + HAND['ground']]); wt = STRtree(polys(water))
+for q in pt_:
+    if HT.geometries[HT.nearest(q)].distance(q) > 5.2 and RT.geometries[RT.nearest(q)].distance(q) > 3.4 and solid.geometries[solid.nearest(q)].distance(q) > 7 and LOT.distance(q) > 2 and wt.geometries[wt.nearest(q)].distance(q) > 4 and math.hypot(q.x, q.y) < 1000 and rand((round(q.x), round(q.y))) < .52: spots.append((q.x, q.y))
+print('car parks', len(lots), 'bays', len(bays), 'trees on squares', len(spots))
 def ground(g, tol, least):
     out = []
     for p in polys(g.buffer(-.25).buffer(.25)):
@@ -247,9 +281,10 @@ mark('edges'); i16(len(edges)); [(i16(ix[a]), i16(ix[b]), i16(w * 10), i16(k)) f
 mark('houses'); i16(len(OUT))
 OUT.sort(key=lambda o: math.hypot(o[6], o[7]))          # the nearest first
 for c, y0, h, fam, seed, kind, *_ in OUT: i16(len(c) | fam << 8 | kind << 12); i16(seed); i16(y0 * 10); i16(h * 10); [(i16(x * 10), i16(z * 10)) for x, z in c]
-for nm, L in (('pave', PAVE), ('lawn', LAWN), ('site', SITE), ('water', WATER)):
+for nm, L in (('pave', PAVE), ('lawn', LAWN), ('site', SITE), ('water', WATER), ('lot', ground(LOT, .5, 60))):
     mark(nm); i16(len(L))
     for a, H in L: i16(len(H)); [(i16(len(r)), [(i16(x * 10), i16(z * 10)) for x, z in r]) for r in [a, *H]]
+mark('bays'); i16(len(bays)); [(i16(x * 10), i16(z * 10), i16(a * 1000)) for x, z, a in bays]; mark('spots'); i16(len(spots)); [(i16(x * 10), i16(z * 10)) for x, z in spots]
 mark('bridges'); i16(len(bridges)); [[i16(v * 10) for v in b] for b in bridges]
 data = base64.b64encode(np.array(S, '<i2').tobytes()).decode(); json.dump({'box': BOX, 'at': head, 'under': UNDER, 'high': HIGH, 'kk': [[round(x, 1), round(z, 1)] for x, z in KKL], 'gates': GATES, 'data': data}, open(os.path.join(D, 'city.json'), 'w'), separators=(',', ':'))
 print('bytes', len(data), head)
