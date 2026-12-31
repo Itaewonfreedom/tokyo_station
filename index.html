@@ -3708,7 +3708,7 @@ cityMat.onBeforeCompile = sh => {
   { vec3 d = transpose(mat3(viewMatrix)) * (-vViewPosition); float g = ghostly(cameraPosition + d); if (g > 0.) { d = normalize(d); g *= .87 + .14 * max(ghostNear(d, uGs[0]), ghostNear(d, uGs[1])); if (g > ghostDither(gl_FragCoord.xy)) discard; } }
 #endif`);
   sh.uniforms.uSign = { value: signAtlas }; sh.uniforms.uLook = { value: LOOKS };
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aB; attribute vec2 aMod; varying vec4 vB; varying vec2 vMod;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvB = aB; vMod = aMod;');
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aB; attribute vec2 aMod; varying vec4 vB; varying vec2 vMod;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvB = aB / 31.; vMod = aMod;');
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + CITY_GLSL.replace('LOOKN', LOOKS.length))
     .replace('#include <map_fragment>', CITY_MAP)
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = ctRough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = ctMetal;')
@@ -3774,7 +3774,7 @@ function cityBuild(near, farG) {
   for (const C of cityChunks.values()) {
     const g = new THREE.BufferGeometry(), n = C.p.length / 3, N = new Int8Array(n * 4); for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) N[i * 4 + k] = Math.round(C.n[i * 3 + k] * 127);
     g.setAttribute('position', new THREE.Float32BufferAttribute(C.p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 4, true));
-    g.setAttribute('aMod', new THREE.Float32BufferAttribute(C.m, 2)); g.setAttribute('aB', new THREE.Float32BufferAttribute(C.b, 4));
+    g.setAttribute('aMod', new THREE.Float32BufferAttribute(C.m, 2)); g.setAttribute('aB', new THREE.BufferAttribute(Int16Array.from(C.b, v => Math.round(v * 31)), 4));
     const m = new THREE.Mesh(g, cityMat); m.castShadow = m.receiveShadow = true; m.userData.noFade = true; m.userData.side = C.side; (C.far ? farG : near).add(m);
   }
   // dark close to the wall; after dark the shop windows light the pavement in front of them (premultiplied: glow + ground × (1 − shade))
@@ -10074,6 +10074,8 @@ function castMat(m0, occ) {
   else { m = new THREE.MeshStandardMaterial({ vertexColors: true, side: m0.side }); m.onBeforeCompile = sh => { patchStation(sh); vertexFinish(sh); }; m.customProgramCacheKey = () => 'cast'; }
   m.roughness = m.metalness = 1; m.envMapIntensity = 1; if (occ) occluderMats.add(m); _castMats.set(key, m); return m;
 }
+// what stays behind only so that a line of sight can be tested against it needs its corners and nothing else
+const outlineOf = g => { const G = new THREE.BufferGeometry(); G.setAttribute('position', g.attributes.position); if (g.index) G.setIndex(g.index); G.boundingBox = g.boundingBox; G.boundingSphere = g.boundingSphere; G.userData.welded = true; return G; };
 function castAll(moving) {
   const by = new Map(), sight = new Set(occluderMeshes), textured = m => { for (const k in m) if (m[k] && m[k].isTexture && k !== 'envMap') return true; return false; };
   const go = (o, where) => {
@@ -10097,7 +10099,7 @@ function castAll(moving) {
         C[k * 4] = Math.min(65535, Math.round(cr * (c ? c.getX(i) : 1) * 65535)); C[k * 4 + 1] = Math.min(65535, Math.round(cg * (c ? c.getY(i) : 1) * 65535)); C[k * 4 + 2] = Math.min(65535, Math.round(cb * (c ? c.getZ(i) : 1) * 65535)); C[k * 4 + 3] = 65535; R[k * 4] = ro; R[k * 4 + 1] = me; R[k * 4 + 2] = en; if (U) { U[k * 2] = g.attributes.uv.getX(i); U[k * 2 + 1] = g.attributes.uv.getY(i); }
       }
       const ix = g.index ? g.index.array : null, n0 = ix ? g.index.count : p.count; for (let i = 0; i < n0; i += 3) { const x = ix ? ix[i] : i, y = ix ? ix[i + 1] : i + 1, z = ix ? ix[i + 2] : i + 2; I[b + i] = a + x; I[b + i + 1] = a + (flip ? z : y); I[b + i + 2] = a + (flip ? y : z); }
-      a += p.count; b += n0; gone++; o.layers.mask = 0; o.userData.shelved = o.userData.merged = true; if (!sight.has(o)) away.push(o);
+      a += p.count; b += n0; gone++; o.layers.mask = 0; o.userData.shelved = o.userData.merged = true; o.geometry = outlineOf(g); if (!sight.has(o)) away.push(o);
     }
     const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.BufferAttribute(P, 3)); G.setAttribute('normal', new THREE.BufferAttribute(N, 4, true)); G.setAttribute('color', new THREE.BufferAttribute(C, 4, true)); G.setAttribute('aRM', new THREE.BufferAttribute(R, 4, true)); if (U) G.setAttribute('uv', new THREE.BufferAttribute(U, 2)); G.setIndex(new THREE.BufferAttribute(I, 1));
     const M = new THREE.Mesh(G, castMat(m, occluderMats.has(m) ? 1 : 0)); M.castShadow = cast; M.receiveShadow = recv; M.userData.noFade = M.userData.noOcclude = true; M.userData.reach = reach; M.name = 'cast'; where.add(M); M.updateMatrixWorld(true);
@@ -10124,7 +10126,7 @@ function fuse(moving) {
     const G = new THREE.BufferGeometry(); for (const n of names) { const a0 = f.geometry.attributes[n], A = new a0.array.constructor(nv * a0.itemSize); let at = 0; for (const o of list) { const a = o.geometry.attributes[n]; A.set(a.array.length === a.count * a.itemSize ? a.array : a.array.subarray(0, a.count * a.itemSize), at); at += a.count * a.itemSize; } const b = a0.isFloat16BufferAttribute ? new THREE.Float16BufferAttribute(A, a0.itemSize) : new THREE.BufferAttribute(A, a0.itemSize, a0.normalized); b.array = A; G.setAttribute(n, b); }
     const I = new Uint32Array(ni); let a = 0, b = 0; for (const o of list) { const g = o.geometry, ix = g.index ? g.index.array : null, n0 = ix ? g.index.count : g.attributes.position.count; for (let i = 0; i < n0; i++) I[b + i] = a + (ix ? ix[i] : i); a += g.attributes.position.count; b += n0; }
     G.setIndex(new THREE.BufferAttribute(I, 1)); const M = new THREE.Mesh(G, f.material); M.castShadow = f.castShadow; M.receiveShadow = f.receiveShadow; M.renderOrder = f.renderOrder; M.userData = { noFade: true, noOcclude: true, reach: f.userData.reach }; M.name = 'fused'; where.add(M); M.updateMatrixWorld(true);
-    for (const o of list) { gone++; if (sight.has(o)) { o.layers.mask = 0; o.userData.shelved = o.userData.merged = true; } else if (o.children.length) { o.layers.mask = 0; o.userData.shelved = o.userData.merged = true; } else o.parent.remove(o); }
+    for (const o of list) { gone++; if (sight.has(o)) { o.layers.mask = 0; o.userData.shelved = o.userData.merged = true; } else if (o.children.length) { o.layers.mask = 0; o.userData.shelved = o.userData.merged = true; } else o.parent.remove(o); if (o.parent) o.geometry = outlineOf(o.geometry); }
   }
   return gone;
 }
