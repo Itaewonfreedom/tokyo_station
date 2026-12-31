@@ -3511,10 +3511,13 @@ markOccluder(station);
    family + a seed; walls carry their module count so the grid always meets
    the corners. By night light falls inside real windows only: floors
    switch in bands, offices in zones of 3–6 windows, warm to cool white. */
-const FAM_W = [1.5, 3.2, 1.6, 1.6, 2.7, 1.8, 3.3, 4.6, 3];       // window module by family, metres
-const FAM = { curtain: 0, stone: 1, ribbon: 2, fins: 3, tile: 4, frame: 5, podium: 6, kitte: 7, plant: 8 };
+const FAM_W = [1.5, 3.2, 1.6, 1.6, 2.7, 1.8, 3.3, 4.6, 3, 3];       // window module by family, metres
+const FAM = { curtain: 0, stone: 1, ribbon: 2, fins: 3, tile: 4, frame: 5, podium: 6, kitte: 7, plant: 8, plain: 9 };
+/* named buildings bring their own colours, read off photographs: the wall, what lies between the storeys, the glass; linear, as the shader takes them.
+   A look is a seed above 250; the seeds below go by chance */
+const LOOKS = [], look = (wall, between, glass) => { const c = h => new THREE.Color(h); LOOKS.push(c(wall), c(between ?? wall), c(glass ?? 0xa9b8c2)); return 250 + LOOKS.length / 3; };
 const CITY_GLSL = `
-uniform sampler2D uSign;
+uniform sampler2D uSign; uniform vec3 uLook[LOOKN];
 varying vec4 vB; varying vec2 vMod;
 float hsh(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float ctH(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -3561,7 +3564,8 @@ const CITY_MAP = `
   vec3 ctW = cameraPosition + transpose(mat3(viewMatrix)) * (-vViewPosition), ctNn = normalize(transpose(mat3(viewMatrix)) * vNormal), ctT = normalize(vec3(-ctNn.z, 1e-5, ctNn.x));
   float ctShop = 0., ctGlass = 0., ctMetal = 0., ctRough = .82, ctJit = 0.; vec3 ctGlow = vec3(0.), ctCol = vec3(.33);
   int fam = int(vB.x + .5); float seed = floor(vB.y + .5), ctU = dot(ctW, ctT);
-  if (ctNn.y > .5) { ctCol = cityRoof(vMod, vB.zw, seed, fam, ctW.xz, ctRough); }
+  if (fam == 9) { ctCol = uLook[int(seed - 250.5) * 3] * (.92 + .10 * ctN(ctW.xz * .4 + ctW.y * .3)); ctRough = .6; ctMetal = .1; }
+  else if (ctNn.y > .5) { ctCol = cityRoof(vMod, vB.zw, seed, fam, ctW.xz, ctRough); }
   else {
     float r1 = hsh(vec3(seed, 4.1, .7)), r2 = hsh(vec3(seed, 8.3, 2.9)), FH = 4.2, D = .06, fw = 1.6; vec4 q = vec4(.022, .978, .2, .985); vec3 wall = vec3(.42, .45, .47), sp = vec3(.10, .13, .15); float mu = 0., wm = .55;
     if (fam == 0) { wall = r1 < .3 ? vec3(.17, .145, .12) : vec3(.52, .54, .55); fw = 1.5; if (r1 > .42) sp = r1 < .72 ? vec3(.29, .35, .37) : vec3(.42, .45, .46); }
@@ -3572,6 +3576,7 @@ const CITY_MAP = `
     else if (fam == 5) { FH = 3.9; D = .3; fw = 1.8; q = vec4(.03, .97, .13, .96); wall = r1 < .5 ? vec3(.42, .40, .37) : vec3(.13, .13, .14); sp = vec3(.09, .10, .11); wm = .1; }
     else if (fam == 6) { FH = 4.7; D = .4; fw = 3.3; q = vec4(.2, .8, .17, .8); wall = mix(vec3(.58, .51, .41), vec3(.50, .47, .42), r1); sp = wall; mu = 1.; wm = 0.; }
     else if (fam == 7) { FH = 5.3; D = .35; fw = 4.6; q = vec4(.14, .86, .2, .78); wall = vec3(.74, .73, .69); sp = wall; mu = 3.; wm = 0.; }
+    int lk = int(seed - 250.5) * 3; bool own = seed > 250.5; if (own) { wall = uLook[lk]; sp = fam == 0 || fam == 3 || fam == 5 ? uLook[lk + 1] : wall; }
     float U = vMod.x, V = (ctW.y - vB.w) / FH, fu = max(fwidth(U), 1e-4), fv = max(fwidth(V), 1e-4), nf = 1. - smoothstep(.3, .8, max(fu, fv)), face = dot(floor(ctNn.xz * 2. + .5), vec2(1., 3.)) + 7.;
     vec3 vd = normalize(ctW - cameraPosition); float vin = max(-dot(vd, ctNn), .2); vec2 sl = vec2(dot(vd, ctT), vd.y) / vin;          // how the line of sight runs along and up the wall per metre of depth
     vec2 P = vec2(U + sl.x * D / fw, V + sl.y * D / FH), cell = floor(P), fp = fract(P);
@@ -3595,6 +3600,7 @@ const CITY_MAP = `
       ctCol = mix(ctCol, mix(vec3(.26), wall, .35) * (.55 + .45 * ctBox(ctW.y / .3, max(fwidth(ctW.y / .3), 1e-4), .3, 1.)), lv); glass *= 1. - lv;
       // glass: tinted, coated; what it mirrors drifts from sky to the blocks opposite
       vec3 tint = r2 < .35 ? vec3(.40, .45, .46) : r2 < .65 ? vec3(.34, .42, .48) : r2 < .82 ? vec3(.36, .33, .28) : vec3(.27, .30, .32);
+      if (own) tint = uLook[lk + 2];
       float M = ctN(vec2(ctU / 34. + ctNn.x * 7. + seed, ctW.y / 26.)) * .6 + ctN(vec2(ctU / 11., ctW.y / 9. + 3.)) * .4, ph = hsh(vec3(cell, seed));
       tint *= (.55 + .62 * M) * (.72 + .28 * smoothstep(0., 70., ctW.y) + .42 * smoothstep(25., 110., ctW.y)) * mix(1., .9 + .2 * ph, nf);
       // the room behind: ceiling with its light lines, floor, back wall
@@ -3640,9 +3646,9 @@ const CITY_MAP = `
 const cityMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 1 });
 const signAtlas = (() => { const W = ['珈琲', '書店', '薬局', '銀行', '洋食屋', '手打そば', '花店', '食堂', '文具', '旅行センター', 'BAKERY', 'CAFE', '寿司', '眼鏡', '紳士服', '和菓子', '酒場', 'ラーメン', '天ぷら', 'STATIONERY', '靴店', 'DELI & BAR', '歯科医院', '証券']; const t = canvasTex(1024, 384, (g, w, h) => { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; W.forEach((s, i) => { const jp = s.charCodeAt(0) > 255; g.font = jp ? 'bold 46px "Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans CJK JP",sans-serif' : 'bold 40px Georgia, serif'; if (jp && s.length < 4 && 'letterSpacing' in g) g.letterSpacing = '12px'; g.fillText(s, (i % 4 + 0.5) * w / 4, ((i / 4 | 0) + 0.5) * h / 6 + 2, w / 4 - 14); if ('letterSpacing' in g) g.letterSpacing = '0px'; }); }); t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return once(t); })();
 cityMat.onBeforeCompile = sh => {
-  patchStation(sh); sh.uniforms.uSign = { value: signAtlas };
+  patchStation(sh); sh.uniforms.uSign = { value: signAtlas }; sh.uniforms.uLook = { value: LOOKS };
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aB; attribute vec2 aMod; varying vec4 vB; varying vec2 vMod;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvB = aB; vMod = aMod;');
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + CITY_GLSL)
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + CITY_GLSL.replace('LOOKN', LOOKS.length))
     .replace('#include <map_fragment>', CITY_MAP)
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = ctRough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = ctMetal;')
     .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + vec3(ctJit, ctJit * -.7, 0.) * .035);')
@@ -3669,19 +3675,19 @@ function cityWalls(pts, y0, h, fam, { far = false, seed = (citySeed = (citySeed 
   let S = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; S += a[0] * b[1] - b[0] * a[1]; }
   const P = S > 0 ? pts.slice().reverse() : pts, zc = P.reduce((s, p) => s + p[1], 0) / P.length, key = (far ? 'f' : 'n') + Math.floor(zc / 250);
   if (!cityChunks.has(key)) cityChunks.set(key, { far, p: [], n: [], m: [], b: [] });
-  { const X = P.map(p => p[0]), Z = P.map(p => p[1]); if (fam !== FAM.plant && h > 5) HOUSES.push([Math.min(...X), Math.max(...X), Math.min(...Z), Math.max(...Z), y0, y0 + h, P.length !== 4 || Math.min(Math.abs(P[0][0] - P[1][0]), Math.abs(P[0][1] - P[1][1])) > 1 ? P : null]); }
-  if (y0 < 0.3 && fam !== FAM.plant) groundShade(P, key);
+  { const X = P.map(p => p[0]), Z = P.map(p => p[1]); if (fam < FAM.plant && h > 5) HOUSES.push([Math.min(...X), Math.max(...X), Math.min(...Z), Math.max(...Z), y0, y0 + h, P.length !== 4 || Math.min(Math.abs(P[0][0] - P[1][0]), Math.abs(P[0][1] - P[1][1])) > 1 ? P : null]); }
+  if (y0 < 0.3 && fam < FAM.plant) groundShade(P, key);
   const C = cityChunks.get(key), y1 = y0 + h, put = (x, y, z, nx, ny, nz, u, n) => { C.p.push(x, y, z); C.n.push(nx, ny, nz); C.m.push(u, n); C.b.push(fam, seed, y1, base); };
   let u0 = 0;
   for (let i = 0; i < P.length; i++) {
     const [ax, az] = P[i], [bx, bz] = P[(i + 1) % P.length], l = Math.hypot(bx - ax, bz - az); if (l < 0.05) continue;
-    const n = Math.max(1, Math.round(l / FAM_W[fam])), nx = -(bz - az) / l, nz = (bx - ax) / l;
+    const n = fam === 9 ? 1 : Math.max(1, Math.round(l / FAM_W[fam])), nx = -(bz - az) / l, nz = (bx - ax) / l;
     for (const [e, y] of [[0, y0], [1, y0], [1, y1], [0, y0], [1, y1], [0, y1]]) put(e ? bx : ax, y, e ? bz : az, nx, 0, nz, u0 + e * n, n);
     u0 += n;
   }
   const box4 = P.length === 4, m0 = [(P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2], cc = box4 ? [(P[0][0] + P[2][0]) / 2, (P[0][1] + P[2][1]) / 2] : [P.reduce((s, p) => s + p[0], 0) / P.length, zc], L0 = Math.hypot(P[1][0] - P[0][0], P[1][1] - P[0][1]) || 1, ex = (P[1][0] - P[0][0]) / L0, ez = (P[1][1] - P[0][1]) / L0;
   const loc = q => [(q[0] - cc[0]) * ex + (q[1] - cc[1]) * ez, -(q[0] - cc[0]) * ez + (q[1] - cc[1]) * ex], H2 = box4 ? [L0 / 2, Math.hypot(m0[0] - cc[0], m0[1] - cc[1])] : [400, 400];
-  if (cap && y1 > 62 && P.length < 13 && P.every((p, i) => Math.hypot(p[0] - P[(i + 1) % P.length][0], p[1] - P[(i + 1) % P.length][1]) > 9)) for (const [x, z] of P) redLights.push(x, y1 + 0.9, z);
+  if (cap && fam < FAM.plant && y1 > 62 && P.length < 13 && P.every((p, i) => Math.hypot(p[0] - P[(i + 1) % P.length][0], p[1] - P[(i + 1) % P.length][1]) > 9)) for (const [x, z] of P) redLights.push(x, y1 + 0.9, z);
   if (cap) for (const f of THREE.ShapeUtils.triangulateShape(P.map(([x, z]) => new THREE.Vector2(x, z)), [])) {
     const [a, b, c] = f.map(i => P[i]), up = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) > 0;
     for (const q of up ? [a, b, c] : [a, c, b]) { const [lx, lz] = loc(q); C.p.push(q[0], y1, q[1]); C.n.push(0, 1, 0); C.m.push(lx, lz); C.b.push(fam, seed, H2[0], H2[1]); }        // roofs carry their own plan instead: place on it, half length and half width
@@ -3871,7 +3877,40 @@ const cityFar = new THREE.Group();
     plantTrees({ rx: 1.3, ry: 1.2, cy: 1.8, n: 26, size: 1.1, trunk: 0.07, seed: 3 }, [[125, 1368], [145, 1390], [165, 1410], [185, 1430], [205, 1452], [214, 1478]].map(q => { const [x, z] = pxPt(q); return [x, 29.9, z, 1]; }), cityNear, 0.27);
     heliPads.push([...(() => { const c = pxPt([0, 1478]); return [c[0], 200.02, c[1]]; })(), 12]);
   }
+  /* ---- the towers one knows by sight, put together from photographs ----
+     box → outline; wall: a stretch of facade; band: a ledge all round; fins: a
+     row of upright blades along an outline (a crown one can see the sky through) */
+  const box = (x0, x1, z0, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+  const wall = (P, y0, y1, fam, seed, o) => cityWalls(P, y0, y1 - y0, fam, { seed, base: y0 < 1 ? 0 : y0, ...o });
+  const band = (x0, x1, z0, z1, out, y0, y1, seed) => cityWalls(box(x0 - out, x1 + out, z0 - out, z1 + out), y0, y1 - y0, FAM.plain, { seed });
+  const fins = (P, y0, y1, pitch, thick, deep, seed) => P.forEach(([ax, az], i) => { const [bx, bz] = P[(i + 1) % P.length], l = Math.hypot(bx - ax, bz - az), ex = (bx - ax) / l, ez = (bz - az) / l, n = Math.round(l / pitch), t = thick / 2;
+    for (let k = 0; k < n; k++) { const q = (k + 0.5) * l / n, at = (u, v) => [ax + ex * (q + u) - ez * v, az + ez * (q + u) + ex * v]; cityWalls([at(-t, 0), at(t, 0), at(t, deep), at(-t, deep)], y0, y1 - y0, FAM.plain, { seed }); } });
+  const planted = [];                              // [x, y, z, size]: trees on terraces
+  const row = (x0, z0, x1, z1, y, n, size) => { for (let i = 0; i < n; i++) planted.push([x0 + (x1 - x0) * (i + 0.5) / n, y, z0 + (z1 - z0) * (i + 0.5) / n, size]); };
+  const OWN = {
+    // two dark blocks of unequal height slid past one another, the taller with an open screen on top, on a bronze podium with a planted terrace
+    'Shin-Marunouchi Building'(b) {
+      const { x0, x1, z0, z1 } = b, dark = look(0x8b9096, 0x3b4148, 0x7f93a6), bronze = look(0x6a645e, 0x4b4742, 0x8fa3a4), blade = look(0xa6abb0), deck = look(0x4a4b4c);
+      wall(box(x0, x1, z0, z1), 0, 29, FAM.frame, bronze); band(x0, x1, z0, z1, 0.9, 29, 30.4, bronze); for (const y of [5, 11, 17, 23]) band(x0, x1, z0, z1, 0.45, y, y + 0.55, bronze); fins(box(x0 - 0.5, x1 + 0.5, z0 - 0.5, z1 + 0.5), 5, 29, 9, 0.9, 0.9, bronze);
+      wall(box(x0 + 7, x1 - 5, z0 + 6, z1 - 7), 30.4, 36, FAM.curtain, dark); band(x0 + 5, x1 - 3, z0 + 4, z1 - 5, 0, 36, 36.8, deck);
+      wall(box(x0 + 3, x1 - 5, z1 - 46, z1 - 5), 36.8, 166, FAM.fins, dark);
+      wall(box(x0 + 15, x1 - 3, z0 + 4, z1 - 34), 36.8, 184, FAM.fins, dark); fins(box(x0 + 15, x1 - 3, z0 + 4, z1 - 34), 184, 196.6, 3.2, 0.7, 2.2, blade); band(x0 + 16.6, x1 - 4.6, z0 + 5.6, z1 - 35.6, 0, 184, 190, deck); 
+      { const [a, c, d, e] = [x0 + 15, x1 - 3, z0 + 4, z1 - 34]; for (const P of [box(a, c, d, d + 1), box(a, c, e - 1, e), box(a, a + 1, d, e), box(c - 1, c, d, e)]) cityWalls(P, 196.6, 1.4, FAM.plain, { seed: blade }); }
+      row(x0 + 6, z1 - 3, x1 - 6, z1 - 3, 30.4, 9, 0.62); row(x1 - 2.4, z1 - 8, x1 - 2.4, z0 + 8, 30.4, 11, 0.55);
+      heliPads.push([(x0 + x1) / 2 - 4, 166.02, z1 - 26, 17]);
+    },
+    // a cross of pale concrete with corners of glass, open slots along the top, on a stone podium with an arcade
+    'Marunouchi Building'(b) {
+      const { x0, x1, z0, z1 } = b, stone = look(0xb9ada0, 0xb9ada0, 0x7d95a0), glass = look(0xa9b2b0, 0x74868a, 0x9db0b6), rose = look(0xc0ad99, 0xc0ad99, 0x6b7a80), pale = look(0xcfc6ba), xm = (x0 + x1) / 2, zm = (z0 + z1) / 2;
+      wall(box(x0, x1, z0, z1), 0, 28.5, FAM.podium, rose); band(x0, x1, z0, z1, 1.6, 28.5, 30, pale); band(x0, x1, z0, z1, 0.5, 4.6, 5.5, pale);
+      wall(box(x0 + 5, x1 - 5, z0 + 5, z1 - 5), 30, 163, FAM.curtain, glass);
+      for (const P of [box(x0 + 3, x1 - 3, zm - 17, zm + 17), box(xm - 15, xm + 15, z0 + 3, z1 - 3)]) { wall(P, 30, 171, FAM.stone, stone, { cap: false }); fins(P, 171, 178, 4.1, 1.1, 2.4, pale); cityWalls(P.map(([x, z]) => [xm + (x - xm) * 0.93, zm + (z - zm) * 0.93]), 171, 1.5, FAM.plant, { seed: stone }); for (const [x, z] of P) cityBox(x + Math.sign(xm - x) * 1.1, z + Math.sign(zm - z) * 1.1, 2.4, 2.4, 30, 149, FAM.plain, { seed: pale }); }
+      for (const [P, a] of [[box(x0 + 3, x1 - 3, zm - 17, zm + 17), 0], [box(xm - 15, xm + 15, z0 + 3, z1 - 3), 1]]) for (const s of [0, 1]) { const [p, q] = a ? (s ? [P[3], P[2]] : [P[0], P[1]]) : (s ? [P[1], P[2]] : [P[0], P[3]]); cityWalls(a ? box(p[0], q[0], p[1] - (s ? 1 : 0), p[1] + (s ? 0 : 1)) : box(p[0] - (s ? 1 : 0), p[0] + (s ? 0 : 1), p[1], q[1]), 178, 1, FAM.plain, { seed: pale }); }
+      cityBox(xm, zm, 24, 26, 171, 5.5, FAM.plant, { seed: stone }); heliPads.push([xm, 176.52, zm, 19]);
+    },
+  };
   for (const b of LM) {
+    if (OWN[b.name]) { OWN[b.name](b); continue; }
     if (b.custom) { customBuilding(b); continue; }
     const w = b.x1 - b.x0, d = b.z1 - b.z0;
     const pod = b.kind !== 'EE' && !b.nopod && b.h > 60 ? 31 : 0;
@@ -3879,6 +3918,7 @@ const cityFar = new THREE.Group();
     if (b.heli) heliPads.push([(b.x0 + b.x1) / 2, b.h + 0.02, (b.z0 + b.z1) / 2, pod ? Math.min(w - 10, d - 10) * 0.6 : Math.min(w, d) * (b.taper ? 0.5 : 0.62)]);
   }
 
+  if (planted.length) plantTrees({ rx: 1.7, ry: 1.7, cy: 2.9, n: 30, size: 1.2, trunk: 0.09, seed: 5 }, planted.map(([x, y, z, k]) => [x, y, z, k * 1.6]), cityNear, 0.27);
   const SOTO = z => 160 - 0.0625 * z;               // Sotobori-dori in front of the station
   const halfRoad = e => e.w / 2, lanesOf = e => e.w > 30 ? 1 : Math.max(1, Math.min(3, Math.floor(halfRoad(e) / 2.9)));
   // the houses, each on its own plot; on the larger roofs a lift house and a row of machines
