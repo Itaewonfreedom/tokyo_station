@@ -1,0 +1,7 @@
+// needs a copy of index.html in which every "scene.fog.far + 15" is "(window.__all ? 1e9 : scene.fog.far + 15)"
+// gliding and turning: the same instant drawn with and without leaving distant things out. Pixels that differ = what comes and goes.
+const log={};const R=S.renderer,gl=R.getContext(),W=gl.drawingBufferWidth,H=gl.drawingBufferHeight;S.setTod(0);S.run(2,20);R.shadowMap.autoUpdate=false;
+const rd=()=>{const b=new Uint8Array(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,b);return b};let bad=0,worst=0,sw=0,last=0;const N=40;
+for(let i=0;i<N;i++){const u=i/N,z=700-1400*u,a=u*5,y=z>-260&&z<260?27:16;const P=[2,y,z],Q=[2+Math.sin(a)*60,y+3,z-Math.cos(a)*100];const f=a2=>{window.__all=a2;cam(P,Q,46);S.run(1/60,60);cam(P,Q,46);S.camera.updateMatrixWorld();S.shelves.view();R.render(S.scene,S.camera);const b=rd();S.shelves.open();return b};
+f(false);const A=f(false);const A2=f(false);f(true);const B=f(true);f(false);const A3=f(false);let n=0,c=0,bx=[1e9,1e9,-1,-1];for(let q=0;q<A.length;q+=4){const k=q>>2;if(k/W<=H*.45)continue;const df=(X,Y)=>Math.abs(X[q]-Y[q])+Math.abs(X[q+1]-Y[q+1]);if(df(A,A2)>16||df(A2,A3)>16||df(A,A3)>16){c++;continue}if(df(A3,B)>16){n++;const x=k%W,y=H-1-(k/W|0);bx=[Math.min(bx[0],x),Math.min(bx[1],y),Math.max(bx[2],x),Math.max(bx[3],y)]}}(log.L=log.L||[]);if(n>3)log.L.push([i,n,...bx].join(' '));if(n>12)bad++;if((n>12)!==(last>12))sw++;last=n;worst=Math.max(worst,n);}
+log.r={pictures:N,missing:bad,comesOrGoes:sw,worstPixels:worst};return{log};

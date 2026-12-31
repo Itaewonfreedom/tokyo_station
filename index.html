@@ -305,7 +305,7 @@ const SUN_DAY = new THREE.Color(0xfff7ec), SUN_MOON = new THREE.Color(0x9ab4f0);
 const HEMI_SKY_D = new THREE.Color(0xdde2e8), HEMI_SKY_N = new THREE.Color(0x918d8c);
 const HEMI_GND_D = new THREE.Color(0x6a665f), HEMI_GND_N = new THREE.Color(0x5a4638);
 let composer = null, bloomPass = null;   // night bloom (created on demand)
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 2000);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 3400);          // (from one end of the town to the other)
 camera.position.set(-50, 46, 150);
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -693,7 +693,7 @@ scene.add(sun);
 scene.add(sun.target);
 
 // sky dome: vertical gradient + a soft sun glow (day) / moon glow (night)
-const skyUniforms = {
+const skyUniforms = { uHaze: { value: new THREE.Color(0xcfe4f7) },
   topColor: { value: new THREE.Color(0x3d7ad6) },
   uCloud: { value: new THREE.Vector3(1, 1, 1) }, uCloudT: { value: 0 }, uCloudK: { value: 0.9 },
   bottomColor: { value: new THREE.Color(0xcfe4f7) },
@@ -702,8 +702,10 @@ const skyUniforms = {
   moonDir: { value: new THREE.Vector3(-420, 600, -640).normalize() },
   moonGlow: { value: 0 }, uDuskK: { value: 0 }, uLin: { value: 0 },
 };
+// the sky, its stars and the moon are behind everything, however far that is (the dome's 1300 m used to cover the houses beyond)
+const BEHIND = ' gl_Position.z = gl_Position.w * .999999; ', behind = m => { m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n' + BEHIND); }; m.customProgramCacheKey = () => 'behind'; return m; };
 const SKY_VERT = `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`;
-const SKY_FRAG = `uniform vec3 topColor,bottomColor,sunDir,moonDir,uCloud; uniform float sunGlow,moonGlow,uCloudT,uCloudK,uDuskK,uLin; varying vec3 vP;
+const SKY_FRAG = `uniform vec3 topColor,bottomColor,sunDir,moonDir,uCloud,uHaze; uniform float sunGlow,moonGlow,uCloudT,uCloudK,uDuskK,uLin; varying vec3 vP;
   float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1.,0.)), f.x), mix(h2(i + vec2(0.,1.)), h2(i + vec2(1.,1.)), f.x), f.y); }
   float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.03 + 17.1; a *= .5; } return s; }
@@ -728,6 +730,8 @@ const SKY_FRAG = `uniform vec3 topColor,bottomColor,sunDir,moonDir,uCloud; unifo
       vec3 cc = uCloud * mix(.62, 1.04, li);
       c = mix(c, cc, dn * uCloudK * smoothstep(.02, .22, d.y) * .88);
     }
+    // the haze the town disappears in lies along the foot of the sky as well, so there is no edge where the one ends
+    c = mix(c, uHaze, exp(-max(d.y, 0.) * 20.) * (1. - .6 * uDuskK));
     // these are display colours; on the way through the bloom passes they will be tone-mapped and encoded once more, so undo that first
     if (uLin > .5) { vec3 y = pow(clamp(c, 0., .98), vec3(2.2)), A = 2.51 - 2.43 * y, B = .03 - .59 * y; c = (-B + sqrt(B * B + .56 * A * y)) / (2. * A); }
     gl_FragColor = vec4(c, 1.);
@@ -740,7 +744,7 @@ scene.add(skyGroup);
 skyGroup.add(new THREE.Mesh(
   new THREE.SphereGeometry(1300, 32, 16),
   new THREE.ShaderMaterial({ uniforms: skyUniforms, side: THREE.BackSide, fog: false, depthWrite: false,
-    vertexShader: SKY_VERT, fragmentShader: SKY_FRAG })
+    vertexShader: SKY_VERT.replace(/}$/, BEHIND + '}'), fragmentShader: SKY_FRAG })
 ));
 skyGroup.children[0].renderOrder = 9;          // last of the opaque: only where nothing stands in front
 
@@ -1022,11 +1026,11 @@ const starGeo = new THREE.BufferGeometry();
   }
   starGeo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
 }
-const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.5, transparent: true, opacity: 0, sizeAttenuation: false, fog: false });
+const starMat = behind(new THREE.PointsMaterial({ color: 0xffffff, size: 1.5, transparent: true, opacity: 0, sizeAttenuation: false, fog: false }));
 skyGroup.add(new THREE.Points(starGeo, starMat));
 
 const moon = new THREE.Mesh(new THREE.SphereGeometry(22, 20, 20),
-  new THREE.MeshBasicMaterial({ color: 0xfdf6e3, transparent: true, opacity: 0, fog: false }));
+  behind(new THREE.MeshBasicMaterial({ color: 0xfdf6e3, transparent: true, opacity: 0, fog: false })));
 moon.position.set(-420, 600, -640);
 skyGroup.add(moon);
 
@@ -1225,6 +1229,10 @@ function packColor(g) {
 }
 const lodList = [];             // [instanced chunk, full geometry, reduced geometry]
 const closeUps = [];            // called with the camera's position now and then: swaps in what is only worth drawing near by
+/* Beyond the haze nothing can be made out any more, but what stands up against the sky is still seen, as a pale shape:
+   houses, and the ground they stand on, are never left out for being far away (they came and went on the horizon), only
+   what lies lower than this. */
+const SKYLINE = 22, _farBox = new THREE.Box3();
 let farList = null, farTick = 0; const farAt = new THREE.Vector3(1e6, 0, 0);
 /* poles thinner than a pixel from afar, a thousand of them over the whole map: only those within sight are handed over, also to the shadows */
 const thin = [];
@@ -1235,7 +1243,7 @@ function thinPack() {
 }
 const thinOut = im => { im.computeBoundingSphere(); im.frustumCulled = false; thin.push({ im, all: im.instanceMatrix.array.slice() }); };
 function cullFar() {
-  if (!farList) { farList = []; const skip = new Set([...trains.map(t => t.group), cab.group]); const walk = o => { if (skip.has(o) || o === skyGroup) return; if (o.isMesh && !o.userData.shelved && o.frustumCulled && o.geometry.attributes.position && o.geometry.attributes.position.count > 60) { if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); } else if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const s = (o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere).clone().applyMatrix4(o.matrixWorld); if (s.radius > 0 && s.radius < 700) farList.push([o, s]); } o.children.forEach(walk); }; walk(scene); }
+  if (!farList) { farList = []; const skip = new Set([...trains.map(t => t.group), cab.group]); const walk = o => { if (skip.has(o) || o === skyGroup) return; if (o.isMesh && !o.userData.shelved && o.frustumCulled && o.geometry.attributes.position && o.geometry.attributes.position.count > 60) { if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); } else if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const s = (o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere).clone().applyMatrix4(o.matrixWorld); if (s.radius > 0 && s.radius < 700 && !o.material.userData?.metres && !(o.isInstancedMesh ? 0 : _farBox.copy(o.geometry.boundingBox || (o.geometry.computeBoundingBox(), o.geometry.boundingBox)).applyMatrix4(o.matrixWorld).max.y > SKYLINE)) farList.push([o, s]); } o.children.forEach(walk); }; walk(scene); }
   if (farTick-- > 0 && farAt.distanceToSquared(camera.position) < 144) return; farTick = 14; farAt.copy(camera.position); thinPack(); const far = scene.fog.far + 15;      // (at once after a cut)
   const zoom = grain * Math.max(1, 0.4663 / Math.tan(camera.fov * 0.00872665));          // (through a long lens small things are seen from further away)
   for (const f of closeUps) f(camera.position);
@@ -8116,7 +8124,7 @@ function updateDayNight(dt) {
   skyUniforms.bottomColor.value.copy(dayBot).lerp(duskBot, d).lerp(nightBot, b);
   skyUniforms.sunDir.value.copy(curSun);
   skyUniforms.uCloudT.value += dt * 0.0012; skyUniforms.uCloud.value.set(1.02, 1.02, 1.03).lerp(_cloudK, d).lerp(_cloudN, b); skyUniforms.uCloudK.value = 0.9 - 0.35 * b;
-  scene.fog.color.copy(dayFog).lerp(duskFog, d).lerp(nightFog, b);
+  scene.fog.color.copy(dayFog).lerp(duskFog, d).lerp(nightFog, b); scene.fog.color.getRGB(skyUniforms.uHaze.value, THREE.SRGBColorSpace);
   // late afternoon: a stronger, warm, low sun; cool sky fill in the shade.
   // by night there is no sun and the moon is no match for the city: the glow of the
   // sky does the rest, and the shadow map is not drawn at all
@@ -8167,7 +8175,7 @@ const qualities = {
    A screen that shows no more than 30 or 40 frames whatever we do (a battery saver) is recognised by drawing nothing for a
    moment. */
 const gov = (() => {
-  const FOG = [1, 1, 0.78, 0.6], REACH = [1, 0.6, 0.4, 0.3], SKIP = [1, 3, 6, 6], CMAX = FOG.length - 1, DOWN = { high: 'med', med: 'low' }, UP = { low: 'med', med: 'high' }, STEP = 0.87, BUDGET = 9;
+  const REACH = [1, 0.6, 0.4, 0.3], SKIP = [1, 3, 6, 6], CMAX = REACH.length - 1, DOWN = { high: 'med', med: 'low' }, UP = { low: 'med', med: 'high' }, STEP = 0.87, BUDGET = 9;
   const st = { fps: 0, sim: 0, cap: 0, g: 0, c: 0, target: 50, log: [], ms: 0, px0: 0, cal: null };
   let steps = '', acc = 0, n = 0, sim = 0, last = 0, hold = 3, low = 0, good = 0, wait = 10, spike = false, skip = 0, raised = -1e9, clock = 0, probe = null, probedAt = -1e9, trial = null, dead = {}, restTill = 0, base0 = null, hurt = false, proved = 0, climbed = -1e9, lid = 9;
   const live = () => prefs.smooth !== false && (!/[?&]debug\b/.test(location.search) || window.__gov);
@@ -8179,7 +8187,8 @@ const gov = (() => {
   function apply() {
     st.g = count('g'); st.c = count('c'); const Q = qualities[currentQuality];
     fitDue = true;
-    scene.fog.far = Q.fogFar * FOG[st.c]; crowdReach = (currentQuality === 'low' ? 25600 : 72900) * REACH[st.c]; farAt.set(1e6, 0, 0); farTick = 0;
+    scene.fog.far = Q.fogFar;          // (the haze stays where it is: drawing it nearer made the skyline jump, and saved next to nothing)
+    crowdReach = (currentQuality === 'low' ? 25600 : 72900) * REACH[st.c]; farAt.set(1e6, 0, 0); farTick = 0;
     detailGroup.visible = Q.detail; stationU.uRich.value = Q.detail && st.g < 5 ? 1 : 0;
   }
   const keep = () => savePref('perf', { v: 6, base: prefs.quality || '', q: currentQuality, steps, at: Date.now(), px: st.px0, ...(hurt && { hurt }) });
@@ -9958,10 +9967,10 @@ const shelves = { all: [], set: false };
   const look = cam => { const f = renderer.info.render.frame; if (who === cam && when === f) return; who = cam; when = f; fr.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); zoom = grain * Math.max(1, 0.4663 / Math.tan(camera.fov * 0.00872665)); };
   // the stretch of shelves from the first in view to the last
   function range(o, cam) {
-    look(cam); const { B, from, reach } = o.userData.shelf, n = from.length - 1, P = fr.planes, c = camera.position, far = Math.min(reach * zoom, scene.fog.far + 15), far2 = far * far; let a = -1, b = -1;
+    look(cam); const { B, from, reach } = o.userData.shelf, n = from.length - 1, wide = !!o.material.userData.metres, P = fr.planes, c = camera.position, far = Math.min(reach * zoom, scene.fog.far + 15), far2 = far * far; let a = -1, b = -1;
     for (let i = 0; i < n; i++) {
       const k = i * 6; let ok = true;
-      { const dx = Math.max(B[k] - c.x, 0, c.x - B[k + 3]), dy = Math.max(B[k + 1] - c.y, 0, c.y - B[k + 4]), dz = Math.max(B[k + 2] - c.z, 0, c.z - B[k + 5]); if (dx * dx + dy * dy + dz * dz > far2) continue; }
+      { const dx = Math.max(B[k] - c.x, 0, c.x - B[k + 3]), dy = Math.max(B[k + 1] - c.y, 0, c.y - B[k + 4]), dz = Math.max(B[k + 2] - c.z, 0, c.z - B[k + 5]); if (dx * dx + dy * dy + dz * dz > (reach > 1e6 && (wide || B[k + 4] > SKYLINE) ? 1e12 : far2)) continue; }
       for (let p = 0; p < 6; p++) { const { normal: q, constant: d } = P[p]; if (q.x * (q.x > 0 ? B[k + 3] : B[k]) + q.y * (q.y > 0 ? B[k + 4] : B[k + 1]) + q.z * (q.z > 0 ? B[k + 5] : B[k + 2]) + d < 0) { ok = false; break; } }
       if (ok) { if (a < 0) a = i; b = i; }
     }
