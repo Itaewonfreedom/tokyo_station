@@ -1,0 +1,2 @@
+const img={};S.run(4,20);S.setTod(0);const P=S.PLATFORMS;const V={under:[[S.platX(P[2],20)+.4,13.5,20],[S.platX(P[2],45),10.1,45],50],shink:[[S.platX(P[6],-40)+1,11.7,-40],[S.platX(P[6],0),12.5,0],60],top:[[60,60,140],[10,10,0],45],grass:[[-150,30,-60],[-120,0,40],50]};
+for(const [t,q] of [[0,''],[2,'n']]){S.setTod(t);for(const k in V){settle(...V[k]);S.updateSunShadow();S.renderer.shadowMap.needsUpdate=true;img[k+q]=shot(.9);}}return{img};

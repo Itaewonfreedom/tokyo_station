@@ -1,0 +1,2 @@
+// is anything that was put together with others drawn by itself as well?
+S.setTod(0);S.run(5,20);const L=[];for(const p of [[0,60,300],[-140,5,20],[4,12,30],[200,80,-400]]){cam(p,[0,5,0],50);S.run(1,20);S.scene.traverse(o=>{let q=o,own=o.userData.shelved;if(o.userData.shelf){q=o.parent;own=q.material!==o.material||q.userData.merged;}if(own&&o.layers.mask&&o.isMesh)L.push((o.name||o.type)+' '+(o.geometry.index?o.geometry.index.count:0)+' '+(o.material.color?o.material.color.getHexString():''))})}return{log:{twice:[...new Set(L)]}};

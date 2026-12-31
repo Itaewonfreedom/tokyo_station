@@ -652,7 +652,7 @@ function worldMat(tex, metres, opts = {}) {
         diffuseColor *= vec4(tA.rgb * (0.82 + 0.45 * big), 1.0);
         { float gr = smoothstep(.0, .06, diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * uDark; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.33))) * vec3(.62, .70, .50), gr * .62); }        // colour drains out of the grass after dark`);
   };
-  m.customProgramCacheKey = () => 'worldMat';
+  m.customProgramCacheKey = () => 'worldMat'; m.userData.metres = metres;
   return m;
 }
 
@@ -2210,17 +2210,17 @@ const PLAT_INFO = [
 ];
 const boardMats = [];                       // the overhead signs and departure boards: turned down after dark
 {
-  const signTex = (info) => {
-    const c = document.createElement('canvas'); c.width = 512; c.height = 136;
-    const g = c.getContext('2d');
+  // all ten in one sheet, a row each: one draw
+  const signSheet = document.createElement('canvas'); signSheet.width = 512; signSheet.height = 136 * PLATFORMS.length;
+  const signTexture = new THREE.CanvasTexture(signSheet); signTexture.colorSpace = THREE.SRGBColorSpace; signTexture.anisotropy = 8; const signMat = new THREE.MeshBasicMaterial({ map: signTexture }); boardMats.push(signMat);
+  const paintSign = (info, row) => {
+    const g = signSheet.getContext('2d'); g.save(); g.translate(0, row * 136);
     g.fillStyle = '#f7f8f8'; g.fillRect(0, 0, 512, 136); g.fillStyle = info.color; g.fillRect(0, 112, 512, 24);
     const ns = info.no.split('・'); g.textBaseline = 'middle'; g.textAlign = 'center';
     ns.forEach((n, k) => { g.fillStyle = info.color; g.beginPath(); g.roundRect(14 + k * 74, 20, 66, 76, 8); g.fill(); g.fillStyle = '#fff'; g.font = 'bold 50px Arial, sans-serif'; g.fillText(n, 47 + k * 74, 61, 58); });
     g.textAlign = 'left'; g.fillStyle = '#15181c'; g.font = 'bold 44px "Noto Sans CJK JP","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif'; g.fillText(info.name, 174, 46, 326);
     g.font = '22px Arial, sans-serif'; g.fillStyle = '#454b52'; g.fillText(info.en, 176, 88, 322);
-    g.strokeStyle = '#6a7076'; g.lineWidth = 4; g.strokeRect(1, 1, 510, 134);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-    return t;
+    g.strokeStyle = '#6a7076'; g.lineWidth = 4; g.strokeRect(1, 1, 510, 134); g.restore();
   };
   const postMat = new THREE.MeshStandardMaterial({ color: 0x3a3f45, roughness: 0.6, metalness: 0.4 });
   const signBits = [];
@@ -2228,10 +2228,10 @@ const boardMats = [];                       // the overhead signs and departure 
   const boardZ = (p, st) => { let z = st.entZ - st.dz * 3; const o = ((z - p.z0 - 7) % 14 + 21) % 14 - 7; return Math.abs(o) < 1.3 ? z + (o < 0 ? -1.3 - o : 1.3 - o) : z; };
   PLATFORMS.forEach((p, i) => {
     const info = PLAT_INFO[i];
-    const mat = new THREE.MeshBasicMaterial({ map: signTex(info) }); boardMats.push(mat);
+    const mat = signMat, rows = PLATFORMS.length; paintSign(info, i);
     // two single-sided faces back to back, so the text reads correctly from both ends
     const boardGeo = mergeGeos([new THREE.PlaneGeometry(3.0, 0.8).translate(0, 0, 0.01),
-      new THREE.PlaneGeometry(3.0, 0.8).translate(0, 0, 0.01).rotateY(Math.PI)]);
+      new THREE.PlaneGeometry(3.0, 0.8).translate(0, 0, 0.01).rotateY(Math.PI)]); { const U = boardGeo.attributes.uv; for (let k = 0; k < U.count; k++) U.setY(k, 1 - (i + 1 - U.getY(k)) / rows); }
     for (const dz of [-55, 55]) {
       let z = p.off + dz; for (const st of STAIRS[i]) { const b = boardZ(p, st); if (Math.abs(b - z) < 11) z = b + (z < b ? -11 : 11); }
       const x = platX(p, z), Y = platY(p);
@@ -8180,7 +8180,7 @@ const gov = (() => {
     scene.fog.far = Q.fogFar * FOG[st.c]; crowdReach = (currentQuality === 'low' ? 25600 : 72900) * REACH[st.c]; farAt.set(1e6, 0, 0); farTick = 0;
     detailGroup.visible = Q.detail; stationU.uRich.value = Q.detail && st.g < 5 ? 1 : 0;
   }
-  const keep = () => savePref('perf', { v: 5, base: prefs.quality || '', q: currentQuality, steps, at: Date.now(), px: st.px0, ...(hurt && { hurt }) });
+  const keep = () => savePref('perf', { v: 6, base: prefs.quality || '', q: currentQuality, steps, at: Date.now(), px: st.px0, ...(hurt && { hurt }) });
   function change(next, why) { steps = next; apply(); keep(); hold = 1; low = good = 0; skip = 3; st.log.push([+clock.toFixed(0), why, currentQuality, steps, +st.fps.toFixed(0)].join(' ')); if (st.log.length > 40) st.log.shift(); }
   function worsen() {
     if (clock < restTill) return;
@@ -8214,7 +8214,7 @@ const gov = (() => {
       // the preset had gone down: back up (while its shaders are still those with shadows, nothing has to be built)
       else if (!hurt && base0 && currentQuality !== base0 && (qualities[currentQuality].shadows || gov.flat)) { raised = clock; currentQuality = UP[currentQuality]; gov.flat = 0; easeQuality(currentQuality); change('gg', 'preset up'); hold = 4; }
       // the measurement was on the careful side: sharper, a little at a time
-      else if (st.px0 && !hurt && pxOf('') < Math.min(1.9, top()) * 0.98) { climbed = clock; st.px0 = Math.min(1.9, top(), pxOf('') * 1.1); change('', 'sharper'); hold = 2; }
+      else if (st.px0 && !hurt && pxOf('') < Math.min(1.7, top()) * 0.98) { climbed = clock; st.px0 = Math.min(1.7, top(), pxOf('') * 1.1); change('', 'sharper'); hold = 2; }
     }
   }
   return {
@@ -8245,7 +8245,7 @@ const gov = (() => {
     // the graphics chip gave up: next time a good deal lighter
     lighter() { const q = DOWN[currentQuality] || 'low'; hurt = true; steps = q === currentQuality ? 'ggcc' : 'g'; currentQuality = q; keep(); },
     // what this phone settled on last time
-    recall() { base0 = currentQuality; const p = prefs.perf; if (!p || p.v !== 5 || !live() && !p.hurt || p.base !== (prefs.quality || '') || Date.now() - p.at > 14 * 864e5 || !qualities[p.q] || !/^[gc]*$/.test(p.steps)) return;
+    recall() { base0 = currentQuality; const p = prefs.perf; if (!p || p.v !== 6 || !live() && !p.hurt || p.base !== (prefs.quality || '') || Date.now() - p.at > 14 * 864e5 || !qualities[p.q] || !/^[gc]*$/.test(p.steps)) return;
       hurt = !!p.hurt; if (p.q === currentQuality && !hurt && p.px > 0 && p.px < 4) proved = p.px * 0.95; if (p.q !== currentQuality && !hurt) return;          // it had gone down a preset: start afresh, perhaps it was only hot
       currentQuality = p.q; if (hurt || Date.now() - p.at < 18e5) steps = p.steps; },
   };
@@ -9985,7 +9985,7 @@ function shelve(mesh) {
     const at = d < SHELF / 2 ? (X[q + ax] + X[q + 3 + ax]) / 2 : (A[ix[i] * 3 + ax] + A[ix[i + 1] * 3 + ax] + A[ix[i + 2] * 3 + ax]) / 3, k = c * cells + Math.min(cells - 1, Math.max(0, Math.floor((at - lo) / SHELF))); key[t] = k; count[k + 1]++;
   }
   // a class with next to nothing in it isn't worth a draw of its own: it goes with the next bigger
-  const inC = c => { let k = 0; for (let i = 0; i < cells; i++) k += count[c * cells + i + 1]; return k; }, goes = SMALL.map((_, c) => c); for (let c = 0; c < SMALL.length - 1; c++) if (inC(c) < 700) goes[c] = c + 1; for (let c = SMALL.length - 2; c >= 0; c--) goes[c] = goes[goes[c]] ?? goes[c];
+  const inC = c => { let k = 0; for (let i = 0; i < cells; i++) k += count[c * cells + i + 1]; return k; }, goes = SMALL.map((_, c) => c); for (let c = 0; c < SMALL.length - 1; c++) if (inC(c) < 2600) goes[c] = c + 1; for (let c = SMALL.length - 2; c >= 0; c--) goes[c] = goes[goes[c]] ?? goes[c];
   for (let c = 0; c < SMALL.length; c++) while (goes[goes[c]] !== goes[c]) goes[c] = goes[goes[c]];
   if (cells < 3 && goes.every(c => c === SMALL.length - 1)) return false;
   count.fill(0); for (let t = 0; t < nt; t++) { const c = key[t] / cells | 0; key[t] = goes[c] * cells + key[t] % cells; count[key[t] + 1]++; }
@@ -10009,13 +10009,21 @@ const reachOf = im => { const g = im.geometry; if (!g.boundingBox) g.computeBoun
    and how rough they are: these go into the corners, and all of them become a few big meshes (which are then put on
    shelves like any other). The old ones stay where lines of sight are tested against them. */
 const _castMats = new Map();
-function castMat(side, env, occ) {
-  const key = side + ',' + env + ',' + occ; if (_castMats.has(key)) return _castMats.get(key);
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side, envMapIntensity: env });
-  m.onBeforeCompile = sh => { patchStation(sh);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aRM; varying vec2 vRM;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvRM = aRM.xy;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRM;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRM.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRM.y;'); };
-  m.customProgramCacheKey = () => 'cast'; if (occ) occluderMats.add(m); _castMats.set(key, m); return m;
+// roughness, metalness and how strongly the sky shows come with the vertices
+function vertexFinish(sh) {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aRM; varying vec3 vRM;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvRM = aRM.xyz;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRM;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRM.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRM.y;').replace('#include <envmap_common_pars_fragment>', '#include <envmap_common_pars_fragment>\n#define envMapIntensity (vRM.z * 2.)');
+}
+// one material for many that differ in colour and finish only: plain ones, those with one of the ground's textures, the canopies
+const kinOf = m => { if (m.userData.metres) return m.map && !m.bumpMap && !m.normalMap && !m.roughnessMap ? 'world,' + m.map.uuid + ',' + m.userData.metres : null; if (m.customProgramCacheKey() + '' === 'roof') return ['roof', m.map.uuid, 'PALE' in m.defines, m.emissive.getHex(), m.emissiveIntensity].join(); return ''; };
+function castMat(m0, occ) {
+  const kin = kinOf(m0), key = kin + ',' + m0.side + ',' + occ; if (_castMats.has(key)) return _castMats.get(key); let m;
+  if (kin.startsWith('world')) {
+    m = worldMat(m0.map, m0.userData.metres, { vertexColors: true, side: m0.side }); const f = m.onBeforeCompile;          // (the ground looks at its own colour: that has to be there before its texture)
+    m.onBeforeCompile = sh => { f(sh); vertexFinish(sh); sh.fragmentShader = sh.fragmentShader.replace('vec4 tA = texNR(', 'diffuseColor.rgb *= vColor.rgb; vec4 tA = texNR(').replace('#include <color_fragment>', ''); }; m.customProgramCacheKey = () => 'worldCast';
+  } else if (kin) { m = m0.clone(); m.color.setHex(0xffffff); m.vertexColors = true; m.defines = { ...m0.defines }; const f = m0.onBeforeCompile; m.onBeforeCompile = sh => { f(sh); vertexFinish(sh); sh.fragmentShader = sh.fragmentShader.replace('if (gl_FrontFacing) {', 'if (gl_FrontFacing) { diffuseColor.rgb *= vColor.rgb;').replace('#include <color_fragment>', ''); }; m.customProgramCacheKey = () => 'roofCast'; }          // (its underside has a colour of its own)
+  else { m = new THREE.MeshStandardMaterial({ vertexColors: true, side: m0.side }); m.onBeforeCompile = sh => { patchStation(sh); vertexFinish(sh); }; m.customProgramCacheKey = () => 'cast'; }
+  m.roughness = m.metalness = 1; m.envMapIntensity = 1; if (occ) occluderMats.add(m); _castMats.set(key, m); return m;
 }
 function castAll(moving) {
   const by = new Map(), sight = new Set(occluderMeshes), textured = m => { for (const k in m) if (m[k] && m[k].isTexture && k !== 'envMap') return true; return false; };
@@ -10023,8 +10031,8 @@ function castAll(moving) {
     if (moving.has(o) || o === skyGroup) return; if (o === props || o === detailGroup || o === cityFar) where = o;
     if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.visible && o.layers.mask === 1 && o.frustumCulled && !o.renderOrder && !o.userData.live && o.material.isMeshStandardMaterial && !o.material.isMeshPhysicalMaterial && o.onBeforeRender === THREE.Object3D.prototype.onBeforeRender) {
       const m = o.material, g = o.geometry, P = g.attributes.position;
-      if (m.onBeforeCompile === patchStation && !m.transparent && !textured(m) && !m.flatShading && !m.alphaTest && !m.polygonOffset && m.depthWrite && m.visible && m.emissive.getHex() === 0 && !station.userData.glowMats.includes(m) && !boardMats.includes(m) && Math.max(m.color.r, m.color.g, m.color.b) <= 1 && P && g.attributes.normal && !g.groups.length && g.drawRange.count === Infinity && !Object.keys(g.morphAttributes).length && Object.keys(m.defines || {}).every(d => d === 'STANDARD')) {
-        const e = o.matrixWorld.elements, k = [where.uuid, m.side, m.envMapIntensity, occluderMats.has(m) ? 1 : 0, o.castShadow ? 1 : 0, o.receiveShadow ? 1 : 0].join(); if (!by.has(k)) by.set(k, { where, m, list: [], cast: o.castShadow, recv: o.receiveShadow }); by.get(k).list.push(o); void e;
+      if ((kinOf(m) || m.onBeforeCompile === patchStation && !textured(m) && m.emissive.getHex() === 0) && !m.transparent && !m.flatShading && !m.alphaTest && !m.polygonOffset && m.depthWrite && m.visible && !station.userData.glowMats.includes(m) && !boardMats.includes(m) && Math.max(m.color.r, m.color.g, m.color.b) <= 1 && P && g.attributes.normal && !g.groups.length && g.drawRange.count === Infinity && !Object.keys(g.morphAttributes).length && Object.keys(m.defines || {}).every(d => d === 'STANDARD' || d === 'PALE')) {
+        const e = o.matrixWorld.elements, k = [where.uuid, kinOf(m), m.side, occluderMats.has(m) ? 1 : 0, o.castShadow ? 1 : 0, o.receiveShadow ? 1 : 0].join(); if (!by.has(k)) by.set(k, { where, m, list: [], cast: o.castShadow, recv: o.receiveShadow }); by.get(k).list.push(o); void e;
       }
     }
     for (const c of o.children.slice()) go(c, where);
@@ -10032,18 +10040,18 @@ function castAll(moving) {
   scene.updateMatrixWorld(true); go(scene, scene); let gone = 0; const v = new THREE.Vector3(), N3 = new THREE.Matrix3(), away = [];
   for (const { where, m, list, cast, recv } of by.values()) {
     if (list.length < 2) continue; let nv = 0, ni = 0; for (const o of list) { const g = o.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
-    const P = new Float32Array(nv * 3), N = new Int8Array(nv * 4), C = new Uint16Array(nv * 4), R = new Uint8Array(nv * 4), I = new Uint32Array(ni); let a = 0, b = 0;
+    const P = new Float32Array(nv * 3), N = new Int8Array(nv * 4), C = new Uint16Array(nv * 4), R = new Uint8Array(nv * 4), U = kinOf(m).startsWith('roof') ? new Float32Array(nv * 2) : null, I = new Uint32Array(ni); let a = 0, b = 0;
     for (const o of list) {
-      const g = o.geometry, p = g.attributes.position, n = g.attributes.normal, c = o.material.vertexColors && g.attributes.color, M = o.matrixWorld, flip = M.determinant() < 0, q = o.material, ro = Math.round(q.roughness * 255), me = Math.round(q.metalness * 255), cr = q.color.r, cg = q.color.g, cb = q.color.b; N3.getNormalMatrix(M);
+      const g = o.geometry, p = g.attributes.position, n = g.attributes.normal, c = o.material.vertexColors && g.attributes.color, M = o.matrixWorld, flip = M.determinant() < 0, q = o.material, ro = Math.round(q.roughness * 255), me = Math.round(q.metalness * 255), en = Math.round(Math.min(2, q.envMapIntensity) * 127.5), cr = q.color.r, cg = q.color.g, cb = q.color.b; N3.getNormalMatrix(M);
       for (let i = 0, k = a; i < p.count; i++, k++) {
         v.fromBufferAttribute(p, i).applyMatrix4(M); P[k * 3] = v.x; P[k * 3 + 1] = v.y; P[k * 3 + 2] = v.z; v.fromBufferAttribute(n, i).applyMatrix3(N3).normalize(); N[k * 4] = Math.round(v.x * 127); N[k * 4 + 1] = Math.round(v.y * 127); N[k * 4 + 2] = Math.round(v.z * 127);
-        C[k * 4] = Math.min(65535, Math.round(cr * (c ? c.getX(i) : 1) * 65535)); C[k * 4 + 1] = Math.min(65535, Math.round(cg * (c ? c.getY(i) : 1) * 65535)); C[k * 4 + 2] = Math.min(65535, Math.round(cb * (c ? c.getZ(i) : 1) * 65535)); C[k * 4 + 3] = 65535; R[k * 4] = ro; R[k * 4 + 1] = me;
+        C[k * 4] = Math.min(65535, Math.round(cr * (c ? c.getX(i) : 1) * 65535)); C[k * 4 + 1] = Math.min(65535, Math.round(cg * (c ? c.getY(i) : 1) * 65535)); C[k * 4 + 2] = Math.min(65535, Math.round(cb * (c ? c.getZ(i) : 1) * 65535)); C[k * 4 + 3] = 65535; R[k * 4] = ro; R[k * 4 + 1] = me; R[k * 4 + 2] = en; if (U) { U[k * 2] = g.attributes.uv.getX(i); U[k * 2 + 1] = g.attributes.uv.getY(i); }
       }
       const ix = g.index ? g.index.array : null, n0 = ix ? g.index.count : p.count; for (let i = 0; i < n0; i += 3) { const x = ix ? ix[i] : i, y = ix ? ix[i + 1] : i + 1, z = ix ? ix[i + 2] : i + 2; I[b + i] = a + x; I[b + i + 1] = a + (flip ? z : y); I[b + i + 2] = a + (flip ? y : z); }
-      a += p.count; b += n0; gone++; o.layers.mask = 0; o.userData.shelved = true; if (!sight.has(o)) away.push(o);
+      a += p.count; b += n0; gone++; o.layers.mask = 0; o.userData.shelved = o.userData.merged = true; if (!sight.has(o)) away.push(o);
     }
-    const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.BufferAttribute(P, 3)); G.setAttribute('normal', new THREE.BufferAttribute(N, 4, true)); G.setAttribute('color', new THREE.BufferAttribute(C, 4, true)); G.setAttribute('aRM', new THREE.BufferAttribute(R, 4, true)); G.setIndex(new THREE.BufferAttribute(I, 1));
-    const M = new THREE.Mesh(G, castMat(m.side, m.envMapIntensity, occluderMats.has(m) ? 1 : 0)); M.castShadow = cast; M.receiveShadow = recv; M.userData.noFade = M.userData.noOcclude = true; M.name = 'cast'; where.add(M); M.updateMatrixWorld(true);
+    const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.BufferAttribute(P, 3)); G.setAttribute('normal', new THREE.BufferAttribute(N, 4, true)); G.setAttribute('color', new THREE.BufferAttribute(C, 4, true)); G.setAttribute('aRM', new THREE.BufferAttribute(R, 4, true)); if (U) G.setAttribute('uv', new THREE.BufferAttribute(U, 2)); G.setIndex(new THREE.BufferAttribute(I, 1));
+    const M = new THREE.Mesh(G, castMat(m, occluderMats.has(m) ? 1 : 0)); M.castShadow = cast; M.receiveShadow = recv; M.userData.noFade = M.userData.noOcclude = true; M.name = 'cast'; where.add(M); M.updateMatrixWorld(true);
   }
   for (const o of away) if (!o.children.length && o.parent) o.parent.remove(o);
   return gone;
@@ -10067,7 +10075,7 @@ function fuse(moving) {
     const G = new THREE.BufferGeometry(); for (const n of names) { const a0 = f.geometry.attributes[n], A = new a0.array.constructor(nv * a0.itemSize); let at = 0; for (const o of list) { const a = o.geometry.attributes[n]; A.set(a.array.length === a.count * a.itemSize ? a.array : a.array.subarray(0, a.count * a.itemSize), at); at += a.count * a.itemSize; } const b = a0.isFloat16BufferAttribute ? new THREE.Float16BufferAttribute(A, a0.itemSize) : new THREE.BufferAttribute(A, a0.itemSize, a0.normalized); b.array = A; G.setAttribute(n, b); }
     const I = new Uint32Array(ni); let a = 0, b = 0; for (const o of list) { const g = o.geometry, ix = g.index ? g.index.array : null, n0 = ix ? g.index.count : g.attributes.position.count; for (let i = 0; i < n0; i++) I[b + i] = a + (ix ? ix[i] : i); a += g.attributes.position.count; b += n0; }
     G.setIndex(new THREE.BufferAttribute(I, 1)); const M = new THREE.Mesh(G, f.material); M.castShadow = f.castShadow; M.receiveShadow = f.receiveShadow; M.renderOrder = f.renderOrder; M.userData = { noFade: true, noOcclude: true }; M.name = 'fused'; where.add(M); M.updateMatrixWorld(true);
-    for (const o of list) { gone++; if (sight.has(o)) { o.layers.mask = 0; o.userData.shelved = true; } else if (o.children.length) { o.layers.mask = 0; o.userData.shelved = true; } else o.parent.remove(o); }
+    for (const o of list) { gone++; if (sight.has(o)) { o.layers.mask = 0; o.userData.shelved = o.userData.merged = true; } else if (o.children.length) { o.layers.mask = 0; o.userData.shelved = o.userData.merged = true; } else o.parent.remove(o); }
   }
   return gone;
 }
@@ -10118,7 +10126,7 @@ function block(im) {
   walk(scene, false); for (const [, ...G] of lodList) for (const g of G) if (g) all.add(g);
   shelves.before = 0; shelves.after = 0; for (const g of all) { const a = g.attributes.position; if (!a) continue; shelves.before += a.count; weld(g); shelves.after += g.attributes.position.count; }
   const t1 = performance.now(); shelves.n = 0; const once = new Map(); for (const o of still) once.set(o.geometry, (once.get(o.geometry) || 0) + 1);
-  for (const o of still) if (o.geometry.index && o.geometry.index.count > 2400 && once.get(o.geometry) === 1 && o.geometry.drawRange.count === Infinity && !o.geometry.groups.length && o.geometry.attributes.position.array instanceof Float32Array && o.onBeforeRender === THREE.Object3D.prototype.onBeforeRender && shelve(o)) shelves.n++;
+  for (const o of still) if (!o.userData.shelved && o.geometry.index && o.geometry.index.count > 2400 && once.get(o.geometry) === 1 && o.geometry.drawRange.count === Infinity && !o.geometry.groups.length && o.geometry.attributes.position.array instanceof Float32Array && o.onBeforeRender === THREE.Object3D.prototype.onBeforeRender && shelve(o)) shelves.n++;
   { const by = new Map(); scene.updateMatrixWorld(true); for (const [im, near, low, far2 = low] of lodList) { const k = [im.material.uuid, near.uuid, low.uuid, far2.uuid, im.castShadow, im.parent.uuid].join(); if (!by.has(k)) by.set(k, { L: [near, low, far2], im, list: [] }); im.geometry = near; by.get(k).list.push(blockOf(im, [...Array(im.count).keys()], reachOf(im))); }
     for (const { L, im, list } of by.values()) poolUp(list, L, im.material, im.parent, 'grades'); for (const [im] of lodList) im.parent.remove(im); lodList.length = 0; }
   for (const t of trains) for (const m of t.instanced) { const L = m.userData.lod; if (L) { m.userData.lod = L.map(shell); m.geometry = m.userData.lod[Math.max(0, L.indexOf(m.geometry))]; } else m.geometry = shell(m.geometry); }
@@ -10481,7 +10489,7 @@ async function benchAll(say) {
   const row = async (name, ...a) => { const ms = Math.min(bench(...a), bench(...a)); out.push(f(ms) + f(benchOf.js) + '  ' + name); say(out.join('\n')); await rest(60); return ms; };
   const hide = async (list, fn) => { const v = list.map(o => o.visible); for (const o of list) o.visible = false; await fn(); list.forEach((o, i) => { o.visible = v[i]; }); };
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-  out.push('TOKYO BENCH 109', (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') + ' ' + window.innerWidth + 'x' + window.innerHeight + ' @' + devicePixelRatio, `${live.toFixed(0)} FPS ${currentQuality} ${was0.toFixed(2)}x ${gov.steps || '-'}${gov.hurt ? ' R' : ''} sim ${gov.st.sim.toFixed(1)} cap ${gov.st.cap.toFixed(0)}`, 'cal ' + JSON.stringify(gov.st.cal), '    ms    js');
+  out.push('TOKYO BENCH 113', (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') + ' ' + window.innerWidth + 'x' + window.innerHeight + ' @' + devicePixelRatio, `${live.toFixed(0)} FPS ${currentQuality} ${was0.toFixed(2)}x ${gov.steps || '-'}${gov.hurt ? ' R' : ''} sim ${gov.st.sim.toFixed(1)} cap ${gov.st.cap.toFixed(0)}`, 'cal ' + JSON.stringify(gov.st.cal), '    ms    js');
   await row('empty', null, px, 4, { still: 1, draw: () => R.clear() });
   await row('yard 1.1x', Y, 1.1); await row('yard ' + X, Y, px); if (devicePixelRatio > 2.3) await row('yard 2.4x', Y, 2.4);
   await row('yard, shadows kept', Y, px, 4, { still: 1 }); await row('yard, all shadows anew', Y, px, 4, { anew: 1 }); await row('platform ' + X, D, px); await row('street ' + X, HEAVY[1], px); await row('as seen now', null, px);
