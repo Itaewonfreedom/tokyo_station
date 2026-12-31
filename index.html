@@ -204,7 +204,6 @@
   #said.on { opacity: 1; transform: translate(-50%, 0); }
   /* left alone, the film crew's pictures get a wide-screen frame */
   body.idle.film #dock, body.idle.film #shots, body.idle.film .corner { opacity: 0; } body.idle.film #actions { opacity: .3; }
-  #mix { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; opacity: 0; }          /* the picture before the cut, melting into the one after it */
   @media (prefers-reduced-motion: reduce) {
     #play, .depart[data-st=ready], #b-back.show, .card .st { animation: none !important; }
   }
@@ -230,7 +229,6 @@
 <div id="actions"></div>
 <div id="dock"></div>
 
-<canvas id="mix" width="2" height="2"></canvas>
 <div id="overlay" class="loading">
   <button id="play" aria-label="start"><svg class="ico" viewBox="0 0 24 24"><path d="M7 4.5l13 7.5-13 7.5z" fill="currentColor"/></svg><span id="pct"></span></button>
 </div>
@@ -877,8 +875,7 @@ vec4 texNR(sampler2D m, vec2 uv, vec2 cell) {
   vec2 o = fract(vec2(.7549, .5698) * floor(k) + .37); if (cell.x > .5) o = floor(o * cell) / cell;
   nrO = o; return textureGrad(m, uv + o, dFdx(uv), dFdy(uv));
 }
-uniform vec4 uPlat[${PLATFORMS.length}];
-uniform vec4 uPlatB[${PLATFORMS.length}];
+//PLATFORM_LINES
 uniform sampler2D uShade, uStreet;
 const vec4 SHADE_BOX = vec4(${SHADE.x0.toFixed(1)}, ${SHADE.z0.toFixed(1)}, ${SHADE.w.toFixed(1)}, ${SHADE.d.toFixed(1)});
 const float CHUO_Y = ${(DECK + UP_H - 1).toFixed(2)};           // from here up it is the Chuo island
@@ -993,15 +990,15 @@ stationU.uPatch = { value: (() => {
   for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++) d[i++] = 255 * (A(x, y) * .62 + B(x, y) * .38);
   const t = new THREE.DataTexture(d, N, N, THREE.RedFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
 })() };
+// where the platforms run never changes: written into the shaders (as uniforms the two lists were sent again at every change of material)
+let _platLines = ''; const platformLines = () => { if (_platLines) return _platLines; const f = v => { const t = String(+v.toPrecision(9)); return /[.e]/.test(t) ? t : t + '.'; }, one = (n, l) => `const vec4 ${n}[${l.length}] = vec4[${l.length}](${l.map(v => `vec4(${[v.x, v.y, v.z, v.w].map(f)})`).join(', ')});`; return (_platLines = one('uPlat', stationU.uPlat.value) + '\n' + one('uPlatB', stationU.uPlatB.value)); };
 function patchStation(shader) {
   patchCut(shader);
   shader.uniforms.uNight = stationU.uNight;
   shader.uniforms.uDark = stationU.uDark; shader.uniforms.uRich = stationU.uRich; shader.uniforms.uPatch = stationU.uPatch;
-  shader.uniforms.uPlat = stationU.uPlat;
-  shader.uniforms.uPlatB = stationU.uPlatB;
   shader.uniforms.uShade = stationU.uShade; shader.uniforms.uStreet = stationU.uStreet;
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\n' + STATION_GLSL)
+    .replace('#include <common>', '#include <common>\n' + STATION_GLSL.replace('//PLATFORM_LINES', platformLines()))
     .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
   vec4 stL = stationLight(-vViewPosition, normal);
   vec3 stW = stL.x * mix(vec3(1.12, 1.0, 0.86), vec3(1.), smoothstep(.3, .9, stL.x));       // under a roof the light has bounced off concrete and paint: no longer sky-blue
@@ -1204,7 +1201,9 @@ function nearKey(o) {
   }
   return (o._nd = d);
 }
-const sortNear = (a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || nearKey(a.object) - nearKey(b.object) || a.material.id - b.material.id || a.id - b.id;
+const belt = d => (d < 14 ? 0 : d < 70 ? 1 : 2);          // (strictly nearest first changed the material with almost every draw, and that has its price too)
+const sortNear = (a, b) => { const g = a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder; if (g) return g; const p = nearKey(a.object), q = nearKey(b.object); return belt(p) - belt(q) || progOf(a.material) - progOf(b.material) || a.material.id - b.material.id || p - q || a.id - b.id; };
+const progOf = m => { const p = renderer.properties.get(m).currentProgram; return p ? p.id : 0; };
 renderer.setOpaqueSort(sortNear);
 // vertex colours as four 16-bit numbers (whole or half-float) instead of three 32-bit ones
 function packColor(g) {
@@ -1228,9 +1227,10 @@ const thinOut = im => { im.computeBoundingSphere(); im.frustumCulled = false; th
 function cullFar() {
   if (!farList) { farList = []; const skip = new Set(trains.map(t => t.group)); const walk = o => { if (skip.has(o) || o === skyGroup) return; if (o.isMesh && !o.userData.shelved && o.frustumCulled && o.geometry.attributes.position && o.geometry.attributes.position.count > 60) { if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); } else if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const s = (o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere).clone().applyMatrix4(o.matrixWorld); if (s.radius > 0 && s.radius < 700) farList.push([o, s]); } o.children.forEach(walk); }; walk(scene); }
   if (farTick-- > 0 && farAt.distanceToSquared(camera.position) < 144) return; farTick = 14; farAt.copy(camera.position); thinPack(); const far = scene.fog.far + 15;      // (at once after a cut)
+  const zoom = Math.max(1, 0.4663 / Math.tan(camera.fov * 0.00872665));          // (through a long lens small things are seen from further away)
   for (const f of closeUps) f(camera.position);
-  for (const [im, near, low, far2 = low] of lodList) { const s = im.boundingSphere, d = camera.position.distanceTo(s.center) - s.radius; im.layers.mask = d < far ? 1 : 0; im.geometry = d < 24 ? near : d < 110 ? low : far2; }
-  for (const [o, s] of farList) o.layers.mask = camera.position.distanceTo(s.center) - s.radius < far ? 1 : 0;
+  for (const [im, near, low, far2 = low] of lodList) { const s = im.boundingSphere, d = camera.position.distanceTo(s.center) - s.radius; im.layers.mask = d < Math.min(far, (im.userData.reach || 1e9) * zoom) ? 1 : 0; im.geometry = d < 24 ? near : d < 110 ? low : far2; if (im.userData.casts === undefined) im.userData.casts = im.castShadow; im.castShadow = im.userData.casts && d < 90; }
+  for (const [o, s] of farList) o.layers.mask = camera.position.distanceTo(s.center) - s.radius < Math.min(far, (o.userData.reach || 1e9) * zoom) ? 1 : 0;
 }
 function updateCut(dt) {
   const t = followTrain;
@@ -1804,7 +1804,7 @@ deckStrip(); mergeStatic(parapets, scene, 520);
   const faces = (g, ...keep) => { const o = new THREE.BufferGeometry(); for (const n of ['position', 'normal', 'uv']) o.setAttribute(n, g.attributes[n]); o.setIndex(keep.flatMap(f => Array.from(g.index.array.slice(f * 6, f * 6 + 6)))); return o; };
   const chunked = (list, box, mat) => {
     const geo = faces(box, 0, 1, 2, 4, 5), top = faces(box, 2), by = new Map();
-    for (const m of list) { const k = Math.floor(m.elements[14] / 110); if (!by.has(k)) by.set(k, []); by.get(k).push(m); }
+    for (const m of list) { const k = Math.floor(m.elements[14] / 55); if (!by.has(k)) by.set(k, []); by.get(k).push(m); }
     const col = new THREE.Color(), rnd = seeded(99);
     for (const ms of by.values()) {
       const im = new THREE.InstancedMesh(geo, mat, ms.length);
@@ -8786,16 +8786,6 @@ const _cf = { x: 0, y: 0, z: 0, fx: 0, fz: 1, slope: 0 };
    zooms late; breathes; and is shaken as it thunders by. Between takes it
    simply cuts — sooner when something hides the train or it changes what
    it is doing. */
-/* Between two places too far apart to walk, one picture melts into the next. The last one is copied off the canvas right after
-   it was drawn (a moment later it is gone), laid over and faded out. */
-const dissolve = (() => {
-  const el = document.getElementById('mix'), g = el.getContext('2d', { alpha: false }); let asked = 0, have = false, a = null;
-  return {
-    ready() { if (!started || !el.animate || paused) return true; if (have) return true; if (++asked > 3) { asked = 0; return true; } return false; },          // (asked for now, there after the next picture)
-    shot(cv) { if (!asked || have) return; const k = Math.min(1, 1100 / Math.max(cv.width, cv.height)), w = Math.round(cv.width * k), h = Math.round(cv.height * k); if (el.width !== w || el.height !== h) { el.width = w; el.height = h; } try { g.drawImage(cv, 0, 0, w, h); have = true; } catch (e) { /* then it is a cut */ } },
-    go() { asked = 0; if (!have) return; have = false; if (a) a.cancel(); a = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 900, easing: 'ease-in-out' }); },
-  };
-})();
 const cine = (() => {
   const R = (a, b) => a + Math.random() * (b - a), sgn = () => (Math.random() < 0.5 ? -1 : 1), RAD = Math.PI / 180, clamp = THREE.MathUtils.clamp;
   const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 1;
@@ -9084,7 +9074,7 @@ const cine = (() => {
         if (!lineBlocked(_t, _p) && !(!c.ride && c.kind !== 'roadside' && (veiled(_p, _t, c.fov(k, _t.distanceTo(_p)), c.onDeck ? 0.45 : 1) || masted(_p, _t) || (frameAt(t, s, G), masted(_p, G))))) ok++; else if (u < 0.1 || c.where === 'stand') { bad = true; }
         yield; if (bad) break;
       }
-      if (!bad && ok >= us.length - (kind === 'platform' ? 0 : 1)) { if (where !== 'stand' || !S.take || S.take.away || S.take.train !== t || walks > 9 || walk(c, t)) return c; walks++; bans.delete(kind); far = far || c; yield; continue; }
+      if (!bad && ok >= us.length - (kind === 'platform' ? 0 : 1)) { if (walks > 11 || walk(c, t) || !jars(c, t) && (where !== 'stand' || !S.take || S.take.away || S.take.train !== t || walks > 7)) return c; walks++; bans.delete(kind); far = far || c; yield; continue; }
       if (!bad && !spare) spare = c; yield;
     }
     if (far) return far;
@@ -9102,6 +9092,16 @@ const cine = (() => {
   }
   /* From one place to another close by he doesn't cut: he walks (or cranes) over, slowly, looking on the whole time. Only
      round a train that stands or nearly does, on one side of it, with nothing in between. */
+  /* What may follow the picture we have? A cut goes unnoticed when the train keeps running the same way across the screen and the
+     new picture is clearly another one. So: not over to the other side of the line (unless one of the two looks along it,
+     or down from the air at its nose), and not to nearly the same angle and size, which looks like a skip in the film. */
+  const view = (P, T, t, s) => { frameAt(t, s, H); const x = T.x - P.x, y = T.y - P.y, z = T.z - P.z, L = Math.hypot(x, z) || 1; return { across: (-z * H.fx + x * H.fz) / L, yaw: Math.atan2(x, z), size: Math.hypot(x, y, z) }; };
+  function jars(c, t) {
+    const q = S.take; if (!q || q.away || c.away || q.cab || c.cab || !t || q.train !== t || !t.group.visible) return false;
+    const s = leadS(t), d = untilCut(), s1 = ahead(t, d), P = _wP, T = _wT; q.pos(S.k, s, P); q.aim(S.k, s, T, P); const a = view(P, T, t, s), fa = S.fov; c.pos(0, s1, P); c.aim(0, s1, T, P); const b = view(P, T, t, s1), fb = c.fov(0, b.size);
+    if (t.speed > 1.5 && a.across * b.across < 0 && Math.min(Math.abs(a.across), Math.abs(b.across)) > 0.3) return true;
+    const big = (a.size * Math.tan(fa * RAD / 2)) / (b.size * Math.tan(fb * RAD / 2)); return Math.abs(wrap(a.yaw - b.yaw)) < 0.5 && big > 0.6 && big < 1.7;
+  }
   const _wP = new THREE.Vector3(), _wT = new THREE.Vector3(), _wM = new THREE.Vector3();
   function walk(c, t) {
     const q = S.take; if (!q || q.away || c.away || q.cab || c.cab || q.ride || c.ride || airy(q) || airy(c) || !t || q.train !== t || t.speed > 2.5 || runSign(t) !== S.sg) return null;
@@ -9135,7 +9135,7 @@ const cine = (() => {
         if (S.hid > 1.0 || S.k > c.dur) S.cutIn = S.cutIn || S.k; if (!live && !c.away) S.cutIn = 0.01;
       }
       if (c && airy(S.next) && !airy(c) && !S.cutIn && S.k > 7.5) S.cutIn = S.k;          // the drone is over the running train: over to it
-      if (S.next && (!c || (S.cutIn && S.k >= S.cutIn))) { if (airy(S.next) && !holds(S.next, t, 0)) { S.next = null; S.planFor = ''; } else if (!c || dissolve.ready()) { cut(t); if (c && !S.mix) dissolve.go(); } }
+      if (S.next && (!c || (S.cutIn && S.k >= S.cutIn))) { if (airy(S.next) && !holds(S.next, t, 0)) { S.next = null; S.planFor = ''; } else cut(t); }
       const q = S.take; if (!q || (!q.away && !(q.train && q.train.group.visible))) return false; if (S.k > q.dur + 14) { S.take = null; return false; }
       S.k += dt; const k = S.k, tr = q.away ? null : q.train, s = tr ? (S.sg > 0 ? tr.sHead : tr.sHead - tr.len) : 0; 
       // it is about to leave the other way: hold the picture until the cut (everything measured from the leading end has just swapped ends)
@@ -9892,7 +9892,7 @@ scene.traverse(o => { if (o.isMesh && [].concat(o.material).every(m => m.isMeshS
    · small parts cast no shadow. */
 function weld(g) {
   const names = Object.keys(g.attributes), A = names.map(n => g.attributes[n]), P = g.attributes.position; if (!P || g.userData.welded) return; g.userData.welded = true;
-  if (Object.keys(g.morphAttributes).length || g.groups.length) return;
+  if (Object.keys(g.morphAttributes).length) return;          // (groups stay right: the triangles keep their order)
   const own = A.filter(a => !a.isInstancedBufferAttribute); if (own.some(a => a.isInterleavedBufferAttribute || a.usage !== THREE.StaticDrawUsage || !a.array || a.array.length < a.count * a.itemSize || a.count !== P.count)) return;
   const n = P.count, W = own.map(a => a.itemSize * a.array.BYTES_PER_ELEMENT / 4); if (n < 24 || W.some(w => w % 1)) return;
   const w = W.reduce((a, b) => a + b, 0), R = new Uint32Array(n * w), F = new Float32Array(R.buffer); let o = 0;
@@ -9952,20 +9952,24 @@ function shelve(mesh) {
     const G = new THREE.BufferGeometry(); for (const k in g.attributes) G.setAttribute(k, g.attributes[k]); G.setIndex(new THREE.BufferAttribute(I.slice(a * 3, e * 3), 1)); G.boundingBox = bb; G.boundingSphere = g.boundingSphere; G.userData.welded = true;
     const from = new Uint32Array(cells + 1), B = new Float32Array(cells * 6); for (let i = 0; i <= cells; i++) from[i] = (count[c * cells + i] - a) * 3;
     for (let i = 0; i < cells; i++) { const k = (c * cells + i) * 6; if (box[k] > box[k + 3]) { B[i * 6] = 1e9; B[i * 6 + 3] = 1e9; continue; } bw.min.set(box[k], box[k + 1], box[k + 2]); bw.max.set(box[k + 3], box[k + 4], box[k + 5]); bw.applyMatrix4(still); B.set([bw.min.x, bw.min.y, bw.min.z, bw.max.x, bw.max.y, bw.max.z], i * 6); }
-    const m = new THREE.Mesh(G, mesh.material); m.castShadow = mesh.castShadow && c > 1; m.receiveShadow = mesh.receiveShadow; m.renderOrder = mesh.renderOrder; m.frustumCulled = mesh.frustumCulled; m.matrixAutoUpdate = false; m.userData = { noFade: mesh.userData.noFade, noOcclude: mesh.userData.noOcclude, shelf: { B, from, reach: SMALL[c][1] } };
+    const m = new THREE.Mesh(G, mesh.material); m.castShadow = mesh.castShadow && c > 2; m.receiveShadow = mesh.receiveShadow; m.renderOrder = mesh.renderOrder; m.frustumCulled = mesh.frustumCulled; m.matrixAutoUpdate = false; m.userData = { noFade: mesh.userData.noFade, noOcclude: mesh.userData.noOcclude, shelf: { B, from, reach: SMALL[c][1] } };
     m.onBeforeRender = shelves.main; m.onBeforeShadow = shelves.shadow; mesh.add(m); m.matrixWorld.copy(still);
   }
   mesh.layers.mask = 0; mesh.userData.shelved = true; return true;          // (the whole mesh stays: lines of sight are tested against it)
 }
 // the same thing standing in many places all over the map: in blocks, so that those out of view are not drawn
+const reachOf = im => { const g = im.geometry; if (!g.boundingBox) g.computeBoundingBox(); const q = g.boundingBox.getSize(new THREE.Vector3()), M = im.instanceMatrix.array; let k = 0; for (let i = 0; i < 12; i++) k = Math.max(k, Math.abs(M[i])); const d = Math.max(q.x, q.y, q.z) * Math.min(k, 3); for (const [a, b] of SMALL) if (d <= a) return b > 1e6 ? 0 : b; return 0; };
+// (three.js keeps the bindings per geometry: things that share one but have positions of their own had everything bound anew at every draw)
+function shell(g) { const G = new THREE.BufferGeometry(); for (const k in g.attributes) G.setAttribute(k, g.attributes[k]); if (g.index) G.setIndex(g.index); for (const q of g.groups) G.addGroup(q.start, q.count, q.materialIndex); if (!g.boundingBox) g.computeBoundingBox(); if (!g.boundingSphere) g.computeBoundingSphere(); G.boundingBox = g.boundingBox; G.boundingSphere = g.boundingSphere; G.drawRange.start = g.drawRange.start; G.drawRange.count = g.drawRange.count; G.userData = g.userData; return G; }
 function block(im) {
   const n = im.count, g = im.geometry, M = im.instanceMatrix.array, by = new Map(); if (n < 12 || n * g.attributes.position.count < 6000 || im.instanceMatrix.usage !== THREE.StaticDrawUsage) return false;
   if (Object.values(g.attributes).some(a => a.isInstancedBufferAttribute)) return false;
   const D = Math.max(90, 90 * Math.sqrt(9000 / (n * g.attributes.position.count / 12))); for (let i = 0; i < n; i++) { const k = Math.floor(M[i * 16 + 14] / D) * 1000 + Math.floor(M[i * 16 + 12] / D / 2); if (!by.has(k)) by.set(k, []); by.get(k).push(i); } if (by.size < 3) return false;
+  const reach = reachOf(im);
   for (const l of by.values()) {
-    const m = new THREE.InstancedMesh(g, im.material, l.length), A = m.instanceMatrix.array; l.forEach((i, k) => { for (let j = 0; j < 16; j++) A[k * 16 + j] = M[i * 16 + j]; });
+    const m = new THREE.InstancedMesh(shell(g), im.material, l.length), A = m.instanceMatrix.array; l.forEach((i, k) => { for (let j = 0; j < 16; j++) A[k * 16 + j] = M[i * 16 + j]; });
     if (im.instanceColor) { const C = im.instanceColor, D = new Float32Array(l.length * 3); l.forEach((i, k) => { for (let j = 0; j < 3; j++) D[k * 3 + j] = C.array[i * 3 + j]; }); m.instanceColor = new THREE.InstancedBufferAttribute(D, 3); }
-    m.castShadow = im.castShadow; m.receiveShadow = im.receiveShadow; m.renderOrder = im.renderOrder; m.matrixAutoUpdate = false; m.userData = { noFade: im.userData.noFade, noOcclude: im.userData.noOcclude }; m.computeBoundingSphere(); im.add(m); m.matrixWorld.copy(im.matrixWorld);
+    m.castShadow = im.castShadow; m.receiveShadow = im.receiveShadow; m.renderOrder = im.renderOrder; m.matrixAutoUpdate = false; m.userData = { noFade: im.userData.noFade, noOcclude: im.userData.noOcclude }; m.computeBoundingSphere(); if (reach) m.userData.reach = reach; im.add(m); m.matrixWorld.copy(im.matrixWorld);
   }
   im.layers.mask = 0; im.userData.shelved = true; return true;
 }
@@ -9976,6 +9980,8 @@ function block(im) {
   shelves.before = 0; shelves.after = 0; for (const g of all) { const a = g.attributes.position; if (!a) continue; shelves.before += a.count; weld(g); shelves.after += g.attributes.position.count; }
   const t1 = performance.now(); shelves.n = 0; const once = new Map(); for (const o of still) once.set(o.geometry, (once.get(o.geometry) || 0) + 1);
   for (const o of still) if (o.geometry.index && o.geometry.index.count > 2400 && once.get(o.geometry) === 1 && o.geometry.drawRange.count === Infinity && !o.geometry.groups.length && o.geometry.attributes.position.array instanceof Float32Array && o.onBeforeRender === THREE.Object3D.prototype.onBeforeRender && shelve(o)) shelves.n++;
+  for (const L of lodList) { const im = L[0], q = reachOf(im); if (q) im.userData.reach = q; const own = new Map(), mine = g => { if (!own.has(g)) own.set(g, shell(g)); return own.get(g); }; for (let i = 1; i < L.length; i++) if (L[i]) L[i] = mine(L[i]); im.geometry = own.has(im.geometry) ? own.get(im.geometry) : L[1]; }
+  for (const t of trains) for (const m of t.instanced) { const L = m.userData.lod; if (L) { m.userData.lod = L.map(shell); m.geometry = m.userData.lod[Math.max(0, L.indexOf(m.geometry))]; } else m.geometry = shell(m.geometry); }
   { const known = new Set([...lodList.map(l => l[0]), ...thin.map(l => l.im)]), L = []; const go = o => { if (moving.has(o) || o === skyGroup) return; if (o.isInstancedMesh && o.frustumCulled && !known.has(o) && !o.userData.live) L.push(o); for (const c of o.children) go(c); }; go(scene); shelves.blocks = 0; for (const o of L) if (block(o)) shelves.blocks++; }
   shelves.ms = [Math.round(t1 - t0), Math.round(performance.now() - t1)];
 }
@@ -10008,7 +10014,7 @@ async function sendShapes(share) {
   const spare = new Map(lodList.map(([o, ...G]) => [o, G]));
   scene.traverse(o => {
     if (!o.geometry || !o.material || o.userData.off || o.userData.shelved) return; if (!Q.detail) for (let p = o; p; p = p.parent) if (p === detailGroup) return;
-    for (const g of new Set([o.geometry, ...(spare.get(o) || []), ...(o.userData.lod || []), ...(o.userData.geos || [])])) if (g && g.isBufferGeometry) { jobs.push([o, g, seen.has(g) ? 0 : size(g)]); seen.add(g); }
+    for (const g of new Set([o.geometry, ...(spare.get(o) || []), ...(o.userData.lod || []), ...(o.userData.geos || [])])) if (g && g.isBufferGeometry) { const q = g.attributes.position; jobs.push([o, g, seen.has(q) ? 0 : size(g)]); seen.add(q); }
   });
   const vp = renderer.getViewport(new THREE.Vector4()), mask = camera.layers.mask, auto = renderer.shadowMap.autoUpdate;
   for (let i = 0; i < jobs.length;) {
@@ -10324,7 +10330,7 @@ function animate(now = performance.now()) {
   if (gov.flat) { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = !sun.shadow.map; if (sun.shadow.map && gov.flat === 1) { emptyShadows(); gov.flat = 2; } }
   else if (nightBlend === 1) renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;      // nothing casts one
   else if (!brisk) { renderer.shadowMap.autoUpdate = false; if (++shadowTick > gov.every || shadowAt.distanceToSquared(camera.position) > 144) { renderer.shadowMap.needsUpdate = true; shadowTick = 0; } shadowAt.copy(camera.position); } else renderer.shadowMap.autoUpdate = true;
-  present(dt); dissolve.shot(renderer.domElement); framesDrawn++; gov.frame(now, simMs);
+  present(dt); framesDrawn++; gov.frame(now, simMs);
 }
 function present(dt) {
   if (fitDue) fit();

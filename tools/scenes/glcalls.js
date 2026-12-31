@@ -1,0 +1,6 @@
+// how many commands a picture takes, by kind (a phone's browser hands each one over to another process), and how many bytes are sent to buffers
+const log={};S.setTod(0);S.run(8,20);const P=WebGL2RenderingContext.prototype;let n=null,by=0;
+for(const k of Object.getOwnPropertyNames(P)){const d=Object.getOwnPropertyDescriptor(P,k);if(typeof d.value!=='function')continue;const o=d.value;P[k]=function(...a){if(n){n[k]=(n[k]||0)+1;if(k==='bufferSubData'||k==='bufferData')by+=k==='bufferSubData'&&a.length>3?(a[4]||0)*(a[2].BYTES_PER_ELEMENT||1):(a[2]||a[1]).byteLength||0;}return o.apply(this,a)}}
+const V={yard:[[-20,24,330],[0,9,200],50],platform:[[S.platX(S.PLATFORMS[2],40)+1.2,11.7,40],[S.platX(S.PLATFORMS[2],0),11.2,0],60],plaza:[[-137,14,120],[-80,6,10],55]};
+for(const k in V){settle(...V[k]);S.updateSunShadow();S.renderer.shadowMap.autoUpdate=false;for(const sh of [1,0]){S.run(.05,20);cam(...V[k]);S.renderer.shadowMap.needsUpdate=!!sh;n={};by=0;S.renderer.render(S.scene,S.camera);const m=n;n=null;const t=Object.values(m).reduce((a,b)=>a+b,0);log[k+(sh?' with shadows':'')]={all:t,KB:Math.round(by/1024),top:Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,14).map(([a,b])=>a+' '+b).join(', ')};}}
+return{log};
