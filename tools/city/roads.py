@@ -8,7 +8,7 @@ RANK = {'trunk': 5, 'primary': 5, 'secondary': 4, 'tertiary': 3, 'unclassified':
 PX = 1.0
 # the streets in front of the station stay as they were drawn: [x, z] → [x, z], width
 TS = lambda z, d: edge(z)[0] - d
-CORE = [((-137, -263), (-137, 98), 10), ((-137, 213), (-137, 347), 12), ((-213, -121), (-137, -121), 14), ((-213, 98), (-137, 98), 12), ((-213, 213), (-137, 213), 12)]
+CORE = [((-137, -263), (-137, 347), 12), ((-213, -121), (-137, -121), 14), ((-213, 98), (-137, 98), 12), ((-213, 213), (-137, 213), 12)]
 def level(r):
     L = r['level_rules'] or []; return sum(l['value'] * ((l['between'] or [0, 1])[1] - (l['between'] or [0, 1])[0]) for l in L)
 def tunnel(r): return any('is_tunnel' in (f['values'] or []) and (not f['between'] or f['between'][1] - f['between'][0] > .5) for f in r['road_flags'] or [])
