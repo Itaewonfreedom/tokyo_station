@@ -3743,7 +3743,8 @@ function cityWalls(pts, y0, h, fam, { far = false, seed = (citySeed = (citySeed 
   let u0 = 0;
   for (let i = 0; i < P.length; i++) {
     const [ax, az] = P[i], [bx, bz] = P[(i + 1) % P.length], l = Math.hypot(bx - ax, bz - az); if (l < 0.05) continue;
-    const nx = -(bz - az) / l, nz = (bx - ax) / l, f = blank && blank((ax + bx) / 2, (az + bz) / 2, nx, nz) ? FAM.blind : fam, n = fam === 9 ? 1 : Math.max(1, Math.round(l / FAM_W[f]));
+    const nx = -(bz - az) / l, nz = (bx - ax) / l, b0 = blank && blank((ax + bx) / 2, (az + bz) / 2, nx, nz), f = b0 === true ? FAM.blind : b0 || fam,          // (one wall may be of another kind than the rest)
+      n = fam === 9 ? 1 : Math.max(1, Math.round(l / FAM_W[f]));
     for (const [e, y] of [[0, y0], [1, y0], [1, y1], [0, y0], [1, y1], [0, y1]]) put(e ? bx : ax, y, e ? bz : az, nx, 0, nz, u0 + e * n, n, f);
     u0 += n;
   }
@@ -3877,7 +3878,7 @@ const cityFar = new THREE.Group();
   };
   hugB('Sapia Tower', 226, 360, 34, 169, 0, { crown: 11, fam: FAM.fins, seed: look(0xd6dace, 0x8d9893, 0xa7bcb8), trim: look(0xdadcd2) });     // its north face on Eitai-dori
   hugB('Yaesu north station block', 360, 690, 28, 32, 0, { plant: true, fam: FAM.ribbon, seed: look(0xd6d1c7, 0xd6d1c7, 0x6b5648) });
-  const GTN = hugB('GranTokyo North podium', 690, 990, 64, 46, 1);
+  const GTN = hugB('GranTokyo North podium', 690, 990, 64, 46, 0, { seed: look(0xdfe3e4, 0xb4c2c8, 0xa9bcc5) });
   hugB('GranTokyo South Tower', 1530, 1750, 38, 205, 0, { heli: true, tower: true });
   // the GranRoof: a white pleated membrane on a low glass deck between
   // the two GranTokyo towers, following the curve of the tracks
@@ -3927,13 +3928,13 @@ const cityFar = new THREE.Group();
     // parapet and the thin white cornice at the top of the old building
     const cornice = extrudePx(old, 1.2, 28.5);
     cityWalls([[46, 1522], [228, 1522], [228, 1578], [46, 1578]].map(pxPt), 0, 28.5, FAM.kitte);
-    // JP Tower: blue glass folded like paper, white ledges at every storey, white blades on the side towards the tracks, a frame of glass on top
-    const blue = look(0xd9dee1, 0x4d7898, 0x6fa3cc), blade = look(0xd6dbdf, 0x4a6f92, 0x6a9ac4), silver = look(0xd3d8db), T = [[50, 1398], [112, 1396], [158, 1442], [164, 1500], [156, 1572], [100, 1576], [50, 1570]].map(pxPt), E = [[134, 1428], [160, 1452], [166, 1500], [160, 1548], [134, 1548]].map(pxPt);
-    cityWalls(T, 28.5, 163.5, FAM.ledge, { seed: blue, base: 28.5 }); cityWalls(E, 28.5, 157, FAM.fins, { seed: blade, base: 28.5 }); lattice(T, 192, 200, 3, 3, silver); cityWalls(inset(T, 6), 192, 5, FAM.plant, { seed: silver });
+    // JP Tower: a broad sheet of deep blue glass right behind the old front and round its corner, white ledges on the other sides, the glass running on above the roof as a screen
+    const blue = look(0xd9dee1, 0x3f6f9c, 0x5c93c8), silver = look(0xc9d3da), T = [[50, 1390], [136, 1390], [196, 1450], [196, 1574], [50, 1574]].map(pxPt);
+    cityWalls(T, 28.5, 163.5, FAM.ledge, { seed: blue, base: 28.5, blank: (x, z, nx, nz) => nz < -0.4 ? FAM.curtain : false }); lattice(T, 192, 200.5, 3, 4, silver); cityWalls(inset(T, 6), 192, 5, FAM.plant, { seed: silver });
     const white = new THREE.MeshStandardMaterial({ color: 0xf7f6f1, roughness: 0.7 });
     void cornice; cityWalls(old.map(pxPt), 28.5, 1.2, FAM.plain, { seed: look(0xf7f6f1) });
     // triangular atrium roof (glass, a low pyramid) behind the bent facade
-    const tri = [[168, 1424], [168, 1514], [212, 1514]].map(pxPt);
+    const tri = [[200, 1440], [200, 1516], [222, 1516]].map(pxPt);
     const ty = 29.72, apex = [(tri[0][0] + tri[1][0] + tri[2][0]) / 3, ty + 3.2, (tri[0][1] + tri[1][1] + tri[2][1]) / 3];
     const pos = [];
     for (let i = 0; i < 3; i++) { const a = tri[i], c = tri[(i + 1) % 3]; pos.push(a[0], ty, a[1], c[0], ty, c[1], ...apex); }
@@ -3942,10 +3943,10 @@ const cityFar = new THREE.Group();
     const am = new THREE.Mesh(ag, glass); cityNear.add(am);
     // KITTE Garden: lawn and planting on the roof along the bent corner, looking at the station
     const lawn = worldMat(grassTex, 2.4, { color: 0xb4b79c, roughness: 1 });
-    const gpoly = [[148, 1350], [214, 1416], [222, 1424], [222, 1500], [214, 1500], [214, 1450], [130, 1366], [130, 1350]];
+    const gpoly = [[56, 1346], [148, 1346], [222, 1420], [222, 1432], [212, 1432], [140, 1360], [56, 1360]];
     void lawn; cityWalls(gpoly.map(pxPt), 29.7, 0.25, FAM.turf);
     plantTrees({ rx: 1.3, ry: 1.2, cy: 1.8, n: 26, size: 1.1, trunk: 0.07, seed: 3 }, [[140, 1358], [156, 1374], [172, 1390], [188, 1406], [204, 1422], [217, 1440], [218, 1470]].map(q => { const [x, z] = pxPt(q); return [x, 29.9, z, 1]; }), cityNear, 0.27);
-    heliPads.push([...(() => { const c = pxPt([102, 1490]); return [c[0], 197.02, c[1]]; })(), 12]);
+    heliPads.push([...(() => { const c = pxPt([120, 1490]); return [c[0], 197.02, c[1]]; })(), 14]);
   }
   /* ---- the towers one knows by sight, put together from photographs ----
      box → outline; wall: a stretch of facade; band: a ledge all round; fins: a
@@ -3991,8 +3992,9 @@ const cityFar = new THREE.Group();
       wall(box(x0, x1, z0, z1), 0, 146, FAM.curtain, blue); lattice(box(x0, x1, z0, z1), 146, 153, 3, 3, silver); cityWalls(box(x0 - 0.25, x0 + 0.1, z0 + 4, z0 + 15), 0, 112, FAM.plain, { seed: black }); cityBox((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0 - 12, z1 - z0 - 12, 146, 4, FAM.plant, { seed: silver }); heliPads.push([(x0 + x1) / 2, 150.02, (z0 + z1) / 2, 18]);
     },
     'Tokyo Building'(b) {
-      const { x0, x1, z0, z1 } = b, grey = look(0xa9a49b, 0x57585a, 0x8296a0), pale = look(0xc4bfb4), foot = look(0x9c958a, 0x9c958a, 0x6f8086);
-      wall(box(x0, x1, z0, z1), 0, 30, FAM.podium, foot); band(x0, x1, z0, z1, 0.5, 30, 31.2, pale); wall(box(x0 + 3, x1 - 1, z0 + 5, z1 - 5), 31.2, 156, FAM.frame, grey); wall(box(x0 + 6, x1 - 4, z0 + 2.5, z1 - 2.5), 31.2, 150, FAM.fins, grey); fins(box(x0 + 3, x1 - 1, z0 + 5, z1 - 5), 156, 164, 3.4, 1, 1, pale); cityBox((x0 + x1) / 2, (z0 + z1) / 2, 18, 40, 156, 5, FAM.plant, { seed: pale }); heliPads.push([(x0 + x1) / 2, 161.02, (z0 + z1) / 2, 15]);
+      const { x0, x1, z0, z1 } = b, glass = look(0x9fb0b2, 0x54787e, 0x7fa6ae), blade = look(0xdcdfdf, 0x8a979c, 0x9fb4bb), pale = look(0xc9cccb), foot = look(0xb6b9b7, 0x6e8287, 0x8aa3aa), xm = x0 + (x1 - x0) * 0.42;
+      wall(box(x0, x1, z0, z1), 0, 24, FAM.curtain, foot); band(x0, x1, z0, z1, 0.8, 24, 25.4, pale); row(x1 - 2, z0 + 6, x1 - 2, z1 - 6, 25.4, 9, 0.5);
+      wall(box(x0 + 2, xm, z0 + 4, z1 - 4), 25.4, 160, FAM.curtain, glass); wall(box(xm, x1 - 4, z0 + 9, z1 - 9), 25.4, 152, FAM.fins, blade); lattice(box(x0 + 2, xm, z0 + 4, z1 - 4), 160, 164, 3, 2, pale); fins(box(xm, x1 - 4, z0 + 9, z1 - 9), 152, 157, 3, 0.8, 0.8, blade); cityBox((x0 + xm) / 2, (z0 + z1) / 2, 8, 36, 160, 3.4, FAM.plant, { seed: pale }); heliPads.push([(xm + x1) / 2 - 2, 152.02, (z0 + z1) / 2, 11]);
     },
   };
   const LANTERN = look(0xc3cad0, 0x46586c, 0x6f93b5);              // the two GranTokyo towers: silver bars over blue glass
@@ -4006,7 +4008,7 @@ const cityFar = new THREE.Group();
     [1, 0xc9c3b4, 0xc9c3b4, 0x50585c, 'o', 0],                       // Meiji Seimei Kan: a giant order of columns
     [0, 0x9fa9ae, 0x6a7a84, 0x86a2b4, 'l7', 0xb8b2a6],
     [10, 0xd2dbe3, 0x6b92b8, 0x82b2dc, 'w', 0xc9c6bd],                // Midtown Yaesu: pale blue, openings along the top
-    [3, 0x8d99a4, 0x33465a, 0x5d83a6, 'f9', 0xb0aca2],
+    [3, 0x8793a2, 0x2b3846, 0x5a7592, 's', 0xb0aca2],
     [0, 0x7f93a6, 0x3f5a77, 0x6e9ac0, 's', 0xc2beb4],                // Tekko: a dark slot down the middle
     [5, 0x9da6ab, 0x4d5a63, 0x86a0af, 0, 0], [5, 0xc2c2bc, 0x7d8488, 0x90a4b0, 'l5', 0],
     [0, 0xa9b1b2, 0x748386, 0x93aab0, 'l6', 0xb4ada0], [5, 0xb3b7b3, 0x6c7a79, 0x8ea6a6, 'l6', 0xb4ada0], [0, 0xb9bebd, 0x87908f, 0x9bb0b2, 0, 0],
@@ -4037,9 +4039,9 @@ const cityFar = new THREE.Group();
     if (t === 'y') for (const s of S) if (s.l > 15) slabOn(s, s.l * 0.72, s.l * 0.9, -0.1, 0.25, y1 - 4.6, y1 - 1.6, RED);
     if (t === 'o') for (const s of S) { const n = Math.max(2, Math.round(s.l / 5)); for (let k = 0; k <= n; k++) { const u = Math.min(s.l - 0.7, Math.max(0.7, s.l * k / n)); slabOn(s, u - 0.6, u + 0.6, -0.1, 0.9, 5.5, y1 - 5, T.trim); } slabOn(s, 0, s.l, -0.1, 1.2, y1 - 5, y1 - 3.8, T.trim); slabOn(s, 0, s.l, -0.1, 1.4, y1 - 0.8, y1 + 0.5, T.trim); slabOn(s, 0, s.l, -0.1, 1.1, 4.6, 5.5, T.trim); }
     if (t === 'm') MANSARD.push([P, y1]);
-    if (t === 'c') { const cx = P.reduce((q, p) => q + p[0], 0) / P.length, cz = P.reduce((q, p) => q + p[1], 0) / P.length, face = look(0xf2efe6); cityWalls(inset(P, -0.7), y1 - 1.2, 1.4, FAM.plain, { seed: T.trim }); cityBox(cx, cz, 6, 6, y1, 7.5, FAM.plain, { seed: T.trim }); cityBox(cx, cz, 6.8, 6.8, y1 + 7.5, 0.6, FAM.plain, { seed: T.trim }); cityBox(cx, cz, 3.6, 3.6, y1 + 8.1, 2.6, FAM.plain, { seed: T.seed }); cityBox(cx, cz, 0.5, 0.5, y1 + 10.7, 3, FAM.plain, { seed: INK });
+    if (t === 'c') { const cx = P.reduce((q, p) => q + p[0], 0) / P.length, cz = P.reduce((q, p) => q + p[1], 0) / P.length, face = look(0xf2efe6); cityWalls(inset(P, -0.7), y1 - 1.2, 1.4, FAM.plain, { seed: T.trim }); cityBox(cx, cz, 8, 8, y1, 9.5, FAM.plain, { seed: T.trim }); cityBox(cx, cz, 9, 9, y1 + 9.5, 0.7, FAM.plain, { seed: T.trim }); cityBox(cx, cz, 4.4, 4.4, y1 + 10.2, 2.6, FAM.plain, { seed: T.seed }); cityBox(cx, cz, 0.5, 0.5, y1 + 12.8, 4, FAM.plain, { seed: INK });
 
-      for (const [dx, dz] of [[3.05, 0], [-3.05, 0], [0, 3.05], [0, -3.05]]) { const w = dx ? 0.2 : 3.6, d = dx ? 3.6 : 0.2; cityBox(cx + dx, cz + dz, w, d, y1 + 2.4, 3.6, FAM.plain, { seed: face }); cityBox(cx + dx * 1.04, cz + dz * 1.04, dx ? 0.2 : 0.22, dx ? 0.22 : 0.2, y1 + 4.2, 1.5, FAM.plain, { seed: INK }); cityBox(cx + dx * 1.04 + (dx ? 0 : 0.5), cz + dz * 1.04 + (dx ? 0.5 : 0), dx ? 0.2 : 1.1, dx ? 1.1 : 0.2, y1 + 4.1, 0.2, FAM.plain, { seed: INK }); } }
+      for (const [dx, dz] of [[4.05, 0], [-4.05, 0], [0, 4.05], [0, -4.05]]) { const w = dx ? 0.2 : 4.6, d = dx ? 4.6 : 0.2; cityBox(cx + dx, cz + dz, w, d, y1 + 3.2, 4.6, FAM.plain, { seed: face }); cityBox(cx + dx * 1.04, cz + dz * 1.04, dx ? 0.2 : 0.22, dx ? 0.22 : 0.2, y1 + 5.4, 1.9, FAM.plain, { seed: INK }); cityBox(cx + dx * 1.04 + (dx ? 0 : 0.5), cz + dz * 1.04 + (dx ? 0.5 : 0), dx ? 0.2 : 1.1, dx ? 1.1 : 0.2, y1 + 5.3, 0.25, FAM.plain, { seed: INK }); } }
   }
   const INK = look(0x14181d), RED = look(0xb5121b), PANEL = look(0xc9c6c0), MANSARD = [];
   for (const b of LM) {
@@ -4188,7 +4190,7 @@ const cityFar = new THREE.Group();
   // stands on its far (east) side
   {
     const w = 40, x1 = GTN.x1 - 12, x0 = x1 - w, z0 = GTN.z0 + 5, z1 = GTN.z1 - 5;
-    const P = box(x0, x1 + 4, z0, z1), pale = look(0xc9ced1); cityWalls(P, 46, 146, FAM.curtain, { seed: LANTERN, base: 46 }); lattice(P, 192, 205, 3, 5, pale); cityWalls(inset(P, 6), 192, 9, FAM.plant, { seed: pale }); for (const x of [x0, x1 + 4]) for (const u of [0.3, 0.7]) cityBox(x, z0 + (z1 - z0) * u, 0.3, 3.2, 47, 145, FAM.plain, { seed: INK });
+    const P = box(x0, x1 + 4, z0, z1), pale = look(0xc9ced1); cityWalls(P, 46, 146, FAM.curtain, { seed: look(0xe2e6e8, 0xa9b9c2, 0xa6bac6), base: 46 }); lattice([[GTN.x1 - 1, GTN.z0 + 1], [GTN.x1 - 1, GTN.z1 - 1], [x1 + 5, GTN.z1 - 1], [x1 + 5, GTN.z0 + 1]].reverse(), 46, 54, 3, 3, pale); lattice(P, 192, 205, 3, 5, pale); cityWalls(inset(P, 6), 192, 9, FAM.plant, { seed: pale }); for (const x of [x0, x1 + 4]) for (const u of [0.3, 0.7]) cityBox(x, z0 + (z1 - z0) * u, 0.3, 3.2, 47, 145, FAM.plain, { seed: INK });
     heliPads.push([(x0 + x1) / 2, 201.02, (z0 + z1) / 2, Math.min(w, z1 - z0) * 0.62]);
   }
   // GranRoof: glass deck + white folded membrane, both following the curve
