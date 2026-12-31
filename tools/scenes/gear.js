@@ -1,0 +1,5 @@
+// every train there is, brought out one after the other: does what is drawn hold every car's running gear?
+const log=[];S.setTod(0);S.run(3,20);const left=new Set(S.trains),bad=[];const P=[];const got=()=>{const a=[];S.scene.traverse(o=>{if(o.userData.fleet)a.push(o)});return a;};
+for(let i=0;i<900&&left.size;i++){S.run(.5,20);if(i%3)continue;for(const t of left){if(!t.group.visible)continue;const c=t.cars[1].position;S.rig.manual=true;S.rig.lastTouch=S.now;S.rig.hasCarry=false;S.camera.position.set(c.x-12,c.y+4,c.z+10);S.controls.target.set(c.x,c.y,c.z);S.camera.lookAt(c.x,c.y,c.z);S.camera.updateMatrixWorld();S.run(.02,50);
+ const n=got().reduce((s,m)=>{for(let k=0;k<m.count;k++){const e=m.instanceMatrix.array;if(Math.abs(e[k*16+12]-c.x)<.02&&Math.abs(e[k*16+14]-c.z)<.02&&m.visible)s++;}return s},0);const own=t.instanced.filter(m=>!Array.isArray(m.material)&&m.layers.mask).length;if(!n||own)bad.push(t.typeKey+' pooled '+n+' own '+own);left.delete(t);}}
+log.push({trains:S.trains.length,seen:S.trains.length-left.size,pools:got().length,bad});return{log};
