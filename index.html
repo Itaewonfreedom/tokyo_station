@@ -1237,7 +1237,7 @@ const thinOut = im => { im.computeBoundingSphere(); im.frustumCulled = false; th
 function cullFar() {
   if (!farList) { farList = []; const skip = new Set([...trains.map(t => t.group), cab.group]); const walk = o => { if (skip.has(o) || o === skyGroup) return; if (o.isMesh && !o.userData.shelved && o.frustumCulled && o.geometry.attributes.position && o.geometry.attributes.position.count > 60) { if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); } else if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const s = (o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere).clone().applyMatrix4(o.matrixWorld); if (s.radius > 0 && s.radius < 700) farList.push([o, s]); } o.children.forEach(walk); }; walk(scene); }
   if (farTick-- > 0 && farAt.distanceToSquared(camera.position) < 144) return; farTick = 14; farAt.copy(camera.position); thinPack(); const far = scene.fog.far + 15;      // (at once after a cut)
-  const zoom = Math.max(1, 0.4663 / Math.tan(camera.fov * 0.00872665));          // (through a long lens small things are seen from further away)
+  const zoom = grain * Math.max(1, 0.4663 / Math.tan(camera.fov * 0.00872665));          // (through a long lens small things are seen from further away)
   for (const f of closeUps) f(camera.position);
   for (const [im, near, low, far2 = low] of lodList) { const s = im.boundingSphere, d = camera.position.distanceTo(s.center) - s.radius; im.layers.mask = d < Math.min(far, (im.userData.reach || 1e9) * zoom) ? 1 : 0; im.geometry = d < 24 ? near : d < 110 ? low : far2; if (im.userData.casts === undefined) im.userData.casts = im.castShadow; im.castShadow = im.userData.casts && d < 90; }
   for (const [o, s] of farList) o.layers.mask = camera.position.distanceTo(s.center) - s.radius < Math.min(far, (o.userData.reach || 1e9) * zoom) ? 1 : 0;
@@ -1841,10 +1841,14 @@ const seats = (() => {
   for (const s of [-1, 1]) {
     add(new THREE.BoxGeometry(0.125, 0.012, 0.085).rotateZ(-s * 0.10).translate(s * 0.108, 0.392, 0), [0.105, 0.075, 0.055]); add(new THREE.BoxGeometry(0.05, 0.03, 0.12).translate(s * 0.182, 0.380, 0), [0.085, 0.065, 0.05]);
     add(new THREE.CylinderGeometry(0.021, 0.021, 0.026, 6, 1).translate(s * 0.118, 0.408, 0), [0.17, 0.125, 0.095]); add(new THREE.CylinderGeometry(0.010, 0.010, 0.05, 5, 1).translate(s * 0.118, 0.430, 0), [0.15, 0.12, 0.10]); }
-  const im = new THREE.InstancedMesh(mergeGeos(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.35 }), MAX);
+  const top = q => { const g = q.clone(), P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, p = [], n = [], c = []; for (let t = 0; t < P.count; t += 3) { if (N.getY(t) < -0.5) continue; for (let i = t; i < t + 3; i++) { p.push(P.getX(i), P.getY(i), P.getZ(i)); n.push(N.getX(i), N.getY(i), N.getZ(i)); c.push(C.getX(i), C.getY(i), C.getZ(i)); } } const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); G.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); return G; };
+  // (their undersides lie on the sleeper; from a few metres up the bolts are smaller than a pixel)
+  const whole = mergeGeos(parts.map(top)), plain = mergeGeos([0, 1, 2, 5, 6].map(i => top(parts[i])));
+  const im = new THREE.InstancedMesh(whole, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.35 }), MAX);
   im.count = 0; im.frustumCulled = false; im.receiveShadow = true; scene.add(im);
   const at = new THREE.Vector3(1e9, 0, 0), c = new THREE.Vector3(), d = new THREE.Vector3(), R = 14;
-  return { im, update() {
+  return { im, whole, plain, update() {
+    im.geometry = camera.position.y - DECK < 4.5 * grain ? whole : plain;
     camera.getWorldDirection(d); d.y = 0; d.normalize(); c.copy(camera.position).addScaledVector(d, 11); if (c.distanceToSquared(at) < 6) return; at.copy(c);
     let n = 0; if (Math.abs(c.z) < TIE_NEAR + R && camera.position.y < DECK + 12 && c.x > -70 && c.x < 90) for (let k = Math.floor((c.z - R) / 8); k <= Math.floor((c.z + R) / 8); k++) for (const m of seatBins.get(k) || []) { const e = m.elements, a = e[12] - c.x, b = e[14] - c.z; if (a * a + b * b < R * R && Math.abs(e[13] + 0.4 - camera.position.y) < 9 && n < MAX) im.setMatrixAt(n++, m); }
     im.visible = n > 0; if (n) { im.count = n; im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, n * 16); im.instanceMatrix.needsUpdate = true; }
@@ -2987,8 +2991,12 @@ const makeLook = (trolley = 0.05, r = Math.random) => { const f = r() < 0.48, b 
 /* what can be seen from here? A cone round the picture, and, from up on the tracks, the
    viaduct's parapet: down in the street behind it things of a given height are out of sight.
    Set once a frame, asked for every vehicle and pedestrian */
+/* How fine the picture is: 1 with 860 lines or more, down to 0.55 on a phone drawing few pixels. Models change to the
+   plainer ones when they are so many PIXELS high, not so many metres away: on 470 lines somebody 18 m off is 48 pixels
+   tall, and two thousand triangles in those can't be told from four hundred. */
+let grain = 1;
 const sight = { cos: 0, zoom: 1, up: false, fx: 0, fy: 0, fz: 0, x: 0, y: 0, z: 0,
-  aim() { const c = camera, tv = Math.tan(c.fov * Math.PI / 360), th = tv * c.aspect; this.cos = Math.cos(Math.atan(Math.hypot(tv, th))); this.zoom = Math.max(1, Math.min(9, (0.466 / tv) ** 2));
+  aim() { const c = camera, tv = Math.tan(c.fov * Math.PI / 360), th = tv * c.aspect; this.cos = Math.cos(Math.atan(Math.hypot(tv, th))); this.zoom = Math.max(1, Math.min(9, (0.466 / tv) ** 2)) * grain * grain;
     c.getWorldDirection(_sg); this.fx = _sg.x; this.fy = _sg.y; this.fz = _sg.z; this.x = c.position.x; this.y = c.position.y; this.z = c.position.z; const e = corridorEdges(this.z); this.up = this.y > DECK + 0.5 && this.y < DECK + 9 && this.x > e.left && this.x < e.right; },
   sees(dx, dy, dz, d, r) { return dx * this.fx + dy * this.fy + dz * this.fz > d * this.cos - r; },
   below(x, z, h) { if (!this.up) return false; let t = 0.5; for (let i = 0; i < 3; i++) { const e = corridorEdges(this.z + (z - this.z) * t), X = x < this.x ? e.left : e.right; if (x < this.x ? x > X : x < X) return false; t = Math.min(1, (X - this.x) / (x - this.x)); } return this.y + (h - this.y) * t < DECK + 1.1; } };
@@ -6688,7 +6696,7 @@ function packTrain(t) {
   let key = 0; const n = t.cars.length, near = t._near || (t._near = new Uint8Array(n)), see = t._see || (t._see = new Uint8Array(n));
   for (let i = 0; i < n; i++) {
     _ps.center.setFromMatrixPosition(t.cars[i].matrix); const d = _ps.center.distanceTo(camera.position);
-    const s = packAll || _pf.intersectsSphere(_ps) ? 1 : 0, c = d < (near[i] ? 44 : 36) ? 1 : 0; if (see[i] !== s || near[i] !== c) { see[i] = s; near[i] = c; key = 1; }
+    const s = packAll || _pf.intersectsSphere(_ps) ? 1 : 0, c = d < (near[i] ? 44 : 36) * Math.max(0.6, grain) ? 1 : 0; if (see[i] !== s || near[i] !== c) { see[i] = s; near[i] = c; key = 1; }
   }
   if (!key && !t._moved) return; t._moved = false;
   for (const m of t.instanced) {
@@ -8247,7 +8255,7 @@ let fitDue = false, calmAt = 0;          // calmAt: when something last kept the
 function fit() {
   fitDue = false; const w = window.innerWidth, h = window.innerHeight, px = gov.px(), el = renderer.domElement, now = renderer.getSize(new THREE.Vector2()); if (!w || !h) return;
   if (now.x !== w || now.y !== h || renderer.getPixelRatio() !== px) { renderer.setDrawingBufferSize(w, h, px); el.style.width = w + 'px'; el.style.height = h + 'px'; }
-  sizeComposer();
+  sizeComposer(); grain = Math.max(0.55, Math.min(1, el.height / 860));
 }
 const sizeComposer = () => { if (composer) { composer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1.8)); composer.setSize(window.innerWidth, window.innerHeight); } };
 let held = 0;          // while set, the last picture stays up: shaders are being built for the next one
@@ -9945,7 +9953,7 @@ const SHELF = 40, SMALL = [[0.12, 50], [0.35, 130], [1.0, 380], [1e9, 1e9]];    
 const shelves = { all: [], set: false };
 {
   const fr = new THREE.Frustum(), M = new THREE.Matrix4(); let who = null, when = -1, zoom = 1;
-  const look = cam => { const f = renderer.info.render.frame; if (who === cam && when === f) return; who = cam; when = f; fr.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); zoom = Math.max(1, 0.4663 / Math.tan(camera.fov * 0.00872665)); };
+  const look = cam => { const f = renderer.info.render.frame; if (who === cam && when === f) return; who = cam; when = f; fr.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); zoom = grain * Math.max(1, 0.4663 / Math.tan(camera.fov * 0.00872665)); };
   // the stretch of shelves from the first in view to the last
   function range(o, cam) {
     look(cam); const { B, from, reach } = o.userData.shelf, n = from.length - 1, P = fr.planes, c = camera.position, far = Math.min(reach * zoom, scene.fog.far + 15), far2 = far * far; let a = -1, b = -1;
@@ -10073,12 +10081,12 @@ function poolUp(list, levels, material, where, name) {          // list: { M, C,
   pools.push({ list, mesh, at: levels.map(g => uniq.indexOf(g)), state: new Int8Array(list.length).fill(-2) });
 }
 function poolsUpdate() {
-  const c = camera.position, far = scene.fog.far + 15, zoom = Math.max(1, 0.4663 / Math.tan(camera.fov * 0.00872665)), box = sun.castShadow && !gov.flat && nightBlend < 1 ? sunBox.want * 1.5 : 0, t = controls.target;
+  const c = camera.position, far = scene.fog.far + 15, zoom = grain * Math.max(1, 0.4663 / Math.tan(camera.fov * 0.00872665)), box = sun.castShadow && !gov.flat && nightBlend < 1 ? sunBox.want * 1.5 : 0, t = controls.target;
   for (const p of pools) {
     let dirty = false; const { list, state, mesh, at } = p;
     for (let i = 0; i < list.length; i++) {
       const b = list[i], s = b.sphere, d = c.distanceTo(s.center) - s.radius; let k = -1;
-      if (d < Math.min(far, b.reach * zoom)) { _ps2.center.copy(s.center); _ps2.radius = s.radius + 14; if (packAll || _pf.intersectsSphere(_ps2) || b.casts && box && d < 90 && t.distanceTo(s.center) - s.radius < box) k = at.length === 1 ? 0 : d < 24 ? 0 : d < 110 || at.length < 3 ? 1 : 2; }
+      if (d < Math.min(far, b.reach * zoom)) { _ps2.center.copy(s.center); _ps2.radius = s.radius + 14; if (packAll || _pf.intersectsSphere(_ps2) || b.casts && box && d < 90 && t.distanceTo(s.center) - s.radius < box) k = at.length === 1 ? 0 : d < 24 * zoom ? 0 : d < 110 * zoom || at.length < 3 ? 1 : 2; }
       if (state[i] !== k) { state[i] = k; dirty = true; }
     }
     if (!dirty && !p.stale) continue; p.stale = false;
