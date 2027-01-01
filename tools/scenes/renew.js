@@ -1,0 +1,6 @@
+// is the picture in which the shadow is renewed the same as the one before it? (it once lost whatever the sun did not need: platform roofs, houses)
+const log={},R=S.renderer,gl=R.getContext(),W=gl.drawingBufferWidth,H=gl.drawingBufferHeight;S.setTod(0);S.run(3,20);
+const V={roofs:[[-60,60,300],[0,30,-400],50],plaza:[[-140,3,0],[-75,20,0],60],yard:[[-10,20,420],[4,9,0],46],plat:[[2,12.2,90],[4,11,0],55],air:[[150,140,330],[0,8,0],48],yaesu:[[190,20,160],[100,20,0],55],far:[[-300,90,300],[60,20,-200],50],north:[[-20,24,-330],[10,9,-700],50]};
+const rd=()=>{const b=new Uint8Array(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,b);return b;};
+for(const k in V){settle(...V[k]);S.camera.updateMatrixWorld();S.updateSunShadow();R.shadowMap.autoUpdate=false;S.shadowPass.live=true;const pic=u=>{R.shadowMap.needsUpdate=u;S.camera.updateMatrixWorld();S.shelves.view();R.render(S.scene,S.camera);S.shelves.open();return rd();};pic(true);const a=pic(false),b=pic(true),c=pic(false);S.shadowPass.live=false;let n=0;for(let o=0;o<a.length;o+=4){const d=(x,y)=>Math.abs(x[o]-y[o])+Math.abs(x[o+1]-y[o+1])+Math.abs(x[o+2]-y[o+2]);if(d(a,b)>40&&d(c,b)>40)n++;}log[k]=(100*n/W/H).toFixed(2)+'%';}
+return{log};

@@ -1,0 +1,15 @@
+// the real loop, picture by picture: which one differs from both its neighbours while these agree? That one blinked.
+// globalThis.RUN = one of the flights; FR = pictures; the governor may be made to change the size on the way (GOV).
+const log={},img={},R=S.renderer,gl=R.getContext();while(document.getElementById("overlay").classList.contains("loading"))await new Promise(r=>setTimeout(r,200));
+S.setTod(0);S.run(4,20);const FR=globalThis.FR||80;
+const F={city:[[-420,70,420],[.5,0,-.35],[-60,20,-300],50],high:[[120,150,620],[-.2,.1,-.7],[0,10,-200],50],street:[[-137,5,420],[0,0,-.45],[-137,12,-300],52],yard:[[-8,22,560],[0,0,-.7],[4,12,-300],44],down:[[300,260,300],[-.5,-.8,-.5],[0,0,-100],50],turn:[[-60,60,300],[.1,0,-.1],[0,30,-400],50]};
+const k=globalThis.RUN||'city',own=!F[k],[P,D,Q,f]=F[k]||F.city;if(own){const[w,t]=k.split('_');S.rig.shot='auto';if(w==='follow')S.selectType('yamanote');S.run(+t||10,20);if(w==='hand'){S.run(2,20);S.rig.manual=true;S.rig.lastTouch=1e12;}}else{S.rig.free=true;S.rig.manual=true;}let now=performance.now()+5e3,W,H;
+const put=i=>{if(own)return;const c=S.camera,t=S.controls.target;c.fov=f;c.updateProjectionMatrix();c.position.set(P[0]+D[0]*i,P[1]+D[1]*i,P[2]+D[2]*i);const a=k==='turn'?i*.004:0,dx=Q[0]-P[0],dz=Q[2]-P[2];t.set(c.position.x+dx*Math.cos(a)-dz*Math.sin(a),Q[1]+D[1]*i,c.position.z+dx*Math.sin(a)+dz*Math.cos(a));c.lookAt(t);};
+const grab=()=>{W=gl.drawingBufferWidth;H=gl.drawingBufferHeight;const b=new Uint8Array(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,b);return b;};
+const note=()=>({near:+S.camera.near.toFixed(2),draws:R.info.render.calls,tri:R.info.render.triangles,px:R.getPixelRatio(),cut:S.cutSet.on});
+let a=null,b=null,c=null,na,nb,nc;const row=[],hits=[],nears=[];put(0);for(let i=0;i<6;i++){now+=17;S.animate(now);}
+const pic=(z,m)=>{const v=document.createElement('canvas');v.width=W;v.height=H;const g=v.getContext('2d'),im=g.createImageData(W,H);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const u=(y*W+x)*4,o=((H-1-y)*W+x)*4;const h=m&&m[y*W+x];im.data[o]=h?255:z[u];im.data[o+1]=h?40:z[u+1];im.data[o+2]=h?40:z[u+2];im.data[o+3]=255;}g.putImageData(im,0,0);return v.toDataURL('image/jpeg',.92);};
+for(let i=1;i<FR;i++){put(i*(globalThis.PACE||1));now+=globalThis.DT||17;S.animate(now);a=b;b=c;c=grab();na=nb;nb=nc;nc=note();nears.push(nc.near);if(!a||a.length!==b.length||b.length!==c.length){row.push(-1);continue;}
+ let n=0;const m=new Uint8Array(W*H);for(let q=0,o=0;o<b.length;o+=4,q++){const d=(x,y)=>Math.abs(x[o]-y[o])+Math.abs(x[o+1]-y[o+1])+Math.abs(x[o+2]-y[o+2]);const ac=d(a,c);if(ac<24&&d(a,b)>54&&d(b,c)>54){m[q]=1;n++;}}
+ row.push(n);hits.push([n,i-1,JSON.stringify([na,nb,nc])]);const md=[...row].filter(v=>v>=0).sort((x,y)=>x-y);if(row.length>8&&n>md[md.length>>1]*(globalThis.LIM||1.45)+80&&Object.keys(img).length<6){img[k+'_'+(i-1)+'_'+n]=pic(b,m);}}
+hits.sort((x,y)=>y[0]-x[0]);const s=row.filter(v=>v>=0).sort((x,y)=>x-y);log[k]={W,H,median:s[s.length>>1],top:hits.slice(0,3).map(h=>h.slice(0,2)),row:row.join(' '),nears:nears.join(' ')};return{img,log};

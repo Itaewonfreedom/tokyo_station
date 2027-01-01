@@ -8505,7 +8505,7 @@ function clearNear() {
     if (nearTick-- > 0 && nearAt.distanceToSquared(p) < 2.25) return; nearTick = 10; nearAt.copy(p); let d = p.y - 48;          // trees, wires, masts, the brick station: all lower than this
     const gap = (x0, x1, z0, z1, y1) => Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(p.y - y1, 0), Math.max(z0 - p.z, 0, p.z - z1));
     for (const [x0, x1, z0, z1, , y1] of HOUSES) { if (y1 + 20 + d * 1 < p.y || x0 - p.x > d || p.x - x1 > d || z0 - p.z > d || p.z - z1 > d) continue; d = Math.min(d, gap(x0, x1, z0, z1, y1 + 18)); }
-    d = Math.min(d, gap(10, 170, -450, -250, 260)); want = Math.min(12, Math.max(nearMin, d * 0.34));          // (the cranes over the building site)
+    d = Math.min(d, gap(10, 170, -450, -250, 260)); want = Math.min(12, Math.max(nearMin, (d - 2) * 0.33));          // (the cranes over the building site)
   } else nearAt.x = 1e6;
   if (Math.abs(camera.near - want) > want * 0.04) { camera.near = want; camera.updateProjectionMatrix(); }
 }
@@ -10041,9 +10041,11 @@ const shelves = { all: [], set: false };
     }
     const g = o.geometry; if (a < 0) g.setDrawRange(0, 0); else g.setDrawRange(from[a], from[b + 1] - from[a]);
   }
-  shelves.main = function (r, s, cam) { if (!shelves.set) range(this, cam); };
+  // (a new shadow is drawn between choosing what is in view and drawing it, and chooses for the sun: what was chosen for the picture is put back.
+  // Without that, whatever the sun had left out was missing for one picture, every time the shadow was renewed)
+  shelves.main = function (r, s, cam) { if (!shelves.set) { range(this, cam); return; } const S = this.userData.shelf; this.geometry.setDrawRange(S.a, S.n); };
   // before a picture of the scene itself: those with nothing in view aren't even mentioned
-  shelves.view = () => { for (const m of shelves.all) { range(m, camera); m.visible = m.geometry.drawRange.count > 0; } shelves.set = true; };
+  shelves.view = () => { for (const m of shelves.all) { range(m, camera); const d = m.geometry.drawRange, S = m.userData.shelf; S.a = d.start; S.n = d.count; m.visible = d.count > 0; } shelves.set = true; };
   shelves.open = () => { if (!shelves.set) return; for (const m of shelves.all) m.visible = true; shelves.set = false; }; shelves.shadow = function (r, o, cam, sc) { if (sc.right > 100 && this.userData.shelf.reach < 1e6) this.geometry.setDrawRange(0, 0); else range(this, sc); };          // (wide views: only big things throw one)
 }
 function shelve(mesh) {
